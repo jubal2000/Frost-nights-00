@@ -1,0 +1,142 @@
+-- ReplicatedStorage -> SkillCatalog (ModuleScript)
+-- 로컬 파일: src/replicated/SkillCatalog.luau
+--
+-- 스킬 10종과 레벨별 효과 (서버는 계산에, 클라이언트는 설명에 같은 식을 사용)
+--   레벨은 플레이어 속성 "Skill_스킬Id", 다음 레벨까지 쌓은 사용 횟수는 "SkillUses_스킬Id"
+--   Action 이 있는 스킬은 스킬 창의 버튼이나 Key 로 직접 사용. 나머지는 관련 행동을 하면 오름
+
+local SkillCatalog = {}
+
+SkillCatalog.MaxLevel = 10
+SkillCatalog.UsesPerLevel = 10 -- 1→2레벨 10번, 2→3레벨 20번, ... 9→10레벨 90번
+
+function SkillCatalog.GetUsesNeeded(level: number): number
+	return level * SkillCatalog.UsesPerLevel
+end
+
+function SkillCatalog.GetLevel(player: Player, id: string): number
+	return player:GetAttribute("Skill_" .. id) or 1
+end
+
+-- 레벨별 효과 -------------------------------------------------------------
+-- 기본 40%에 레벨당 5% (1레벨 45% ~ 10레벨 90%): 불피우기, 총 명중률, 추적, 베리와 버섯 찾기
+function SkillCatalog.GetChance(level: number): number
+	return 0.4 + 0.05 * level
+end
+
+function SkillCatalog.GetBowChance(level: number): number
+	return 0.35 + 0.05 * level
+end
+
+function SkillCatalog.GetChopHits(base: number, level: number): number
+	return math.max(1, base - level // 3)
+end
+
+function SkillCatalog.GetChopWood(base: number, level: number): number
+	return base + level // 3
+end
+
+-- 건축에 드는 재료와 시간의 비율 (10레벨: 재료 55%, 시간 37%)
+function SkillCatalog.GetBuildCostScale(level: number): number
+	return 1 - 0.05 * (level - 1)
+end
+
+function SkillCatalog.GetBuildTimeScale(level: number): number
+	return 1 - 0.07 * (level - 1)
+end
+
+function SkillCatalog.GetDamageScale(level: number): number
+	return 1 + 0.05 * level
+end
+
+function SkillCatalog.GetExtraMeat(level: number): number
+	return level // 3
+end
+
+-- 추적으로 표시되는 위치가 실제와 어긋날 수 있는 거리 (스터드)
+function SkillCatalog.GetTrackError(level: number): number
+	return 44 - 4 * level
+end
+
+function SkillCatalog.GetBerryEffect(level: number): number
+	return 1 + 0.1 * level
+end
+
+-- 제작·재봉 성공률. need: 그 아이템에 필요한 레벨
+function SkillCatalog.GetCraftChance(level: number, need: number): number
+	return math.clamp(0.5 + 0.05 * (level - need + 1), 0, 0.95)
+end
+
+-- 수선 한 번에 회복하는 내구도 비율
+function SkillCatalog.GetRepairRatio(level: number): number
+	return 0.3 + 0.05 * level
+end
+
+local function percent(value: number): number
+	return math.round(value * 100)
+end
+
+SkillCatalog.List = {
+	{
+		Id = "Fire", Name = "불피우기", Icon = "🔥", Action = "불 피우기", Key = "Z",
+		Describe = function(level: number): string
+			return string.format("땔감 2개로 바닥에 모닥불을 피움 · 성공률 %d%%", percent(SkillCatalog.GetChance(level)))
+		end,
+	},
+	{
+		Id = "Chop", Name = "나무하기", Icon = "🪓",
+		Describe = function(level: number): string
+			return string.format("도끼질 횟수 -%d번, 나무마다 땔감 +%d개", level // 3, level // 3)
+		end,
+	},
+	{
+		Id = "Build", Name = "건축기술", Icon = "🏗️", Action = "건축하기", Key = "X", -- 건축 모드를 켜고 끔 (클라이언트의 BuildUI)
+		Describe = function(level: number): string
+			return string.format("나무와 돌로 집을 지음 · 재료 -%d%%, 짓는 시간 -%d%%", percent(1 - SkillCatalog.GetBuildCostScale(level)), percent(1 - SkillCatalog.GetBuildTimeScale(level)))
+		end,
+	},
+	{
+		Id = "Gun", Name = "총사격", Icon = "🔫",
+		Describe = function(level: number): string
+			return string.format("소총과 권총의 명중률 %d%% (멀수록 낮아짐)", percent(SkillCatalog.GetChance(level)))
+		end,
+	},
+	{
+		Id = "Bow", Name = "활사격", Icon = "🏹",
+		Describe = function(level: number): string
+			return string.format("활의 명중률 %d%% (멀수록 낮아짐)", percent(SkillCatalog.GetBowChance(level)))
+		end,
+	},
+	{
+		Id = "Animal", Name = "동물지식", Icon = "🦌",
+		Describe = function(level: number): string
+			return string.format("동물에게 주는 피해 +%d%%, 고기 +%d개", percent(SkillCatalog.GetDamageScale(level) - 1), SkillCatalog.GetExtraMeat(level))
+		end,
+	},
+	{
+		Id = "Track", Name = "동물추적", Icon = "🐾", Action = "추적하기", Key = "T",
+		Describe = function(level: number): string
+			return string.format("발자국 근처에서 사용 · 성공률 %d%%, 위치 오차 %d", percent(SkillCatalog.GetChance(level)), SkillCatalog.GetTrackError(level))
+		end,
+	},
+	{
+		Id = "Craft", Name = "제작기술", Icon = "🛠️",
+		Describe = function(level: number): string
+			return string.format("도구 제작 · %d레벨 아이템 성공률 %d%%", 1, percent(SkillCatalog.GetCraftChance(level, 1)))
+		end,
+	},
+	{
+		Id = "Nature", Name = "자연지식", Icon = "🫐",
+		Describe = function(level: number): string
+			return string.format("베리와 항생버섯을 찾을 확률 %d%%, 베리 효과 +%d%%", percent(SkillCatalog.GetChance(level)), percent(SkillCatalog.GetBerryEffect(level) - 1))
+		end,
+	},
+	{
+		Id = "Sew", Name = "재봉기술", Icon = "🧵",
+		Describe = function(level: number): string
+			return string.format("옷 제작과 수선 · 수선할 때 내구도 +%d%%", percent(SkillCatalog.GetRepairRatio(level)))
+		end,
+	},
+}
+
+return SkillCatalog

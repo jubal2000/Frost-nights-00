@@ -1,0 +1,280 @@
+-- StarterPlayer -> StarterPlayerScripts -> EquipmentUI (LocalScript)
+-- 로컬 파일: src/client/EquipmentUI.client.luau
+--
+-- 장비 창: C 키 또는 오른쪽 아래 "장비" 버튼으로 열고 닫음 (표시와 요청만. 장착 상태는 서버가 관리)
+--   입은 옷을 누르면 벗어서 가방에 넣음. 마우스를 올리면 정보 패널이, 맨 아래에는 능력치 합계가 나옴
+--   열면 가방 창(InventoryUI)도 오른쪽에 함께 나옴
+--   장비 1·2·3 칸의 것은 숫자 키 1·2·3 으로 손에 들고 내림. 든 칸은 이름 옆에 ✋
+--   가운데에 내 캐릭터, 양옆에 장착 칸 (왼쪽 9개, 오른쪽 9개)
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
+local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
+local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
+local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
+
+-- 로블록스 기본 도구 칸은 끔 (이 게임은 장비 칸으로 손에 듦)
+StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
+
+local BACKGROUND = Color3.fromRGB(18, 24, 34)
+local SLOT_COLOR = Color3.fromRGB(38, 48, 64)
+local WORN_COLOR = Color3.fromRGB(62, 92, 136) -- 착용한 칸
+
+local SLOT, GAP, COLUMNS = 84, 8, 3
+local SIDE_WIDTH = COLUMNS * SLOT + (COLUMNS - 1) * GAP
+local CENTER_WIDTH = 200
+local PANEL = WindowLayout.EquipmentSize
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "EquipmentUI"
+gui.ResetOnSpawn = false
+gui.DisplayOrder = 5
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function addCorner(instance: Instance, radius: number)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, radius)
+	corner.Parent = instance
+end
+
+local function addText(className: string, position: UDim2, size: UDim2, textSize: number, text: string, parent: Instance)
+	local label = Instance.new(className)
+	label.Position = position
+	label.Size = size
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = textSize
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.Text = text
+	label.Parent = parent
+	return label
+end
+
+-- 여는 버튼: 인벤토리 칸 왼쪽에 같은 크기로 (SurvivalHUD 의 배치와 맞춤)
+local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local bottom = if isTouch then -190 else -16
+local openButton = addText("TextButton", UDim2.new(1, -224, 1, bottom), UDim2.fromOffset(96, 88), 15, if isTouch then "🧥\n장비" else "🧥\n장비 (C)", gui)
+openButton.AnchorPoint = Vector2.new(1, 1)
+openButton.BackgroundColor3 = BACKGROUND
+openButton.BackgroundTransparency = 0.3
+addCorner(openButton, 10)
+
+-- 창
+local panel = Instance.new("Frame")
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Size = UDim2.fromOffset(PANEL.X, PANEL.Y)
+panel.BackgroundColor3 = BACKGROUND
+panel.BackgroundTransparency = 0.1
+panel.Active = true -- 창 뒤쪽이 눌리지 않게
+panel.Visible = false
+panel.Parent = gui
+addCorner(panel, 14)
+local title = addText("TextLabel", UDim2.fromOffset(18, 8), UDim2.fromOffset(200, 36), 20, "장비", panel)
+title.TextXAlignment = Enum.TextXAlignment.Left
+local closeButton = addText("TextButton", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), 20, "X", panel)
+
+-- 가방 창과 나란히 놓고, 작은 화면에서는 함께 줄임
+local scale = Instance.new("UIScale")
+scale.Parent = panel
+local function fitScreen()
+	local size, x = WindowLayout.SideBySide(gui.AbsoluteSize, WindowLayout.EquipmentSize, WindowLayout.BagSize)
+	scale.Scale = size
+	panel.Position = UDim2.new(0.5, x, 0.5, 0)
+end
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScreen)
+fitScreen()
+
+-- 맨 아래: 입은 옷과 손에 든 장비의 능력치 합계
+local totals = addText("TextLabel", UDim2.new(0, 18, 1, -42), UDim2.new(1, -36, 0, 32), 15, "", panel)
+local function updateTotals()
+	local stats = Inventory.GetStats(player)
+	totals.Text = string.format("합계   방한 %d (%d°C까지) · 방풍 %d · 방어력 %d · 공격력 %d%s",
+		stats.Warmth, math.round(player:GetAttribute("ColdLimit") or 0), stats.Windproof, stats.Defense, stats.Attack,
+		if isTouch then "" else "    (1·2·3 키: 장비 들기)")
+end
+
+player:GetAttributeChangedSignal("ColdLimit"):Connect(updateTotals) -- 버틸 수 있는 온도는 서버가 계산
+
+-- 마우스를 올린 칸의 옷 정보 패널
+local hoveredSlot: string? = nil
+local function updateTooltip()
+	if hoveredSlot and panel.Visible then
+		ItemTooltip.Show("Equipment", Inventory.GetEquipped(player, hoveredSlot))
+	else
+		ItemTooltip.Hide("Equipment")
+	end
+end
+
+-- 장착 칸: 앞의 절반은 왼쪽, 나머지는 오른쪽
+local half = math.ceil(#EquipmentSlots / 2)
+local nextPlace = 0 -- 지금 쪽에서 다음 칸이 놓일 자리 (0부터)
+for index, info in EquipmentSlots do
+	local onRight = index > half
+	if index == half + 1 then
+		nextPlace = 0 -- 오른쪽은 첫 줄부터 다시
+	end
+	if info.NewRow then
+		nextPlace = math.ceil(nextPlace / COLUMNS) * COLUMNS
+	end
+	local place = nextPlace
+	nextPlace += 1
+	local x = 16 + place % COLUMNS * (SLOT + GAP) + (if onRight then SIDE_WIDTH + CENTER_WIDTH + 32 else 0)
+	local y = 52 + place // COLUMNS * (SLOT + GAP)
+
+	local slot = Instance.new("TextButton")
+	slot.Text = ""
+	slot.Name = info.Id
+	slot.Position = UDim2.fromOffset(x, y)
+	slot.Size = UDim2.fromOffset(SLOT, SLOT)
+	slot.BackgroundColor3 = SLOT_COLOR
+	slot.Parent = panel
+	addCorner(slot, 10)
+	local border = Instance.new("UIStroke")
+	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border -- 기본값은 글자의 테두리라서 칸에는 보이지 않음
+	border.Parent = slot
+	local title = addText("TextLabel", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 16), 13, info.Name, slot)
+	local icon = addText("TextLabel", UDim2.fromOffset(0, 20), UDim2.new(1, 0, 0, 38), 28, info.Icon, slot)
+	local itemName = addText("TextLabel", UDim2.new(0, 4, 0, 60), UDim2.new(1, -8, 0, 18), 12, "", slot)
+	itemName.TextTruncate = Enum.TextTruncate.AtEnd
+
+	local attribute = "Equip_" .. info.Id
+	local function refresh()
+		local id, durability = Inventory.GetEquipped(player, info.Id)
+		local item = Inventory.Items[id]
+		local isHeld = item ~= nil and player:GetAttribute("HeldSlot") == info.Id
+		slot.BackgroundColor3 = if item then WORN_COLOR else Inventory.EmptySlotColor
+		slot.BackgroundTransparency = if item then 0 else Inventory.EmptySlotTransparency
+		title.Text = if isHeld then info.Name .. " ✋" else info.Name
+		icon.Text = if item then item.Icon else info.Icon
+		itemName.Text = if item then item.Name else "비어 있음"
+		itemName.TextColor3 = if item then Inventory.GetColor(item) else Color3.fromRGB(140, 143, 148)
+		title.TextColor3 = if item then Color3.new(1, 1, 1) else Color3.fromRGB(165, 168, 174)
+		-- 이모지는 글자색과 곱해져서 그려지므로, 검은색이면 색이 모두 빠진 그림자 모양이 됨
+		icon.TextColor3 = if item then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
+		icon.TextTransparency = if not item then 0.45 elseif durability <= 0 then 0.4 else 0
+		-- 테두리: 다 해진 것은 빨강, 손에 든 것은 노랑, 나머지는 등급 색
+		border.Thickness = if item then 2.5 else 1
+		if not item then
+			border.Color = Color3.fromRGB(70, 73, 78)
+		elseif durability <= 0 then
+			border.Color = Color3.fromRGB(248, 113, 113)
+		else
+			border.Color = if isHeld then Color3.fromRGB(253, 224, 71) else Inventory.GetColor(item)
+		end
+		slot.AutoButtonColor = item ~= nil
+		updateTotals()
+		updateTooltip()
+	end
+	local function unequip()
+		PlayerAction:FireServer("Unequip", info.Id)
+	end
+	slot.Activated:Connect(unequip)
+	slot.MouseButton2Click:Connect(unequip) -- 오른쪽 클릭으로도 벗기
+	slot.MouseEnter:Connect(function()
+		hoveredSlot = info.Id
+		updateTooltip()
+	end)
+	slot.MouseLeave:Connect(function()
+		if hoveredSlot == info.Id then
+			hoveredSlot = nil
+			updateTooltip()
+		end
+	end)
+	player:GetAttributeChangedSignal(attribute):Connect(refresh)
+	if string.match(info.Id, "^Gear") then
+		player:GetAttributeChangedSignal("HeldSlot"):Connect(refresh)
+	end
+	refresh()
+end
+
+-- 가운데: 내 캐릭터의 지금 모습
+local viewport = Instance.new("ViewportFrame")
+viewport.Position = UDim2.fromOffset(SIDE_WIDTH + 32, 52)
+viewport.Size = UDim2.fromOffset(CENTER_WIDTH, SIDE_WIDTH)
+viewport.BackgroundColor3 = SLOT_COLOR
+viewport.BackgroundTransparency = 0.4
+viewport.Ambient = Color3.fromRGB(170, 180, 195)
+viewport.Parent = panel
+addCorner(viewport, 10)
+local camera = Instance.new("Camera")
+camera.FieldOfView = 40
+camera.Parent = viewport
+viewport.CurrentCamera = camera
+
+local preview: Model? = nil
+local function refreshPreview()
+	if preview then
+		preview:Destroy()
+		preview = nil
+	end
+	local character = player.Character
+	if not (character and character:FindFirstChild("HumanoidRootPart")) then
+		return
+	end
+	character.Archivable = true -- 캐릭터는 기본값으로는 복제되지 않음
+	local copy = character:Clone()
+	if not copy then
+		return
+	end
+	for _, item in copy:GetDescendants() do
+		if item:IsA("BaseScript") then
+			item:Destroy()
+		end
+	end
+	copy:PivotTo(CFrame.new())
+	copy.Parent = viewport
+	preview = copy
+	camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.3, -9.5), Vector3.new(0, -0.2, 0)) -- 앞(-Z)에서 바라봄
+end
+
+-- 손에 든 것이 바뀌면 가운데 모습도 다시 그림
+local function watchCharacter(character: Model)
+	local function onChange(child: Instance)
+		if child:IsA("Tool") and panel.Visible then
+			task.delay(0.2, refreshPreview) -- 손에 붙을 때까지 잠깐 기다림
+		end
+	end
+	character.ChildAdded:Connect(onChange)
+	character.ChildRemoved:Connect(onChange)
+end
+player.CharacterAdded:Connect(watchCharacter)
+if player.Character then
+	watchCharacter(player.Character)
+end
+
+-- 열고 닫기: OpenWindow 속성만 바꾸면 이 창과 가방 창(InventoryUI)이 함께 맞춰짐
+local function toggle()
+	player:SetAttribute("OpenWindow", if panel.Visible then "" else "Equipment")
+end
+player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
+	panel.Visible = player:GetAttribute("OpenWindow") == "Equipment"
+	if panel.Visible then
+		refreshPreview()
+	else
+		hoveredSlot = nil
+	end
+	updateTooltip()
+end)
+openButton.Activated:Connect(toggle)
+closeButton.Activated:Connect(toggle)
+UserInputService.InputBegan:Connect(function(input, typing)
+	if typing then
+		return
+	end
+	if input.KeyCode == Enum.KeyCode.C then
+		toggle()
+	elseif input.KeyCode == Enum.KeyCode.One then
+		PlayerAction:FireServer("Hold", "Gear1")
+	elseif input.KeyCode == Enum.KeyCode.Two then
+		PlayerAction:FireServer("Hold", "Gear2")
+	elseif input.KeyCode == Enum.KeyCode.Three then
+		PlayerAction:FireServer("Hold", "Gear3")
+	end
+end)

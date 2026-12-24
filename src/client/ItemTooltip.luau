@@ -1,0 +1,176 @@
+-- StarterPlayer -> StarterPlayerScripts -> ItemTooltip (ModuleScript)
+-- 로컬 파일: src/client/ItemTooltip.luau
+--
+-- 마우스를 따라다니는 아이템 정보 패널. 장비 창과 가방 창이 함께 사용
+--   Show(owner, 아이템 Id, 남은 내구도) / Hide(owner): owner 는 부른 쪽의 이름. 다른 쪽이 띄운 패널은 숨기지 않음
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
+
+local ItemTooltip = {}
+
+local WIDTH = 230
+local SIMPLE_HEIGHT, ROW = 62, 22
+local MOUSE_GAP = 18
+local GRAY = Color3.fromRGB(165, 180, 200)
+local RED = Color3.fromRGB(248, 113, 113)
+local STATS = { -- 아이템에 있는 것만 위에서부터 나옴
+	{ Id = "Attack", Name = "⚔️ 공격력" },
+	{ Id = "Warmth", Name = "🔥 방한" },
+	{ Id = "Windproof", Name = "🌬️ 방풍" },
+	{ Id = "Defense", Name = "🛡️ 방어력" },
+}
+
+local slotNames = {}
+for _, slot in EquipmentSlots do
+	slotNames[slot.Id] = slot.Name
+end
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "ItemTooltip"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true -- 마우스 좌표와 기준을 맞춤
+gui.DisplayOrder = 20
+gui.Parent = Players.LocalPlayer:WaitForChild("PlayerGui")
+
+local panel = Instance.new("Frame")
+panel.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
+panel.BackgroundTransparency = 0.05
+panel.Visible = false
+panel.Parent = gui
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 10)
+corner.Parent = panel
+local border = Instance.new("UIStroke")
+border.Thickness = 2
+border.Parent = panel
+
+local function addText(y: number, textSize: number, alignment: Enum.TextXAlignment, parent: Instance): TextLabel
+	local label = Instance.new("TextLabel")
+	label.Position = UDim2.fromOffset(12, y)
+	label.Size = UDim2.new(1, -24, 0, 20)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = textSize
+	label.TextColor3 = Color3.new(1, 1, 1)
+	label.TextXAlignment = alignment
+	label.Parent = parent
+	return label
+end
+
+local nameLabel = addText(10, 16, Enum.TextXAlignment.Left, panel)
+local kindLabel = addText(32, 13, Enum.TextXAlignment.Left, panel)
+kindLabel.TextColor3 = GRAY
+
+-- 옷과 장비에만 보이는 부분: 능력치와 내구도 막대. 높이는 Show 에서 정함
+local details = Instance.new("Frame")
+details.Size = UDim2.fromScale(1, 1)
+details.BackgroundTransparency = 1
+details.Parent = panel
+local statRows = {}
+for _, stat in STATS do
+	local name = addText(0, 14, Enum.TextXAlignment.Left, details)
+	name.Text = stat.Name
+	statRows[stat.Id] = { Name = name, Value = addText(0, 14, Enum.TextXAlignment.Right, details) }
+end
+local durabilityName = addText(0, 14, Enum.TextXAlignment.Left, details)
+durabilityName.Text = "🧵 내구도"
+local durabilityLabel = addText(0, 14, Enum.TextXAlignment.Right, details)
+local barBack = Instance.new("Frame")
+barBack.Size = UDim2.new(1, -24, 0, 8)
+barBack.BackgroundColor3 = Color3.fromRGB(38, 48, 64)
+barBack.BorderSizePixel = 0
+barBack.Parent = details
+local bar = Instance.new("Frame")
+bar.BorderSizePixel = 0
+bar.Parent = barBack
+
+-- 마우스 오른쪽 아래에 놓고, 화면 밖으로 나가면 왼쪽·위로 옮김
+local function followMouse()
+	local mouse = UserInputService:GetMouseLocation()
+	local screen, size = gui.AbsoluteSize, panel.Size
+	local x = mouse.X + MOUSE_GAP
+	if x + size.X.Offset > screen.X then
+		x = mouse.X - MOUSE_GAP - size.X.Offset
+	end
+	local y = math.min(mouse.Y + MOUSE_GAP, screen.Y - size.Y.Offset - 8)
+	panel.Position = UDim2.fromOffset(math.max(8, x), math.max(8, y))
+end
+RunService.RenderStepped:Connect(function()
+	if panel.Visible then
+		followMouse()
+	end
+end)
+
+local currentOwner: string? = nil
+
+function ItemTooltip.Hide(owner: string)
+	if currentOwner == owner then
+		currentOwner = nil
+		panel.Visible = false
+	end
+end
+
+function ItemTooltip.Show(owner: string, id: string, durability: number?)
+	local item = Inventory.Items[id]
+	if not item then
+		ItemTooltip.Hide(owner) -- 빈칸
+		return
+	end
+	currentOwner = owner
+	local isEquipment = item.Slots ~= nil
+	local color = Inventory.GetColor(item)
+	nameLabel.Text = item.Icon .. " " .. item.Name
+	nameLabel.TextColor3 = color
+	border.Color = if item.Tier then color else GRAY
+	details.Visible = isEquipment
+	local height = SIMPLE_HEIGHT
+
+	if isEquipment then
+		local places = {}
+		for _, slotId in item.Slots do
+			table.insert(places, slotNames[slotId])
+		end
+		local slotText = table.concat(places, ", ")
+		kindLabel.Text = if item.Tier then string.format("%d등급 · %s", item.Tier, slotText) else "장비 칸 · 손에 들 때 효과"
+		local left = durability or 0
+		local isWornOut = left <= 0
+		local y = 60
+		for _, stat in STATS do
+			local row, value = statRows[stat.Id], item[stat.Id]
+			row.Name.Visible, row.Value.Visible = value ~= nil, value ~= nil
+			if value then
+				row.Name.Position, row.Value.Position = UDim2.fromOffset(12, y), UDim2.fromOffset(12, y)
+				row.Value.Text = tostring(value)
+				row.Value.TextColor3 = if isWornOut then GRAY else Color3.new(1, 1, 1)
+				y += ROW
+			end
+		end
+		durabilityName.Position, durabilityLabel.Position = UDim2.fromOffset(12, y + 4), UDim2.fromOffset(12, y + 4)
+		barBack.Position = UDim2.fromOffset(12, y + 30)
+		height = y + 52
+		local ratio = math.clamp(left / item.Durability, 0, 1)
+		durabilityLabel.Text = if isWornOut then "0 (효과 없음)" else string.format("%d / %d", left, item.Durability)
+		durabilityLabel.TextColor3 = if ratio <= 0.25 then RED else Color3.new(1, 1, 1)
+		bar.Size = UDim2.fromScale(ratio, 1)
+		bar.BackgroundColor3 = if ratio <= 0.25 then RED else Color3.fromRGB(134, 239, 172)
+	else
+		kindLabel.Text = if item.Uses
+			then string.format("%s · %d / %d회 남음", if item.Hunger then "허기 +" .. item.Hunger else item.Uses, durability or 0, item.Durability)
+			elseif item.IsProp then "누르면 두 손으로 들기"
+			elseif item.Cures then string.format("%s · 한 칸에 최대 %d개", item.UseText, item.Stack)
+			elseif item.IsRaw then string.format("허기 +%d · 기생충 위험", item.Hunger)
+			elseif item.Hunger then string.format("허기 +%d · 한 칸에 최대 %d개", item.Hunger, item.Stack)
+			else string.format("한 칸에 최대 %d개", item.Stack)
+	end
+	panel.Size = UDim2.fromOffset(WIDTH, height)
+	followMouse()
+	panel.Visible = true
+end
+
+return ItemTooltip

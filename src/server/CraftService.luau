@@ -1,0 +1,198 @@
+-- ServerScriptService -> CraftService (ModuleScript)
+-- 로컬 파일: src/server/CraftService.luau
+--
+-- 제작, 재봉, 수선. 레벨·재료·가방 자리·성공 여부를 모두 서버가 판단
+--   시간이 걸리고, 실패하면 도중에 끝남. 재료는 끝날 때 씀 (기절하거나 판이 끝나 멈추면 잃지 않음)
+--   만드는 동안 플레이어 속성: CraftName(만드는 것, 아니면 ""), CraftStartedAt(시작한 서버 시각), CraftSeconds(걸리는 시간)
+--   끝나면 GameEvent ("CraftEnd", { IsSuccess }). 게이지는 클라이언트의 CraftBar 가 그림
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerScriptService = game:GetService("ServerScriptService")
+
+local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
+local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
+local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local RecipeCatalog = require(ReplicatedStorage:WaitForChild("RecipeCatalog"))
+local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
+local SledService = require(ServerScriptService:WaitForChild("SledService"))
+local SkillService = require(ServerScriptService:WaitForChild("SkillService"))
+
+local CraftService = {}
+
+local COOLDOWN = 0.5 -- 연달아 누르기 방지 (초)
+local lastCraft: { [Player]: number } = {}
+local busy: { [Player]: boolean } = {} -- 만드는 중
+game:GetService("Players").PlayerRemoving:Connect(function(player)
+	lastCraft[player] = nil
+	busy[player] = nil
+end)
+
+local function notify(player: Player, message: string, color: string)
+	GameEvent:FireClient(player, "Notify", { Message = message, Color = color })
+end
+
+local function hasCost(player: Player, cost: { any }): boolean
+	for _, entry in cost do
+		if Inventory.Count(player, entry[1]) < entry[2] then
+			return false
+		end
+	end
+	return true
+end
+
+-- 성공하면 재료를 모두, 실패하면 절반(올림)만 씀
+local function payCost(player: Player, cost: { any }, success: boolean)
+	for _, entry in cost do
+		Inventory.Remove(player, entry[1], if success then entry[2] else math.ceil(entry[2] / 2))
+	end
+end
+
+local function isReady(player: Player): boolean
+	local now = os.clock()
+	if busy[player] or now - (lastCraft[player] or 0) < COOLDOWN then
+		return false
+	end
+	lastCraft[player] = now
+	return true
+end
+
+-- 만드는 시간 동안 기다림. 실패할 것이면 도중에 끝남. 돌려주는 값: 끝까지 갔는지 (중간에 멈췄으면 false)
+local function work(player: Player, name: string, seconds: number, success: boolean): boolean
+	local range = GameConfig.Crafting.FailAt
+	local length = if success then seconds else seconds * (range[1] + math.random() * (range[2] - range[1]))
+	busy[player] = true
+	player:SetAttribute("CraftSeconds", seconds)
+	player:SetAttribute("CraftStartedAt", workspace:GetServerTimeNow())
+	player:SetAttribute("CraftName", name)
+	local endsAt = os.clock() + length
+	local isDone = true
+	while os.clock() < endsAt do
+		task.wait(math.min(0.1, math.max(0, endsAt - os.clock())))
+		if not player.Parent or player:GetAttribute("Downed") or workspace:GetAttribute("Phase") == "Over" then
+			isDone = false
+			break
+		end
+	end
+	busy[player] = nil
+	lastCraft[player] = os.clock()
+	if player.Parent then
+		player:SetAttribute("CraftName", "")
+	else
+		lastCraft[player] = nil
+	end
+	return isDone
+end
+
+local function finish(player: Player, isSuccess: boolean)
+	GameEvent:FireClient(player, "CraftEnd", { IsSuccess = isSuccess })
+end
+
+function CraftService.Craft(player: Player, recipeId: any)
+	local recipe = if type(recipeId) == "string" then RecipeCatalog.ById[recipeId] else nil
+	if not recipe or not isReady(player) then
+		return
+	end
+	local level = SkillCatalog.GetLevel(player, recipe.Skill)
+	if level < recipe.Level then
+		notify(player, string.format("🔒 %d레벨이 되어야 만들 수 있어요!", recipe.Level), "#FCA5A5")
+		return
+	end
+	if not hasCost(player, recipe.Cost) then
+		notify(player, "🧺 재료가 모자라요!", "#FCA5A5")
+		return
+	end
+	local itemId = if recipe.IsSled then "" else recipe.Items[math.random(#recipe.Items)]
+	if recipe.IsSled then
+		if not SledService.CanCreate() then
+			notify(player, "🛷 섬에 썰매가 너무 많아요!", "#FCA5A5")
+			return
+		end
+	elseif Inventory.GetRoom(player, itemId) < recipe.Count then
+		notify(player, "🎒 가방에 빈 자리가 필요해요!", "#FCA5A5")
+		return
+	end
+	local success = math.random() < SkillCatalog.GetCraftChance(level, recipe.Level)
+	local Crafting = GameConfig.Crafting
+	if not work(player, recipe.Icon .. " " .. recipe.Name, Crafting.Seconds + Crafting.SecondsPerLevel * recipe.Level, success) then
+		return
+	end
+	-- 만드는 사이에 재료를 쓰거나 가방이 찼을 수 있으므로 다시 확인
+	if success then
+		local problem = if not hasCost(player, recipe.Cost)
+			then "🧺 만드는 동안 재료가 없어졌어요!"
+			elseif recipe.IsSled and not SledService.CanCreate() then "🛷 섬에 썰매가 너무 많아요!"
+			elseif not recipe.IsSled and Inventory.GetRoom(player, itemId) < recipe.Count then "🎒 가방에 빈 자리가 필요해요!"
+			else nil
+		if problem then
+			finish(player, false)
+			notify(player, problem, "#FCA5A5")
+			return
+		end
+	end
+	payCost(player, recipe.Cost, success)
+	finish(player, success)
+	if success and recipe.IsSled then
+		SledService.Create(player)
+		notify(player, "🛷 썰매를 만들어 앞에 놓았어요! Q 로 끌고, V 로 짐을 실어요.", "#86EFAC")
+	elseif success then
+		Inventory.Add(player, itemId, recipe.Count)
+		local item = Inventory.Items[itemId]
+		notify(player, string.format("🛠️ %s %s %d개를 만들었어요!", item.Icon, item.Name, recipe.Count), "#86EFAC")
+	else
+		notify(player, "💥 만들기에 실패해서 재료 일부를 잃었어요.", "#FCA5A5")
+	end
+	SkillService.Use(player, recipe.Skill)
+end
+
+-- 수선할 자리에 지금 있는 것
+local function readClothing(player: Player, place: any, key: any): (string, number)
+	local id, durability = "", 0
+	if place == "Bag" and type(key) == "number" and key % 1 == 0 and key >= 1 and key <= Inventory.GetCapacity(player) then
+		local bagId, _, bagDurability = Inventory.Read(player, key)
+		id, durability = bagId, bagDurability or 0
+	elseif place == "Equip" and type(key) == "string" then
+		id, durability = Inventory.GetEquipped(player, key)
+	end
+	return id, durability
+end
+
+-- place: "Bag"(가방 칸 번호) 또는 "Equip"(장착 칸 Id)
+function CraftService.Repair(player: Player, place: any, key: any)
+	local id, durability = readClothing(player, place, key)
+	local item = Inventory.Items[id]
+	if not item or not item.Tier or durability >= item.Durability or not isReady(player) then
+		return -- 옷이 아니거나 멀쩡함
+	end
+	if not hasCost(player, RecipeCatalog.RepairCost) then
+		notify(player, "🧶 수선하려면 천이 필요해요!", "#FCA5A5")
+		return
+	end
+	local level = SkillCatalog.GetLevel(player, "Sew")
+	local success = math.random() < SkillCatalog.GetCraftChance(level, 1)
+	if not work(player, "🧵 " .. item.Name .. " 수선", GameConfig.Crafting.RepairSeconds, success) then
+		return
+	end
+	local nowId, nowDurability = readClothing(player, place, key)
+	if nowId ~= id or not hasCost(player, RecipeCatalog.RepairCost) then
+		finish(player, false)
+		notify(player, "🧵 옷이나 천이 없어져서 수선을 멈췄어요.", "#FCA5A5")
+		return
+	end
+	durability = nowDurability -- 그사이 더 닳았을 수 있음
+	payCost(player, RecipeCatalog.RepairCost, success)
+	finish(player, success)
+	if success then
+		durability = math.min(item.Durability, durability + math.ceil(item.Durability * SkillCatalog.GetRepairRatio(level)))
+		if place == "Bag" then
+			Inventory.Write(player, key, id, 1, durability)
+		else
+			Inventory.SetEquipped(player, key, id, durability)
+		end
+		notify(player, string.format("🧵 %s을(를) 수선했어요! (%d / %d)", item.Name, durability, item.Durability), "#86EFAC")
+	else
+		notify(player, "💥 수선에 실패해서 천을 잃었어요.", "#FCA5A5")
+	end
+	SkillService.Use(player, "Sew")
+end
+
+return CraftService

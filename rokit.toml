@@ -1,0 +1,3 @@
+# Rokit 이 관리하는 도구 목록
+[tools]
+rojo = "rojo-rbx/rojo@7.8.0"
