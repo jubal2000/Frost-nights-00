@@ -16,6 +16,17 @@ for _, item in ItemCatalog do
 	Inventory.Items[item.Id] = item
 end
 
+-- 손에 드는 장비의 종류 이름 (예: "Axe3" → "Axe"). 장비가 아니면 Id 그대로
+function Inventory.GetKind(id: string): string
+	local item = Inventory.Items[id]
+	return if item and item.Kind then item.Kind else id
+end
+
+-- 종류와 등급으로 장비의 Id 를 만듦
+function Inventory.GetGearId(kind: string, tier: number): string
+	return if tier == 1 then kind else kind .. tier
+end
+
 function Inventory.GetCapacity(holder: Instance): number
 	return holder:GetAttribute("Capacity") or 0
 end
@@ -60,7 +71,8 @@ local function getMainStat(id: string, durability: number?): number
 	return item[item.MainStat] or 0
 end
 
--- 이 아이템을 장착할 칸. 빈칸이 먼저이고, 없으면 주 스탯이 가장 낮은 것과 교체 (양말은 칸이 두 개)
+-- 이 아이템을 장착할 칸. 빈칸이 먼저이고, 없으면 주 스탯이 가장 낮은 것과 교체 (양말은 칸이 두 개).
+-- 손에 드는 장비는 빈칸이 없으면 지금 들고 있는 것과 교체 (빈손이면 위와 같음)
 function Inventory.GetEquipTarget(player: Player, id: string): string?
 	local item = Inventory.Items[id]
 	if not item or not item.Slots then
@@ -73,6 +85,10 @@ function Inventory.GetEquipTarget(player: Player, id: string): string?
 		if value < lowest then
 			target, lowest = slotId, value
 		end
+	end
+	local heldSlot = player:GetAttribute("HeldSlot")
+	if item.IsGear and lowest >= 0 and table.find(item.Slots, heldSlot) and Inventory.GetEquipped(player, heldSlot) ~= "" then
+		return heldSlot
 	end
 	return target
 end
@@ -114,7 +130,8 @@ Inventory.TierColors = {
 
 -- 등급이 없는 아이템은 흰색
 function Inventory.GetColor(item: any): Color3
-	return if item.Tier then Inventory.TierColors[item.Tier] else Color3.new(1, 1, 1)
+	local tier = item.Tier or item.BedTier
+	return if tier then Inventory.TierColors[tier] else Color3.new(1, 1, 1)
 end
 
 -- 칸 수를 정하고 모두 비움

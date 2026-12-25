@@ -2,7 +2,8 @@
 -- 로컬 파일: src/client/EquipmentUI.client.luau
 --
 -- 장비 창: C 키 또는 오른쪽 아래 "장비" 버튼으로 열고 닫음 (표시와 요청만. 장착 상태는 서버가 관리)
---   입은 옷을 누르면 벗어서 가방에 넣음. 마우스를 올리면 정보 패널이, 맨 아래에는 능력치 합계가 나옴
+--   입은 옷을 누르면 벗어서 가방에 넣고, 오른쪽 클릭하면 메뉴(EquipMenu: 해제·수리·바꾸기)가 나옴. 터치는 누르면 메뉴.
+--   마우스를 올리면 정보 패널이, 맨 아래에는 능력치 합계가 나옴
 --   열면 가방 창(InventoryUI)도 오른쪽에 함께 나옴
 --   장비 1·2·3 칸의 것은 숫자 키 1·2·3 으로 손에 들고 내림. 든 칸은 이름 옆에 ✋
 --   가운데에 내 캐릭터, 양옆에 장착 칸 (왼쪽 9개, 오른쪽 9개)
@@ -15,6 +16,8 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local EquipMenu = require(script.Parent:WaitForChild("EquipMenu"))
+local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
@@ -67,8 +70,6 @@ addCorner(openButton, 10)
 
 -- 창
 local panel = Instance.new("Frame")
-panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.fromScale(0.5, 0.5)
 panel.Size = UDim2.fromOffset(PANEL.X, PANEL.Y)
 panel.BackgroundColor3 = BACKGROUND
 panel.BackgroundTransparency = 0.1
@@ -80,14 +81,13 @@ local title = addText("TextLabel", UDim2.fromOffset(18, 8), UDim2.fromOffset(200
 title.TextXAlignment = Enum.TextXAlignment.Left
 local closeButton = addText("TextButton", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), 20, "X", panel)
 
--- 가방 창과 나란히 놓고, 작은 화면에서는 함께 줄임
+-- 화면 왼쪽에 놓고 (가방 창은 오른쪽), 작은 화면에서는 함께 줄임
 local scale = Instance.new("UIScale")
 scale.Parent = panel
 local function fitScreen()
-	local size, x = WindowLayout.SideBySide(gui.AbsoluteSize, WindowLayout.EquipmentSize, WindowLayout.BagSize)
-	scale.Scale = size
-	panel.Position = UDim2.new(0.5, x, 0.5, 0)
+	scale.Scale = WindowLayout.GetSharedScale(gui.AbsoluteSize)
 end
+WindowLayout.Dock(panel, true)
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScreen)
 fitScreen()
 
@@ -96,7 +96,7 @@ local totals = addText("TextLabel", UDim2.new(0, 18, 1, -42), UDim2.new(1, -36, 
 local function updateTotals()
 	local stats = Inventory.GetStats(player)
 	totals.Text = string.format("합계   방한 %d (%d°C까지) · 방풍 %d · 방어력 %d · 공격력 %d%s",
-		stats.Warmth, math.round(player:GetAttribute("ColdLimit") or 0), stats.Windproof, stats.Defense, stats.Attack,
+		math.round(stats.Warmth), math.round(player:GetAttribute("ColdLimit") or 0), stats.Windproof, stats.Defense, stats.Attack,
 		if isTouch then "" else "    (1·2·3 키: 장비 들기)")
 end
 
@@ -105,7 +105,7 @@ player:GetAttributeChangedSignal("ColdLimit"):Connect(updateTotals) -- 버틸 �
 -- 마우스를 올린 칸의 옷 정보 패널
 local hoveredSlot: string? = nil
 local function updateTooltip()
-	if hoveredSlot and panel.Visible then
+	if hoveredSlot and panel.Visible and not EquipMenu.IsOpen() then -- 메뉴를 가리지 않게
 		ItemTooltip.Show("Equipment", Inventory.GetEquipped(player, hoveredSlot))
 	else
 		ItemTooltip.Hide("Equipment")
@@ -152,13 +152,13 @@ for index, info in EquipmentSlots do
 		slot.BackgroundColor3 = if item then WORN_COLOR else Inventory.EmptySlotColor
 		slot.BackgroundTransparency = if item then 0 else Inventory.EmptySlotTransparency
 		title.Text = if isHeld then info.Name .. " ✋" else info.Name
-		icon.Text = if item then item.Icon else info.Icon
 		itemName.Text = if item then item.Name else "비어 있음"
 		itemName.TextColor3 = if item then Inventory.GetColor(item) else Color3.fromRGB(140, 143, 148)
 		title.TextColor3 = if item then Color3.new(1, 1, 1) else Color3.fromRGB(165, 168, 174)
 		-- 이모지는 글자색과 곱해져서 그려지므로, 검은색이면 색이 모두 빠진 그림자 모양이 됨
 		icon.TextColor3 = if item then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
 		icon.TextTransparency = if not item then 0.45 elseif durability <= 0 then 0.4 else 0
+		ItemIcon.Set(icon, if item then id else info.Id, if item then item.Icon else info.Icon)
 		-- 테두리: 다 해진 것은 빨강, 손에 든 것은 노랑, 나머지는 등급 색
 		border.Thickness = if item then 2.5 else 1
 		if not item then
@@ -172,11 +172,18 @@ for index, info in EquipmentSlots do
 		updateTotals()
 		updateTooltip()
 	end
-	local function unequip()
-		PlayerAction:FireServer("Unequip", info.Id)
+	local function openMenu()
+		EquipMenu.Open(info.Id, slot, panel)
+		updateTooltip()
 	end
-	slot.Activated:Connect(unequip)
-	slot.MouseButton2Click:Connect(unequip) -- 오른쪽 클릭으로도 벗기
+	slot.Activated:Connect(function()
+		if isTouch then
+			openMenu() -- 터치에는 오른쪽 클릭이 없으므로 누르면 메뉴
+		else
+			PlayerAction:FireServer("Unequip", info.Id)
+		end
+	end)
+	slot.MouseButton2Click:Connect(openMenu)
 	slot.MouseEnter:Connect(function()
 		hoveredSlot = info.Id
 		updateTooltip()
@@ -234,10 +241,10 @@ local function refreshPreview()
 	camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.3, -9.5), Vector3.new(0, -0.2, 0)) -- 앞(-Z)에서 바라봄
 end
 
--- 손에 든 것이 바뀌면 가운데 모습도 다시 그림
+-- 손에 든 것이나 입은 옷(ClothingView 가 붙이는 "Clothes")이 바뀌면 가운데 모습도 다시 그림
 local function watchCharacter(character: Model)
 	local function onChange(child: Instance)
-		if child:IsA("Tool") and panel.Visible then
+		if (child:IsA("Tool") or child.Name == "Clothes") and panel.Visible then
 			task.delay(0.2, refreshPreview) -- 손에 붙을 때까지 잠깐 기다림
 		end
 	end
@@ -259,6 +266,7 @@ player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 		refreshPreview()
 	else
 		hoveredSlot = nil
+		EquipMenu.Close()
 	end
 	updateTooltip()
 end)

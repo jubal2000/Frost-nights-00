@@ -4,7 +4,7 @@
 -- 분지의 온천. 땅의 웅덩이는 LandscapeBuilder 가 파고, 여기서는 물·김·바윗덩이와 효과를 맡음
 --   물속이나 물가에 있으면 불이 없어도 체온이 빠르게 오름 (MainGameServer 가 IsNear 로 확인)
 --   대신 머무는 동안 옷이 젖음(플레이어 속성 Damp, 0 ~ 100). 젖은 만큼 옷의 방한이 줄고, 온천을 떠나면 천천히 마름 (불 곁에서는 빨리)
---   많이 젖을 만큼 오래 머물면 어지러워서 온천에 있는 동안 허기가 빨리 줄어듦 (플레이어 속성 SpringDizzy)
+--   많이 젖을 만큼 오래 머물면 어지러워서 온천에 있는 동안 포만감이 빨리 줄어듦 (플레이어 속성 SpringDizzy)
 --   설정은 GameConfig.Springs
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
@@ -76,7 +76,7 @@ function SpringService.IsNear(position: Vector3): boolean
 	return false
 end
 
--- 생존 계산 때마다 부름. 젖은 정도를 바꾸고, 옷의 방한에 곱할 값과 허기 감소에 곱할 값을 돌려줌
+-- 생존 계산 때마다 부름. 젖은 정도를 바꾸고, 옷의 방한에 곱할 값과 포만감 감소에 곱할 값을 돌려줌
 -- byFire: 불 곁이라 빨리 마르는지
 function SpringService.Update(player: Player, isNear: boolean, byFire: boolean, dt: number): (number, number)
 	local before = player:GetAttribute("Damp") or 0

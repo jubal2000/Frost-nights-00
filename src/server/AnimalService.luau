@@ -7,6 +7,8 @@
 --   곰: 다가오면 위협. 10초 머물면 돌진. 돌진은 곧게 달려서 옆으로 피할 수 있음
 --   동물끼리: 늑대(무리)와 곰은 배가 고프면 초식동물을 쫓아가 잡아먹고, 초식동물은 그들을 보면 달아남.
 --            사냥하거나 먹는 중에도 사람이 다가오면 위협이 먼저
+--   총소리: 넓은 범위의 동물이 모두(늑대와 곰도) 잠깐 반대쪽으로 달아남. 총에 맞은 늑대와 곰은 반격
+--   생기는 곳: 곰은 동굴 입구 근처, 늑대는 숲 근처, 초식동물은 늑대와 곰이 가까이 없는 곳(섬 안쪽에 많고 해변 근처에는 적게) (GameConfig.Animals.Spawn)
 --   비행기 근처(PlaneRadius), 집 주변, 플레이어가 지은 바닥, 동굴 길, 얼음 위로는 오지 못함
 -- 동물마다 Workspace.Animals 안의 Model: 보이지 않는 Root 파트, 속성 State(Idle/Walk/Run/Warn/Eat/Dead)
 
@@ -17,6 +19,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
 local BuildService = require(ServerScriptService:WaitForChild("BuildService"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
+local WorldBuilder = require(ServerScriptService:WaitForChild("WorldBuilder"))
 local AnimalShapes = require(ReplicatedStorage:WaitForChild("AnimalShapes"))
 
 local AnimalService = {}
@@ -33,11 +36,12 @@ export type Animal = {
 	Root: Part,
 	HP: number,
 	Dead: boolean,
-	Mode: string, -- Calm(평소) / Flee(도망) / Warn(위협) / Attack(공격) / Hunt(사냥) / Eat(먹기)
+	Mode: string, -- Calm(평소) / Flee(도망) / Warn(위협) / Attack(공격) / Hunt(사냥) / Eat(먹기) / Scared(총소리에 놀라 도망)
 	ModeSince: number,
 	Goal: Vector3?, -- 가고 있는 곳
 	RestUntil: number, -- 이때까지 멈춰 있음
 	FleeUntil: number,
+	ScaredFrom: Vector3?, -- 총소리가 난 곳
 	Target: Player?, -- 위협하거나 쫓는 사람
 	CalledUntil: number, -- 다른 늑대에게 불려서 멀리서 오는 중
 	CalmUntil: number, -- 포기한 뒤 이때까지는 다시 위협하지 않음
@@ -84,7 +88,7 @@ end
 
 -- 위협하거나 공격할 수 있는 사람의 몸통
 local function getRoot(player: Player?): BasePart?
-	if not player or not player.Parent or player:GetAttribute("Downed") then
+	if not player or not player.Parent or player:GetAttribute("Downed") or player:GetAttribute("Editing") then
 		return nil
 	end
 	local character = player.Character
@@ -166,14 +170,61 @@ local function spawnAt(kind: string, position: Vector3)
 	table.insert(animals, animal)
 end
 
+-- 생길 자리의 후보 하나를 무작위로 고름. 알맞은 자리인지는 isGoodSpawn 이 확인
+local function pickSpawnPoint(near: string?): Vector3
+	local function around(center: Vector3, range: { number }): Vector3
+		return center + randomDirection() * (range[1] + math.random() * (range[2] - range[1]))
+	end
+	if near == "Cave" then
+		local entrances = LandscapeBuilder.GetCaveEntrances()
+		if #entrances > 0 then
+			return around(entrances[math.random(#entrances)], Config.Spawn.Cave)
+		end
+	elseif near == "Forest" then
+		local _, forests = WorldBuilder.GetTrees()
+		if #forests > 0 then
+			local spots = forests[math.random(#forests)].Spots
+			return around(spots[math.random(#spots)], Config.Spawn.Forest)
+		end
+	end
+	-- 섬 전체에서 고르게
+	local island = GameConfig.World
+	return Vector3.new(island.Center.X, 0, island.Center.Z) + randomDirection() * math.sqrt(math.random()) * island.Coast.Distance
+end
+
+local function isGoodSpawn(kind: string, point: Vector3): boolean
+	local config = Config.Kinds[kind]
+	if flat(point).Magnitude < (config.MinDistance or Config.MinDistance) or not getStandPoint(point.X, point.Z) then
+		return false
+	end
+	for _, player in Players:GetPlayers() do
+		local root = getRoot(player)
+		if root and flat(root.Position - point).Magnitude < Config.Spawn.PlayerDistance then
+			return false
+		end
+	end
+	if config.Damage then
+		return true
+	end
+	-- 초식동물: 늑대와 곰이 가까이 없는 곳. 해변 근처는 후보의 일부만 받아들여서 섬 안쪽보다 드물게 생김
+	local inland, beach = LandscapeBuilder.GetInland(point.X, point.Z), Config.Spawn.Beach
+	if inland < beach.Inland or (inland < Config.Spawn.Inland and math.random() >= beach.Chance) then
+		return false
+	end
+	for _, other in animals do
+		if not other.Dead and Config.Kinds[other.Kind].Damage and flat(other.Position - point).Magnitude < Config.Spawn.PredatorDistance then
+			return false
+		end
+	end
+	return true
+end
+
 -- 무리를 짓는 동물은 가까이에 함께 생김. 돌려주는 값: 만든 수
 local function spawnGroup(kind: string): number
 	local config = Config.Kinds[kind]
-	local minDistance = config.MinDistance or Config.MinDistance
-	local maxDistance = config.MaxDistance or Config.MaxDistance
-	for _ = 1, 40 do
-		local point = randomDirection() * (minDistance + math.random() * (maxDistance - minDistance))
-		if getStandPoint(point.X, point.Z) then
+	for _ = 1, 60 do
+		local point = pickSpawnPoint(config.Near)
+		if isGoodSpawn(kind, point) then
 			local count = if config.Pack then math.random(config.Pack[1], config.Pack[2]) else 1
 			local made = 0
 			for index = 1, count do
@@ -588,17 +639,55 @@ local function updatePredator(animal: Animal, now: number)
 	end
 end
 
--- 모자란 수만큼 채움 (매일 아침)
-function AnimalService.Refill()
-	local alive = 0
-	for _, animal in animals do
-		alive += if animal.Dead then 0 else 1
+-- 총소리에 놀란 동물: 정해진 시간 동안 소리가 난 곳의 반대쪽으로 달림
+local function updateScared(animal: Animal, now: number)
+	if now >= animal.FleeUntil then
+		giveUp(animal, now, 3)
+		return
 	end
-	for _ = 1, Config.Count do
-		if alive >= Config.Count then
-			break
+	local away = flat(animal.Position - (animal.ScaredFrom or animal.Position))
+	away = if away.Magnitude > 0.1 then away.Unit else randomDirection()
+	local goal = animal.Goal or animal.Position + CFrame.Angles(0, math.rad(math.random(-25, 25)), 0) * away * 200
+	animal.Goal = goal
+	if stepToward(animal, goal, Config.Kinds[animal.Kind].RunSpeed) ~= "Moving" then
+		-- 막힌 곳이면 옆으로 비켜서 계속 멀어짐
+		local side = if math.random() < 0.5 then -1 else 1
+		animal.Goal = animal.Position + CFrame.Angles(0, math.rad(side * math.random(45, 100)), 0) * away * 60
+	end
+end
+
+-- 총소리: position 주위의 동물을 놀라게 함. except: 총에 맞은 동물 (따로 반응함)
+function AnimalService.Scare(position: Vector3, except: Animal?)
+	local now = os.clock()
+	for _, animal in animals do
+		if animal ~= except and not animal.Dead and (animal.Position - position).Magnitude <= Config.Gunshot.Range then
+			setMode(animal, "Scared", now)
+			animal.Target = nil
+			animal.CalledUntil = 0
+			animal.ScaredFrom = position
+			animal.FleeUntil = now + Config.Gunshot.Seconds * (0.8 + 0.4 * math.random()) -- 한꺼번에 멈추지 않게
 		end
-		alive += spawnGroup(pickKind())
+	end
+end
+
+-- 모자란 수만큼 채움 (매일 아침). 초식동물이 피해서 생길 수 있게 늑대와 곰부터 자리를 정함
+function AnimalService.Refill()
+	local missing = Config.Count
+	for _, animal in animals do
+		missing -= if animal.Dead then 0 else 1
+	end
+	local predators, preys = {}, {}
+	for _ = 1, missing do
+		local kind = pickKind()
+		table.insert(if Config.Kinds[kind].Damage then predators else preys, kind)
+	end
+	for _, kinds in { predators, preys } do
+		for _, kind in kinds do
+			if missing <= 0 then
+				return
+			end
+			missing -= spawnGroup(kind)
+		end
 	end
 end
 
@@ -620,6 +709,8 @@ function AnimalService.Start(warn: (Player, string) -> (), attack: (Player, stri
 			for _, animal in table.clone(animals) do -- 도는 동안 목록이 바뀌어도 안전하게
 				if animal.Dead or not animal.Model.Parent then
 					continue
+				elseif animal.Mode == "Scared" then
+					updateScared(animal, now)
 				elseif Config.Kinds[animal.Kind].Damage then
 					updatePredator(animal, now)
 				else

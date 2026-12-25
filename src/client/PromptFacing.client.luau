@@ -3,14 +3,19 @@
 --
 -- 내 캐릭터의 정면에 있는 사물 가운데 하나만 상호작용 안내가 나오게 함
 --   가깝고 정면에 있을수록 먼저 고름(점수가 가장 낮은 것). 한 사물에 안내가 여럿이면("열기"와 "들기") 함께 나옴
+--   벽이나 다른 사물에 막혔거나, 나와 사물 중 한쪽만 집 안에 있으면 고르지 않음 (Reach)
 --   고르지 않은 사물의 안내는 닿는 거리(MaxActivationDistance)를 내 화면에서만 0 으로 만듦
 --   그래서 버튼(PromptBar)과 노란 점(PromptDot)이 나오지 않고 키도 듣지 않음
 --   내가 끌고 있는 썰매는 늘 뒤에 있으므로 방향과 상관없이 항상 나옴
+--   바닥의 아이템을 주운 뒤에도 키를 계속 누르고 있으면, 닿는 거리 안의 같은 종류를 가까운 것부터 이어서 주움
 --   켜고 끄기(Enabled)는 서버와 PryPrompts 가 쓰므로 건드리지 않음
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local Reach = require(script.Parent:WaitForChild("Reach"))
 
 local FRONT_ANGLE = 45 -- 몸이 향한 쪽에서 좌우로 이 각도 안이면 정면 (도)
 local KEEP_ANGLE = 55 -- 이미 나온 안내는 이 각도까지 유지 (경계에서 깜박이지 않게)
@@ -19,6 +24,7 @@ local LOOK_STEPS = { 1, 2.5, 5, 9 } -- 몸 앞으로 이만큼씩 떨어진 점�
 local ANGLE_WEIGHT = 4 -- 정면에서 FRONT_ANGLE 만큼 벗어난 것은 이만큼 더 먼 것으로 침 (스터드. 키우면 정면이 더 중요해짐)
 local KEEP_BONUS = 0.7 -- 이미 고른 사물은 이만큼 더 가까운 것으로 침 (둘 사이에서 깜박이지 않게)
 local CHECK_SECONDS = 0.05
+local PICKUP_WAIT = 1.5 -- 주운 것이 이 시간 안에 사라지지 않으면(가방이 가득 참) 이어서 줍기를 멈춤 (초)
 
 local player = Players.LocalPlayer
 local FLAT = Vector3.new(1, 0, 1)
@@ -104,7 +110,7 @@ local function choose(root: BasePart): Instance?
 		local angle, distance = measure(root, part, model)
 		if angle <= (if isChosen then KEEP_ANGLE else FRONT_ANGLE) then
 			local score = distance + angle / FRONT_ANGLE * ANGLE_WEIGHT - (if isChosen then KEEP_BONUS else 0)
-			if score < bestScore then
+			if score < bestScore and Reach.CanReach(root, target) then
 				best, bestScore = target, score
 			end
 		end
@@ -112,8 +118,86 @@ local function choose(root: BasePart): Instance?
 	return best
 end
 
+-- 이어서 줍기. Kind: 줍는 종류, Last: 방금 주운 것(사라지기를 기다림), Next: 다음에 주울 안내, Since: 지금 단계가 시작된 시각
+type Chain = { Kind: string, Last: Instance?, Next: ProximityPrompt?, IsStarted: boolean, Since: number, Key: Enum.KeyCode, Button: Enum.KeyCode }
+local chain: Chain? = nil
+local shown: { [ProximityPrompt]: boolean } = {} -- 지금 화면에 나온 안내
+
+local function isPressing(key: Enum.KeyCode, button: Enum.KeyCode): boolean
+	return UserInputService:IsKeyDown(key)
+		or UserInputService:IsGamepadButtonDown(Enum.UserInputType.Gamepad1, button)
+		or player:GetAttribute("PromptPressed") == true -- 안내를 마우스나 손가락으로 누르는 중 (PromptBar)
+end
+
+-- 닿는 거리 안에서 가장 가까운 같은 종류. 방향은 상관없음 (줍기 시작하면 몸이 그쪽으로 돌아감)
+local function findSame(root: BasePart, kind: string): ProximityPrompt?
+	local best, bestDistance = nil, math.huge
+	for prompt, range in ranges do
+		local part = prompt.Parent
+		if prompt.Enabled and part and part:IsA("BasePart") and part:GetAttribute("Pickup") == kind then
+			local distance = (part.Position - root.Position).Magnitude
+			if distance < range - 0.5 and distance < bestDistance and Reach.CanReach(root, part) then
+				best, bestDistance = prompt, distance
+			end
+		end
+	end
+	return best
+end
+
+local function stepChain(root: BasePart)
+	local now = chain
+	if not now then
+		return
+	end
+	local target = now.Next
+	if not isPressing(now.Key, now.Button) then -- 손을 뗌
+		chain = nil
+		if target and now.IsStarted then
+			target:InputHoldEnd()
+		end
+		return
+	end
+	local waited = os.clock() - now.Since
+	if target and not target:IsDescendantOf(workspace) then -- 줍는 사이에 다른 사람이 가져감
+		target, now.Next, now.IsStarted = nil, nil, false
+	end
+	if target then
+		if not now.IsStarted and shown[target] then
+			now.IsStarted, now.Since = true, os.clock()
+			target:InputHoldBegin()
+		elseif waited > 0.5 and not held[target] then
+			chain = nil -- 안내가 나오지 않거나, 멀어져서 끊김
+		end
+	elseif now.Last and now.Last:IsDescendantOf(workspace) then
+		if waited > PICKUP_WAIT then
+			chain = nil
+		end
+	else
+		now.Last = nil
+		now.Next, now.Since = findSame(root, now.Kind), os.clock()
+		if not now.Next then
+			chain = nil -- 더 주울 것이 없음
+		end
+	end
+end
+
+ProximityPromptService.PromptShown:Connect(function(prompt)
+	shown[prompt] = true
+end)
+ProximityPromptService.PromptTriggered:Connect(function(prompt)
+	local part = prompt.Parent
+	local kind = part and part:GetAttribute("Pickup")
+	chain = nil
+	if kind and isPressing(prompt.KeyboardKeyCode, prompt.GamepadKeyCode) then
+		chain = { Kind = kind, Last = part, Next = nil, IsStarted = false, Since = os.clock(), Key = prompt.KeyboardKeyCode, Button = prompt.GamepadKeyCode }
+	end
+end)
+
 local function update(root: BasePart)
-	if next(held) == nil then
+	stepChain(root)
+	if chain and chain.Next then
+		chosen = chain.Next.Parent -- 이어서 주울 것의 안내만 나오게
+	elseif next(held) == nil then
 		chosen = choose(root)
 	end
 	for prompt, range in ranges do
@@ -140,6 +224,7 @@ workspace.DescendantRemoving:Connect(function(prompt)
 		prompt.MaxActivationDistance = ranges[prompt] -- 다시 나타날 때 원래 거리를 알 수 있게 되돌림
 		ranges[prompt] = nil
 		held[prompt] = nil
+		shown[prompt] = nil
 	end
 end)
 for _, instance in workspace:GetDescendants() do
@@ -156,6 +241,7 @@ ProximityPromptService.PromptButtonHoldEnded:Connect(function(prompt)
 end)
 ProximityPromptService.PromptHidden:Connect(function(prompt) -- 누르는 도중에 멀어지거나 꺼진 것
 	held[prompt] = nil
+	shown[prompt] = nil
 end)
 
 local waited = 0

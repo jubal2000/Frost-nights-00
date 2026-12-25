@@ -3,7 +3,7 @@
 --
 -- 도구를 쓸 때의 효과 (보여 주기만 함). 서버가 GameEvent "Effect" 로 종류와 위치를 알려 줌
 --   (휘두르는 동작과 궤적은 SwingMotion 이 그림)
---   Chop: 나뭇조각 / Fell: 나무가 쓰러지며 눈이 튐 / Hit: 동물을 맞힘 / Shot: 총구 불꽃과 총알, 화살
+--   Chop: 나뭇조각 / Fell: 나무가 쓰러지며 눈이 튐 / Hit: 동물을 맞힘 / Shot: 총구 불꽃과 총알, 탄피, 화살
 -- "Hurt": 내가 다쳤을 때 화면이 잠깐 붉어지고, 줄어든 HP가 캐릭터 위에 숫자로 떠오름
 -- "Dealt": 내가 동물에게 준 피해가 동물 위에 숫자로 떠오르고, 맞은 자리에 명중 표시가 뜸 (잡은 한 방은 초록색)
 
@@ -14,6 +14,8 @@ local TweenService = game:GetService("TweenService")
 
 local player = Players.LocalPlayer
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
+local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local SwingMotions = require(ReplicatedStorage:WaitForChild("SwingMotions"))
 
 local SMOKE = "rbxasset://textures/particles/smoke_main.dds"
 local SPARK = "rbxasset://textures/particles/sparkles_main.dds"
@@ -111,7 +113,7 @@ local function showBulletHit(position: Vector3, from: Vector3, power: number)
 	burst(position, SPARK, Color3.fromRGB(205, 60, 55), math.round(18 * power), 0.4, 13, 0.45, true)
 	burst(position, SMOKE, SNOW, 6, 0.6 * power, 6, 0.5, false)
 end
-local BULLET_POWER = { Pistol = 0.75, Rifle = 1, FineRifle = 1.35 }
+local BULLET_POWER = { Pistol = 0.75, Rifle = 1 }
 
 -- 맞은 동물의 몸 표면. 가운데에 그리면 효과가 몸속에 가려짐
 local function getSurface(center: Vector3, from: Vector3): Vector3
@@ -171,12 +173,40 @@ local function showHit(center: Vector3, toolId: string, from: Vector3)
 	end
 end
 
+-- 탄피: 총 몸통에서 오른쪽 위로 튀어나와 바닥에 떨어짐. 소총은 노리쇠를 당기는 순간, 권총은 쏘자마자
+local RELOAD_DELAY = 0.12 -- 쏜 뒤 장전 동작을 시작하기까지 (SwingMotion 과 같은 값)
+local function ejectCasing(tool: Tool?, toolId: string)
+	local item = Inventory.Items[toolId]
+	if not tool or not item or not item.Reload then
+		return
+	end
+	local isBolt = item.Reload == "BoltReload"
+	if isBolt then
+		task.wait(RELOAD_DELAY + SwingMotions[item.Reload].Strike)
+	end
+	local handle = tool:FindFirstChild("Handle") :: BasePart?
+	if not handle or not tool:IsDescendantOf(workspace) then
+		return -- 그사이 다른 장비로 바꿈
+	end
+	local frame = handle.CFrame
+	local length = if isBolt then 0.42 else 0.24
+	local casing = makePart(Vector3.new(length, 0.13, 0.13), frame * CFrame.new(0.35, 0.65, 0) * CFrame.Angles(0, math.pi / 2, 0), Color3.fromRGB(222, 176, 82), Enum.Material.Metal, 4)
+	casing.Shape = Enum.PartType.Cylinder
+	casing.CanCollide = true -- 바닥에 떨어져 구름
+	casing.Massless = true
+	casing.Anchored = false
+	casing.AssemblyLinearVelocity = frame.RightVector * math.random(9, 13) + Vector3.new(0, math.random(11, 15), 0) - frame.LookVector * math.random(1, 4)
+	casing.AssemblyAngularVelocity = Vector3.new(math.random(-30, 30), math.random(-30, 30), math.random(-30, 30))
+	burst(casing.Position, SMOKE, Color3.fromRGB(200, 204, 210), 3, 0.2, 2, 0.5, false)
+end
+
 local function showShot(payload: any)
 	local tool = payload.Tool
 	local muzzle = tool and tool:FindFirstChild("Muzzle", true)
 	local from: Vector3 = if muzzle then muzzle.WorldPosition else payload.From
 	local to: Vector3 = payload.To
 	local length = (to - from).Magnitude
+	task.spawn(ejectCasing, tool, payload.ToolId)
 	if length < 0.5 then
 		return
 	end

@@ -3,3 +3,6 @@
 *.rbxlx
 *.rbxl.lock
 *.rbxlx.lock
+tools/.map_saved
+*.json.bak
+tools/map_backups/

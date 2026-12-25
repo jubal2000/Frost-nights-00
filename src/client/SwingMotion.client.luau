@@ -4,6 +4,7 @@
 -- 근접 도구를 휘두르는 동작을 그림 (표시만. 자세는 ReplicatedStorage 의 SwingMotions)
 --   휘두르는 동안 도구마다 다른 궤적이 남음 (맞았을 때의 효과는 ToolEffects)
 --   걷기 같은 기본 동작 위에 오른팔과 허리만 덮어씀. 다리는 그대로라서 걸으면서도 휘두를 수 있음
+--   총은 쏜 뒤에 왼손으로 노리쇠나 슬라이드를 당김 (장비의 Reload 동작)
 --   내 동작은 클릭하자마자, 동료의 동작은 서버가 GameEvent "Effect" 로 알려 줄 때 시작
 
 local Debris = game:GetService("Debris")
@@ -22,6 +23,9 @@ local JOINTS = {
 	["Right Shoulder"] = function(pose) return CFrame.Angles(0, math.rad(pose.Side), 0) * CFrame.Angles(math.rad(pose.Arm), 0, 0) end,
 	RightElbow = function(pose) return CFrame.Angles(math.rad(pose.Elbow), 0, 0) end,
 	RightWrist = function(pose) return CFrame.Angles(math.rad(pose.Wrist), 0, 0) end,
+	LeftShoulder = function(pose) return CFrame.Angles(0, math.rad(pose.LeftSide), 0) * CFrame.Angles(math.rad(pose.LeftArm), 0, 0) end,
+	["Left Shoulder"] = function(pose) return CFrame.Angles(0, math.rad(pose.LeftSide), 0) * CFrame.Angles(math.rad(pose.LeftArm), 0, 0) end,
+	LeftElbow = function(pose) return CFrame.Angles(math.rad(pose.LeftElbow), 0, 0) end,
 	Waist = function(pose) return CFrame.Angles(0, math.rad(pose.Twist), 0) * CFrame.Angles(math.rad(pose.Lean), 0, 0) end,
 }
 
@@ -29,6 +33,7 @@ type Joint = { Object: any, Turns: { CFrame }, Base: CFrame, Last: CFrame? }
 type Swing = { StartedAt: number, Motion: any, Joints: { Joint } }
 local swings: { [Model]: Swing } = {}
 local swingCount = 0
+local RELOAD_DELAY = 0.12 -- 쏜 뒤 장전 동작을 시작하기까지 (초. 탄피를 그리는 ToolEffects 와 같은 값)
 
 -- 도구별 궤적. Seconds: 남아 있는 시간, Width: 도구 끝에서부터의 너비 (도구 길이의 비율)
 local TRAILS = {
@@ -39,7 +44,7 @@ local TRAILS = {
 }
 
 local function showTrail(tool: Tool, motion: any)
-	local style = TRAILS[tool.Name]
+	local style = TRAILS[Inventory.GetKind(tool.Name)]
 	local handle = tool:FindFirstChild("Handle") :: BasePart?
 	if not style or not handle then
 		return
@@ -69,7 +74,7 @@ local function showTrail(tool: Tool, motion: any)
 	outer.Parent, inner.Parent, trail.Parent = handle, handle, handle
 
 	local embers: ParticleEmitter? = nil
-	if tool.Name == "Torch" then -- 횃불은 불티를 흘림
+	if Inventory.GetKind(tool.Name) == "Torch" then -- 횃불은 불티를 흘림
 		embers = Instance.new("ParticleEmitter")
 		embers.Texture = "rbxasset://textures/particles/sparkles_main.dds"
 		embers.Color = ColorSequence.new(Color3.fromRGB(255, 200, 90), Color3.fromRGB(255, 80, 20))
@@ -98,8 +103,9 @@ local function showTrail(tool: Tool, motion: any)
 	end)
 end
 
-local function play(tool: Tool)
-	local motion = SwingMotions[tool.Name]
+-- name: 동작 이름. 생략하면 도구 이름과 같은 동작
+local function play(tool: Tool, name: string?)
+	local motion = SwingMotions[name or Inventory.GetKind(tool.Name)]
 	local character = tool.Parent
 	if not motion or not character or not character:IsA("Model") then
 		return
@@ -110,6 +116,9 @@ local function play(tool: Tool)
 	for _, object in character:GetDescendants() do
 		local getTurn = JOINTS[object.Name]
 		local isMotor = object:IsA("Motor6D")
+		if string.match(object.Name, "^Left") and not poses[1].LeftArm then
+			continue -- 왼팔을 쓰지 않는 동작
+		end
 		if getTurn and (isMotor or object:IsA("AnimationConstraint")) then
 			-- 관절마다 기준 방향이 달라서, 몸 기준의 회전을 관절 기준으로 바꿈
 			local frame = if isMotor then (object :: Motor6D).C0.Rotation else CFrame.identity
@@ -163,7 +172,8 @@ end)
 -- 내 도구: 서버의 답을 기다리지 않고 바로 움직임. 휘두를 수 없는 상태면 움직이지 않음
 local lastSwing = 0
 local function watchTool(tool: Instance)
-	if not tool:IsA("Tool") or not SwingMotions[tool.Name] then
+	local motion = SwingMotions[Inventory.GetKind(tool.Name)]
+	if not tool:IsA("Tool") or not motion or motion.FromServer then
 		return
 	end
 	tool.Activated:Connect(function()
@@ -188,6 +198,13 @@ if player.Character then
 end
 
 GameEvent.OnClientEvent:Connect(function(eventType, payload)
+	if eventType == "Effect" and payload.Kind == "Shot" and payload.Tool then -- 총을 쏜 뒤의 장전 (활은 Reload 가 없음)
+		local item = Inventory.Items[payload.ToolId]
+		if item and item.Reload then
+			task.delay(RELOAD_DELAY, play, payload.Tool, item.Reload)
+		end
+		return
+	end
 	if eventType ~= "Effect" or payload.Kind ~= "Swing" or not payload.Tool then
 		return
 	end
@@ -197,5 +214,5 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 		end
 		lastSwing = os.clock()
 	end
-	play(payload.Tool)
+	play(payload.Tool, payload.Motion)
 end)

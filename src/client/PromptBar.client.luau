@@ -132,11 +132,13 @@ local function addCard(prompt: ProximityPrompt, inputType: Enum.ProximityPromptI
 				if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
 					return
 				end
+				player:SetAttribute("PromptPressed", true) -- 손을 뗄 때까지 (PromptFacing 의 이어서 줍기가 봄)
 				prompt:InputHoldBegin()
 				local ended: RBXScriptConnection
 				ended = UserInputService.InputEnded:Connect(function(other)
 					if other == input or (other.UserInputType == input.UserInputType and input.UserInputType == Enum.UserInputType.MouseButton1) then
 						ended:Disconnect()
+						player:SetAttribute("PromptPressed", nil)
 						prompt:InputHoldEnd()
 					end
 				end)

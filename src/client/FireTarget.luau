@@ -7,6 +7,8 @@
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
 
+local Reach = require(script.Parent:WaitForChild("Reach"))
+
 local FireTarget = {}
 
 local RANGE = 12 -- 서버의 GameConfig.Inventory.UseDistance 와 맞춤
@@ -29,10 +31,14 @@ function FireTarget.IsNear(source: Instance): boolean
 	return root ~= nil and (root.Position - (source :: PVInstance):GetPivot().Position).Magnitude <= RANGE
 end
 
--- 마우스로 가리킨, 손이 닿는 거리의 불
+-- 마우스로 가리킨, 손이 닿는 불
 function FireTarget.GetUnderMouse(): Instance?
 	local source = FireTarget.FindSource(mouse.Target)
-	return if source and FireTarget.IsNear(source) then source else nil
+	if not source or not FireTarget.IsNear(source) then
+		return nil
+	end
+	local root = (player.Character :: Model):FindFirstChild("HumanoidRootPart") :: BasePart
+	return if Reach.CanReach(root, source) then source else nil -- 벽 너머의 불은 뺌
 end
 
 return FireTarget

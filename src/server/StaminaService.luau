@@ -1,22 +1,25 @@
--- ServerScriptService -> FatigueService (ModuleScript)
--- 로컬 파일: src/server/FatigueService.luau
+-- ServerScriptService -> StaminaService (ModuleScript)
+-- 로컬 파일: src/server/StaminaService.luau
 --
--- 피로도와 휴식. 피로도(0 ~ 100)는 걷고 일할수록 쌓이고, 쉬는 동안 줄어듦
+-- 기력과 휴식. 기력(100 ~ 0)은 가득 찬 채로 시작해 걷고 일할수록 줄고, 쉬는 동안 다시 참
 --   침대: E 키로 누움 / 타고 있는 모닥불·난로: 불 메뉴의 "앉아서 쉬기" (회복 속도는 침대의 절반)
+--   침대에 누워 있는 동안에는 등급만큼 체감온도가 오름 (아이템의 BedWarmth. GetBedWarmth 를 MainGameServer 가 체온 계산에 더함)
 --   의자: E 키로 앉음 (회복 속도는 침대의 4분의 1)
 --   움직이거나, 다른 일을 하거나, 다치거나, 불이 꺼지면 일어남. 움직이려 한 것은 클라이언트의 RestControl 이 알려 줌
---   피로도가 SlowFrom 을 넘으면 가득 찰 때까지 이동 속도가 점점 느려짐 (GetSpeedScale 을 MainGameServer 가 속도에 곱함)
---   플레이어 속성: Fatigue(피로도), FatigueSlow(피로해서 느려진 정도 %, 아니면 0), Resting(쉬는 중이면 "Bed", "Chair", "Fire", 아니면 "")
---   설정은 GameConfig.Fatigue
+--   기력이 SlowBelow 아래로 내려가면 바닥날 때까지 이동 속도가 점점 느려짐 (GetSpeedScale 을 MainGameServer 가 속도에 곱함)
+--   플레이어 속성: Stamina(기력), StaminaSlow(지쳐서 느려진 정도 %, 아니면 0), Resting(쉬는 중이면 "Bed", "Chair", "Fire", 아니면 "")
+--   배고픔 상태(속성 Starving)면 기력이 두 배로 줄고, 쉴 때는 절반만 참
+--   설정은 GameConfig.Stamina
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
-local Config = GameConfig.Fatigue
+local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local Config = GameConfig.Stamina
 
-local FatigueService = {}
+local StaminaService = {}
 
 type Rest = {
 	Kind: string, -- "Bed", "Chair", "Fire"
@@ -33,7 +36,7 @@ local lastSpots: { [Player]: Vector3 } = {} -- 지난 계산 때의 위치 (걸�
 --   CanRest: 지금 쉴 수 있는지, EmptyHands: 손에 든 장비와 끌던 썰매를 놓기
 type Handlers = { CanRest: (Player) -> boolean, EmptyHands: (Player) -> () }
 local handlers: Handlers
-function FatigueService.Setup(newHandlers: Handlers)
+function StaminaService.Setup(newHandlers: Handlers)
 	handlers = newHandlers
 end
 
@@ -41,21 +44,41 @@ local function notify(player: Player, message: string, color: string)
 	GameEvent:FireClient(player, "Notify", { Message = message, Color = color })
 end
 
--- 활동해서 피로가 쌓임
-function FatigueService.Add(player: Player, amount: number)
-	player:SetAttribute("Fatigue", math.clamp((player:GetAttribute("Fatigue") or 0) + amount, 0, Config.Max))
+-- 지금 기력. 아직 정해지지 않았으면 가득 찬 것으로 봄
+local function getStamina(player: Player): number
+	return player:GetAttribute("Stamina") or Config.Max
 end
 
--- 피로한 만큼의 이동 속도 배율 (1 = 그대로). 화면에 보여 줄 속성도 함께 맞춤
-function FatigueService.GetSpeedScale(player: Player): number
-	local ratio = math.clamp(((player:GetAttribute("Fatigue") or 0) - Config.SlowFrom) / (Config.Max - Config.SlowFrom), 0, 1)
+local function change(player: Player, amount: number)
+	player:SetAttribute("Stamina", math.clamp(getStamina(player) + amount, 0, Config.Max))
+end
+
+-- 배고픔 상태인지 (MainGameServer 가 생존 계산 때 정함)
+local function isStarving(player: Player): boolean
+	return player:GetAttribute("Starving") == true
+end
+
+-- 활동해서 기력을 씀. 배고프면 더 많이 줄어듦
+function StaminaService.Spend(player: Player, amount: number)
+	change(player, -amount * (if isStarving(player) then Config.StarvingCost else 1))
+end
+
+-- 지친 만큼의 이동 속도 배율 (1 = 그대로). 화면에 보여 줄 속성도 함께 맞춤
+function StaminaService.GetSpeedScale(player: Player): number
+	local ratio = math.clamp((Config.SlowBelow - getStamina(player)) / Config.SlowBelow, 0, 1) -- 0: 멀쩡함, 1: 기력이 바닥남
 	local scale = 1 - ratio * (1 - Config.SlowestScale)
-	player:SetAttribute("FatigueSlow", math.round((1 - scale) * 100))
+	player:SetAttribute("StaminaSlow", math.round((1 - scale) * 100))
 	return scale
 end
 
+-- 누워 있는 침대 덕분에 오르는 체감온도 (도). 침대에 누워 있지 않으면 0
+function StaminaService.GetBedWarmth(player: Player): number
+	local rest = rests[player]
+	return if rest and rest.Kind == "Bed" then rest.Source:GetAttribute("BedWarmth") or 0 else 0
+end
+
 -- 일어남. 쉬고 있지 않으면 아무 일도 없음
-function FatigueService.Stop(player: Player)
+function StaminaService.Stop(player: Player)
 	local rest = rests[player]
 	if not rest then
 		return
@@ -69,11 +92,11 @@ function FatigueService.Stop(player: Player)
 	end
 end
 
--- 새 판: 피로를 없앰
-function FatigueService.Reset(player: Player)
-	FatigueService.Stop(player)
-	player:SetAttribute("Fatigue", 0)
-	player:SetAttribute("FatigueSlow", 0)
+-- 새 판: 기력을 가득 채움
+function StaminaService.Reset(player: Player)
+	StaminaService.Stop(player)
+	player:SetAttribute("Stamina", Config.Max)
+	player:SetAttribute("StaminaSlow", 0)
 	player:SetAttribute("Resting", "")
 end
 
@@ -111,9 +134,10 @@ local function addSpot(part: BasePart, kind: string, name: string, action: strin
 	prompt.KeyboardKeyCode = Enum.KeyCode.E
 	prompt.MaxActivationDistance = 8
 	prompt.RequiresLineOfSight = false
+	local offset = part.CFrame:ToObjectSpace(pose) -- 맵 에디터로 건물을 옮겨도 자리가 맞게
 	prompt.Triggered:Connect(function(player)
 		if rests[player] then
-			FatigueService.Stop(player) -- 쉬는 채로 다시 누르면 일어남
+			StaminaService.Stop(player) -- 쉬는 채로 다시 누르면 일어남
 			return
 		end
 		for _, rest in rests do
@@ -124,24 +148,26 @@ local function addSpot(part: BasePart, kind: string, name: string, action: strin
 		end
 		local root, humanoid = getReady(player)
 		if root and humanoid then
-			start(player, kind, part, root, humanoid, pose)
+			start(player, kind, part, root, humanoid, part.CFrame * offset)
 		end
 	end)
 	prompt.Parent = part
 end
 
--- 누울 수 있는 침대로 만듦. top 은 매트 윗면의 가운데 (+Z 쪽이 베개)
-function FatigueService.AddBed(part: BasePart, top: CFrame)
-	addSpot(part, "Bed", "침대", "누워서 쉬기", "🛏️ 다른 사람이 쉬고 있어요.", top * CFrame.new(0, 0.6, 0.2) * CFrame.Angles(math.pi / 2, 0, 0)) -- 하늘을 보고 누움
+-- 누울 수 있는 침대로 만듦. top 은 매트 윗면의 가운데 (+Z 쪽이 베개), id 는 침대 아이템의 Id (등급)
+function StaminaService.AddBed(part: BasePart, top: CFrame, id: string)
+	local item = Inventory.Items[id]
+	part:SetAttribute("BedWarmth", item.BedWarmth)
+	addSpot(part, "Bed", item.Name, "누워서 쉬기", "🛏️ 다른 사람이 쉬고 있어요.", top * CFrame.new(0, 0.6, 0.2) * CFrame.Angles(math.pi / 2, 0, 0)) -- 하늘을 보고 누움
 end
 
 -- 앉을 수 있는 의자로 만듦. top 은 앉는 판 윗면의 가운데 (+Z 쪽이 등받이)
-function FatigueService.AddChair(part: BasePart, top: CFrame)
+function StaminaService.AddChair(part: BasePart, top: CFrame)
 	addSpot(part, "Chair", "의자", "앉아서 쉬기", "🪑 다른 사람이 앉아 있어요.", top * CFrame.new(0, 1.4, 0.05))
 end
 
 -- 타고 있는 불을 바라보고 그 자리에 앉음
-function FatigueService.SitByFire(player: Player, source: PVInstance)
+function StaminaService.SitByFire(player: Player, source: PVInstance)
 	local root, humanoid = getReady(player)
 	if not root or not humanoid then
 		return
@@ -170,37 +196,37 @@ function FatigueService.SitByFire(player: Player, source: PVInstance)
 end
 
 -- 깨어 있는 플레이어마다 생존 계산 때 부름. isWorking: 짓거나 만드는 중인지
-function FatigueService.Update(player: Player, root: BasePart, isWorking: boolean, dt: number)
+function StaminaService.Update(player: Player, root: BasePart, isWorking: boolean, dt: number)
 	local rest = rests[player]
 	if rest and (not rest.Source:IsDescendantOf(workspace) or (rest.Kind == "Fire" and rest.Source:GetAttribute("Lit") ~= true)) then
 		if rest.Kind == "Fire" then
 			notify(player, "💨 불이 꺼져서 일어났어요.", "#CBD5E1")
 		end
-		FatigueService.Stop(player)
+		StaminaService.Stop(player)
 		rest = nil
 	end
 	if rest then
 		lastSpots[player] = nil
-		local before = player:GetAttribute("Fatigue") or 0
-		FatigueService.Add(player, -Config.BedRecover * RECOVER_SCALE[rest.Kind] * dt)
-		if before > 0 and player:GetAttribute("Fatigue") <= 0 then
-			notify(player, "😌 푹 쉬어서 피로가 모두 풀렸어요!", "#86EFAC")
+		local before = getStamina(player)
+		change(player, Config.BedRecover * RECOVER_SCALE[rest.Kind] * (if isStarving(player) then Config.StarvingRecover else 1) * dt)
+		if before < Config.Max and getStamina(player) >= Config.Max then
+			notify(player, "😌 푹 쉬어서 기력이 가득 찼어요!", "#86EFAC")
 		end
 		return
 	end
 
-	local gain = if isWorking then Config.WorkPerSecond else 0
+	local cost = if isWorking then Config.WorkPerSecond else 0
 	local last = lastSpots[player]
 	lastSpots[player] = root.Position
 	if last then
 		local speed = ((root.Position - last) * Vector3.new(1, 0, 1)).Magnitude / dt
 		if speed > 2 and speed < 60 then -- 너무 빠르면 걸은 것이 아니라 자리를 옮긴 것(리스폰)
 			local isHauling = player:GetAttribute("Pulling") or (player:GetAttribute("Carrying") or "") ~= ""
-			gain += Config.MovePerSecond * (if isHauling then Config.HaulScale else 1)
+			cost += Config.MovePerSecond * (if isHauling then Config.HaulScale else 1)
 		end
 	end
-	if gain > 0 then
-		FatigueService.Add(player, gain * dt)
+	if cost > 0 then
+		StaminaService.Spend(player, cost * dt)
 	end
 end
 
@@ -221,4 +247,4 @@ Players.PlayerRemoving:Connect(function(player)
 	lastSpots[player] = nil
 end)
 
-return FatigueService
+return StaminaService

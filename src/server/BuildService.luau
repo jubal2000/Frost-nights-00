@@ -478,7 +478,7 @@ function BuildService.Request(player: Player, kind: any, x: any, z: any, level: 
 	end
 	local job = { IsCancelled = false }
 	jobs[player] = job
-	local seconds = BuildCatalog.GetSeconds(info, SkillCatalog.GetLevel(player, "Build"))
+	local seconds = BuildCatalog.GetSeconds(info, SkillCatalog.GetLevel(player, "Build")) / BuildCatalog.GetToolWork(player)
 	local startedRun, endsAt = runId, os.clock() + seconds
 	local frame = BuildCatalog.GetFrame(info, x, z, level, turn, base)
 	player:SetAttribute("BuildSeconds", seconds)

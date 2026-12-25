@@ -18,6 +18,7 @@ local TURN_SECONDS = 0.3 -- 이 시간까지만 돌림
 local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
+local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local SwingMotions = require(ReplicatedStorage:WaitForChild("SwingMotions"))
 
 local target: Vector3? = nil
@@ -94,8 +95,11 @@ local function watchTool(tool: Instance)
 		tool.Activated:Connect(function()
 			if tool:GetAttribute("Ranged") then
 				faceTo(mouse.Hit.Position)
-			elseif SwingMotions[tool.Name] then
-				faceTo(mouse.Hit.Position, SwingMotions[tool.Name].Follow)
+			else
+				local motion = SwingMotions[Inventory.GetKind(tool.Name)]
+				if motion then
+					faceTo(mouse.Hit.Position, motion.Follow)
+				end
 			end
 		end)
 	end

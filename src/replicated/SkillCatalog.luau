@@ -1,7 +1,7 @@
 -- ReplicatedStorage -> SkillCatalog (ModuleScript)
 -- 로컬 파일: src/replicated/SkillCatalog.luau
 --
--- 스킬 10종과 레벨별 효과 (서버는 계산에, 클라이언트는 설명에 같은 식을 사용)
+-- 스킬 11종과 레벨별 효과 (서버는 계산에, 클라이언트는 설명에 같은 식을 사용)
 --   레벨은 플레이어 속성 "Skill_스킬Id", 다음 레벨까지 쌓은 사용 횟수는 "SkillUses_스킬Id"
 --   Action 이 있는 스킬은 스킬 창의 버튼이나 Key 로 직접 사용. 나머지는 관련 행동을 하면 오름
 
@@ -72,6 +72,24 @@ function SkillCatalog.GetRepairRatio(level: number): number
 	return 0.3 + 0.05 * level
 end
 
+-- 낚시: 입질까지 기다리는 시간의 비율 (10레벨: 55%), 제때 당겼을 때 놓치지 않을 확률 (59% ~ 95%), 큰 물고기일 확률 (24% ~ 60%)
+function SkillCatalog.GetBiteScale(level: number): number
+	return 1 - 0.05 * (level - 1)
+end
+
+function SkillCatalog.GetFishChance(level: number): number
+	return 0.55 + 0.04 * level
+end
+
+function SkillCatalog.GetBigFishChance(level: number): number
+	return 0.2 + 0.04 * level
+end
+
+-- 낚시로 상자를 건질 확률. 9레벨부터
+function SkillCatalog.GetFishingChestChance(level: number): number
+	return if level >= 9 then 0.08 + 0.04 * (level - 9) else 0
+end
+
 local function percent(value: number): number
 	return math.round(value * 100)
 end
@@ -129,6 +147,14 @@ SkillCatalog.List = {
 		Id = "Nature", Name = "자연지식", Icon = "🫐",
 		Describe = function(level: number): string
 			return string.format("베리와 항생버섯을 찾을 확률 %d%%, 베리 효과 +%d%%", percent(SkillCatalog.GetChance(level)), percent(SkillCatalog.GetBerryEffect(level) - 1))
+		end,
+	},
+	{
+		Id = "Fishing", Name = "낚시기술", Icon = "🎣",
+		Describe = function(level: number): string
+			local chest = SkillCatalog.GetFishingChestChance(level)
+			return string.format("낚을 확률 %d%%, 큰 물고기 %d%%, 입질 시간 -%d%%", percent(SkillCatalog.GetFishChance(level)), percent(SkillCatalog.GetBigFishChance(level)), percent(1 - SkillCatalog.GetBiteScale(level)))
+				.. (if chest > 0 then string.format(", 상자 %d%%", percent(chest)) else "")
 		end,
 	},
 	{

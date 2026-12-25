@@ -1,17 +1,21 @@
 -- ServerScriptService -> CoastBuilder (ModuleScript)
 -- 로컬 파일: src/server/CoastBuilder.luau
 --
--- 해변의 부서진 시설(고래공장, 통조림 공장, 등대)과 그 주위의 녹슨 주거용 컨테이너,
+-- 해변의 부서진 시설(생선 공장, 통조림 공장, 등대)과 그 주위의 녹슨 주거용 컨테이너,
 -- 그리고 분지 테두리의 높은 곳에 선 전파 송신탑과 관제건물을 만듦 (모양 도구를 함께 쓰려고 여기에 있음)
 --   자리는 GameConfig.Coast.Sites, 땅을 평평하게 고르는 것은 LandscapeBuilder 가 처리
 --   모든 위치는 자리(frame) 기준: 앞쪽 -Z 가 섬 안쪽, +Z 가 바다. 땅은 frame 의 높이 (등대만 언덕 위)
 --   컨테이너 안은 불이 없어도 바깥보다 따뜻함(GetWarmthAt). 가구와 창문은 PropService 로 떼어 갈 수 있음
 
-local FatigueService = require(script.Parent:WaitForChild("FatigueService"))
+local StaminaService = require(script.Parent:WaitForChild("StaminaService"))
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
 local LandscapeBuilder = require(script.Parent:WaitForChild("LandscapeBuilder"))
+local MapLayout = require(script.Parent:WaitForChild("MapLayout"))
 local PropService = require(script.Parent:WaitForChild("PropService"))
 local ShapeKit = require(script.Parent:WaitForChild("ShapeKit"))
+local WorldBuilder = require(script.Parent:WaitForChild("WorldBuilder"))
+local CollectionService = game:GetService("CollectionService")
+local TweenService = game:GetService("TweenService")
 
 local CoastBuilder = {}
 
@@ -119,8 +123,8 @@ local function chimney(frame: CFrame, height: number, fallenAt: CFrame, parent: 
 	rubble(fallenAt * C(0, 0, 8), 6, 14, BRICK_COLOR, BRICK, parent)
 end
 
--- 고래공장 ------------------------------------------------------------------
-local function buildWhaleFactory(frame: CFrame, parent: Instance)
+-- 생선 공장 ------------------------------------------------------------------
+local function buildFishFactory(frame: CFrame, parent: Instance)
 	local x, back, front, h, ridge = 22, 21, -5, 14, 21 -- 건물의 반 너비, 뒤와 앞의 z, 벽 높이, 지붕 꼭대기
 	local middle = (back + front) / 2
 	solid(V(x * 2 + 2, 0.6, back - front + 2), frame * C(0, 0.1, middle), CONCRETE_COLOR, CONCRETE, parent)
@@ -170,14 +174,14 @@ local function buildWhaleFactory(frame: CFrame, parent: Instance)
 	for _, side in { -1, 1 } do
 		solid(V(0.8, 4.4, 2.6), frame * C(side * 3.6, 2.2, 25), OLD_WOOD, WOOD, parent)
 	end
-	-- 고래를 끌어 올리던 비탈: 바다까지 이어지는 널빤지
+	-- 배와 생선을 끌어 올리던 비탈: 바다까지 이어지는 널빤지
 	solid(V(12, 0.5, 32), frame * C(0, 0.15, 43), OLD_WOOD, PLANKS, parent)
 	solid(V(12, 0.5, 34), frame * C(0, -2, 75) * CFrame.Angles(math.rad(8), 0, 0), OLD_WOOD, PLANKS, parent)
 	for _, side in { -1, 1 } do
 		beam(frame, V(side * 5, 0.6, 27), V(side * 5, 0.6, 59), 0.5, RUST_COLOR, RUST, parent)
 	end
 
-	-- 고래 뼈: 등뼈, 위로 휜 갈비뼈, 머리뼈
+	-- 옆 해변에 남은 고래 뼈: 등뼈, 위로 휜 갈비뼈, 머리뼈
 	local bones = frame * C(-34, 0, 40) * CFrame.Angles(0, 0.35, 0)
 	for i = 0, 15 do
 		ShapeKit.Blob(V(2, 1.6, 1.7), bones * C(-14 + i * 1.9, 0.7, 0), BONE, Enum.Material.Limestone, parent)
@@ -204,7 +208,7 @@ local function buildWhaleFactory(frame: CFrame, parent: Instance)
 	rubble(frame * C(8, 0.4, 6), 11, 26, RUST_COLOR, RUST, parent)
 	drift(frame * C(-x - 2, 0, 6), V(6, 4, 24), parent)
 	drift(frame * C(14, 0.2, 0), V(12, 2.4, 9), parent)
-	sign(frame * C(-12, 5.5, front - 3) * CFrame.Angles(0, 0, math.rad(-7)), V(14, 3, 0.4), "고래 가공 공장", parent)
+	sign(frame * C(-12, 5.5, front - 3) * CFrame.Angles(0, 0, math.rad(-7)), V(14, 3, 0.4), "생선 가공 공장", parent)
 	for _, side in { -5, 5 } do
 		solid(V(0.6, 5, 0.6), frame * C(-12 + side, 2.5, front - 2.4), OLD_WOOD, WOOD, parent)
 	end
@@ -224,58 +228,76 @@ local function can(cframe: CFrame, diameter: number, height: number, color: Colo
 	ShapeKit.Rod(diameter * 1.02, height * 0.66, cframe, color, Enum.Material.SmoothPlastic, parent) -- 종이 띠
 end
 
+local BELTS = { 3, 14, 25 } -- 통조림을 나르던 벨트의 z (x 는 -26 ~ 0)
+local CANNERY_X, CANNERY_BACK, CANNERY_FRONT = 30, 34, -6 -- 건물의 반 너비, 뒤와 앞의 z
+local PILLAR_ROWS = { 8.5, 19.5 } -- 기둥 줄의 z. x 는 10 스터드마다
+
+-- 도끼로 부수는 나무 궤짝. Above: 이 위에 얹힌 궤짝 (위의 것부터 부서짐), Hits: 맞은 횟수
+type Crate = { Part: Part, Home: CFrame, Above: Crate?, Hits: number, IsBroken: boolean }
+local crates: { Crate } = {}
+local canneryFrame: CFrame? = nil
+local debris = Instance.new("Folder") -- 부서진 궤짝의 널빤지. 새 판이면 치움
+debris.Name = "CrateDebris"
+
 local function buildCannery(frame: CFrame, parent: Instance)
-	local x, back, front, h = 20, 20, -4, 15
+	local x, back, front, h, rise = CANNERY_X, CANNERY_BACK, CANNERY_FRONT, 20, 7
 	local middle, depth = (back + front) / 2, back - front
+	canneryFrame = frame
+	debris.Parent = parent
 	solid(V(x * 2 + 2, 0.6, depth + 2), frame * C(0, 0.1, middle), CONCRETE_COLOR, CONCRETE, parent)
-	brokenWall(frame, V(-x, 0, front), V(x, 0, front), h, BRICK_COLOR, BRICK, parent, 0.35, { [5] = true, [6] = true })
-	brokenWall(frame, V(-x, 0, back), V(x, 0, back), h, BRICK_COLOR, BRICK, parent, 0.5, { [8] = true, [9] = true })
+	brokenWall(frame, V(-x, 0, front), V(x, 0, front), h, BRICK_COLOR, BRICK, parent, 0.35, { [7] = true, [8] = true, [9] = true })
+	brokenWall(frame, V(-x, 0, back), V(x, 0, back), h, BRICK_COLOR, BRICK, parent, 0.5, { [5] = true, [6] = true }) -- 부두로 나가는 문
 	brokenWall(frame, V(-x, 0, front), V(-x, 0, back), h, BRICK_COLOR, BRICK, parent, 0.75)
-	brokenWall(frame, V(x, 0, front), V(x, 0, back), h, BRICK_COLOR, BRICK, parent, 0.2, { [4] = true })
-	-- 톱니 모양 지붕: 네 칸 중 왼쪽 두 칸은 남고, 셋째는 반만, 넷째는 떨어짐
-	for i = 0, 3 do
-		local low, high = V(-x + i * 10, h, 0), V(-x + i * 10 + 10, h + 6, 0)
-		if i < 3 then
-			local wide = if i == 2 then depth * 0.45 else depth
+	brokenWall(frame, V(x, 0, front), V(x, 0, back), h, BRICK_COLOR, BRICK, parent, 0.2, { [5] = true, [6] = true })
+	-- 톱니 모양 지붕: 여섯 칸 중 왼쪽 세 칸은 남고, 넷째와 다섯째는 뒤쪽만, 여섯째는 떨어짐
+	local LEFT = { 1, 1, 1, 0.5, 0.3 } -- 칸마다 남은 비율
+	for i = 0, 5 do
+		local low, high = V(-x + i * 10, h, 0), V(-x + i * 10 + 10, h + rise, 0)
+		if LEFT[i + 1] then
+			local wide = depth * LEFT[i + 1]
+			local panes = math.max(2, math.round(wide / 6))
 			local z = back - wide / 2
 			local from, to = low + V(0, 0, z), high + V(0, 0, z)
 			local place = frame * CFrame.lookAt((from + to) / 2, to)
 			solid(V(wide, 0.4, (to - from).Magnitude), place, STEEL, RUST, parent)
 			ShapeKit.Detail(V(wide * 0.95, 0.5, (to - from).Magnitude * 0.9), place * C(0, 0.4, 0), SNOW, Enum.Material.Snow, parent)
-			for pane = 0, 4 do -- 톱니의 세로 창. 군데군데 깨짐
-				beam(frame, V(high.X, h, z - wide / 2 + pane * wide / 4), V(high.X, h + 6, z - wide / 2 + pane * wide / 4), 0.35, DARK, METAL, parent)
-				if pane < 4 and math.random() < 0.5 then
-					local glass = ShapeKit.Detail(V(0.12, 5, wide / 4 - 0.4), frame * C(high.X, h + 3, z - wide / 2 + (pane + 0.5) * wide / 4), Color3.fromRGB(150, 185, 205), Enum.Material.Glass, parent)
+			for pane = 0, panes do -- 톱니의 세로 창. 군데군데 깨짐
+				beam(frame, V(high.X, h, z - wide / 2 + pane * wide / panes), V(high.X, h + rise, z - wide / 2 + pane * wide / panes), 0.35, DARK, METAL, parent)
+				if pane < panes and math.random() < 0.5 then
+					local glass = ShapeKit.Detail(V(0.12, rise - 1, wide / panes - 0.4), frame * C(high.X, h + rise / 2, z - wide / 2 + (pane + 0.5) * wide / panes), Color3.fromRGB(150, 185, 205), Enum.Material.Glass, parent)
 					glass.Transparency = 0.5
 				end
 			end
 		end
-		solid(V(0.9, h, 0.9), frame * C(high.X - 0.6, h / 2, middle + 4), DARK, METAL, parent) -- 기둥
-		beam(frame, V(high.X, h - 0.4, front), V(high.X, h - 0.4, back), 0.8, DARK, METAL, parent, if i > 1 then 0.6 else 1)
+		for _, z in PILLAR_ROWS do
+			solid(V(0.9, h, 0.9), frame * C(high.X - 0.6, h / 2, z), DARK, METAL, parent) -- 기둥
+		end
+		beam(frame, V(high.X, h - 0.4, back), V(high.X, h - 0.4, front), 0.8, DARK, METAL, parent, if i > 2 then 0.7 else 1)
 	end
-	solid(V(9, 0.4, 14), frame * C(13, 3, 5) * CFrame.Angles(math.rad(12), 0.3, math.rad(-22)), STEEL, RUST, parent)
+	solid(V(12, 0.4, 18), frame * C(20, 3, 7) * CFrame.Angles(math.rad(12), 0.3, math.rad(-22)), STEEL, RUST, parent) -- 떨어진 지붕
 
-	-- 통조림을 나르던 벨트 두 줄과 그 위에 남은 깡통
-	for line, z in { 4, 12.5 } do
-		solid(V(22, 0.5, 2.6), frame * C(-6, 2.8, z), DARK, METAL, parent)
-		for i = 0, 11 do
-			ShapeKit.Rod(0.5, 2.8, frame * C(-16.5 + i * 1.9, 3.1, z) * CFrame.Angles(math.pi / 2, 0, 0), STEEL, METAL, parent)
+	-- 통조림을 나르던 벨트 세 줄. 위에 남은 통조림은 CoastBuilder.ResetCannery 가 놓음
+	for _, z in BELTS do
+		solid(V(26, 0.5, 2.6), frame * C(-13, 2.8, z), DARK, METAL, parent)
+		for i = 0, 12 do
+			ShapeKit.Rod(0.5, 2.8, frame * C(-25 + i * 2, 3.1, z) * CFrame.Angles(math.pi / 2, 0, 0), STEEL, METAL, parent)
 		end
 		for i = 0, 3 do
-			solid(V(0.5, 2.4, 2.2), frame * C(-16 + i * 6.6, 1.4, z), DARK, METAL, parent)
-		end
-		for i = 1, 7 do
-			local isFallen = math.random() < 0.3
-			can(frame * C(-17 + i * 2.7, if isFallen then 3.8 else 4, z + math.random(-5, 5) / 10) * CFrame.Angles(if isFallen then math.pi / 2 else 0, math.random() * 3, 0), 0.9, 1.2, CAN_COLORS[(i + line) % 3 + 1], parent)
+			solid(V(0.5, 2.4, 2.2), frame * C(-25 + i * 8, 1.4, z), DARK, METAL, parent)
 		end
 	end
-	for _ = 1, 26 do -- 바닥에 흩어진 깡통
-		can(frame * C(math.random(-180, 180) / 10, 0.85, math.random(-90, 180) / 10) * CFrame.Angles(math.pi / 2, 0, math.random() * 6), 0.9, 1.2, CAN_COLORS[math.random(3)], parent)
+	-- 통조림을 찌던 큰 압력솥 두 대
+	for i, z in { 23, 29.5 } do
+		drum(5, 12, frame * C(20, 3.2, z) * CFrame.Angles(0, 0, math.pi / 2), if i == 1 then STEEL else RUST_COLOR, if i == 1 then METAL else RUST, parent)
+		for _, side in { -1, 1 } do
+			ShapeKit.Rod(5.4, 0.6, frame * C(20 + side * 5.6, 3.2, z) * CFrame.Angles(0, 0, math.pi / 2), DARK, METAL, parent)
+			solid(V(1, 1.4, 4), frame * C(20 + side * 3.6, 0.9, z), DARK, METAL, parent)
+		end
 	end
 	-- 깡통 모양 물탱크: 다리가 부러져 옆으로 쓰러짐
-	can(frame * C(33, 4.4, 2) * CFrame.Angles(math.rad(82), 0.5, 0), 9, 13, CAN_COLORS[1], parent, true)
+	can(frame * C(46, 4.4, 2) * CFrame.Angles(math.rad(82), 0.5, 0), 9, 13, CAN_COLORS[1], parent, true)
 	for i = 0, 3 do
-		beam(frame, V(28 + i % 2 * 7, 0, 14 + i // 2 * 7), V(29.5 + i % 2 * 4, 15, 15.5 + i // 2 * 4), 0.7, RUST_COLOR, RUST, parent, 0.25 + math.random() * 0.5)
+		beam(frame, V(40 + i % 2 * 7, 0, 14 + i // 2 * 7), V(41.5 + i % 2 * 4, 15, 15.5 + i // 2 * 4), 0.7, RUST_COLOR, RUST, parent, 0.25 + math.random() * 0.5)
 	end
 
 	-- 바다로 뻗은 부두. 끝으로 갈수록 널빤지가 빠지고 기둥만 남음
@@ -289,20 +311,120 @@ local function buildCannery(frame: CFrame, parent: Instance)
 			solid(V(10, 0.5, 4.8), frame * C(-8, 0.4, z + 2) * CFrame.Angles(0, 0, math.rad(if i > 5 then math.random(-9, 9) else 0)), OLD_WOOD, PLANKS, parent)
 		end
 	end
-	for i, spot in { V(14, 0, 32), V(18.5, 0, 33), V(16, 3.6, 32.4), V(-28, 0, 14), V(-27, 0, 19) } do -- 나무 궤짝
-		solid(V(3.8, 3.6, 3.8), frame * C(spot + V(0, 1.8, 0)) * CFrame.Angles(0, i * 0.7, 0), OLD_WOOD, PLANKS, parent)
+	for i, spot in { V(16, 0, 41), V(20.5, 0, 42), V(18, 3.6, 41.4), V(-39, 0, 14), V(-38.5, 0, 19) } do -- 나무 궤짝. 셋째는 앞의 둘 위에 얹힘
+		local home = frame * C(spot + V(0, 1.8, 0)) * CFrame.Angles(0, i * 0.7, 0)
+		local part = solid(V(3.8, 3.6, 3.8), home, OLD_WOOD, PLANKS, parent)
+		part.Name = "Crate"
+		table.insert(crates, { Part = part, Home = home, Hits = 0, IsBroken = false })
+	end
+	crates[1].Above, crates[2].Above = crates[3], crates[3]
+
+	chimney(frame * C(-35, 0, 6), 38, frame * C(-50, 0, 18) * CFrame.Angles(0, -0.5, 0), parent)
+	rubble(frame * C(18, 0.4, 7), 9, 34, BRICK_COLOR, BRICK, parent)
+	rubble(frame * C(x + 3, 0, 14), 6, 18, BRICK_COLOR, BRICK, parent)
+	drift(frame * C(19, 0.2, -2), V(14, 2.6, 8), parent)
+	drift(frame * C(8, 0, back + 2), V(24, 3, 6), parent)
+	for _, side in { -1, 1 } do -- 간판을 받치는 쇠기둥
+		beam(frame, V(-17 + side * 8, 0, front - 0.6), V(-17 + side * 8, h - 1, front - 0.6), 0.6, DARK, METAL, parent)
+	end
+	sign(frame * C(-17, h - 4, front - 1.1) * CFrame.Angles(0, 0, math.rad(6)), V(20, 4, 0.4), "통조림 공장", parent)
+
+	PropService.AddHome("Chest", frame * C(-27.6, 0.4, 31) * CFrame.Angles(0, -math.pi / 2, 0), "CannedFood")
+	PropService.AddHome("Cabinet", frame * C(-20, 0.4, back - 2), "CannedFood")
+	PropService.AddHome("Chest", frame * C(-17, 0.4, front + 2.6) * CFrame.Angles(0, math.pi, 0), "CannedFood")
+end
+
+-- 새 판: 부서진 궤짝을 되돌리고, 주울 수 있는 통조림을 벨트 위와 바닥에 놓음
+-- 앞 판에 남은 통조림은 WorldBuilder.ResetTrees 가 먼저 치움
+function CoastBuilder.ResetCannery(onGather: (Player, string) -> boolean)
+	local frame = canneryFrame
+	if not frame then
+		return
+	end
+	debris:ClearAllChildren()
+	for _, crate in crates do
+		crate.Hits, crate.IsBroken = 0, false
+		crate.Part.CFrame = crate.Home
+		crate.Part.Parent = debris.Parent
+	end
+	local config = GameConfig.Cannery
+	for i = 1, config.BeltCans do -- 벨트마다 돌아가며 하나씩. 줄마다 고르게 떨어뜨림
+		local line, order = (i - 1) % #BELTS + 1, (i - 1) // #BELTS
+		local x = -23 + (order + math.random() * 0.6) * 21 / math.ceil(config.BeltCans / #BELTS)
+		WorldBuilder.PlaceItem("CannedFood", (frame * C(x, 3.35, BELTS[line])).Position, onGather)
+	end
+	local used: { Vector3 } = {}
+	for _ = 1, config.FloorCans do
+		for _ = 1, 30 do -- 벨트, 기둥, 다른 통조림과 겹치면 다른 자리를 찾음
+			local spot = V(math.random(-260, 110) / 10, 0.4, math.random(-10, 290) / 10)
+			local isFree = true
+			for _, z in BELTS do
+				isFree = isFree and (spot.X > 1.5 or math.abs(spot.Z - z) > 2.6)
+			end
+			for _, z in PILLAR_ROWS do
+				isFree = isFree and (math.abs(spot.Z - z) > 1.7 or math.abs((spot.X + 5.6) % 10 - 5) > 1.7) -- 기둥의 x 는 -20.6, -10.6, -0.6, 9.4
+			end
+			for _, other in used do
+				isFree = isFree and (other - spot).Magnitude > 2.6
+			end
+			if isFree then
+				table.insert(used, spot)
+				WorldBuilder.PlaceItem("CannedFood", (frame * C(spot)).Position, onGather)
+				break
+			end
+		end
+	end
+end
+
+-- 앞에 있는 궤짝을 도끼로 한 번 침. 부서지면 통조림이 떨어짐
+-- 돌려주는 값: 맞힌 자리(궤짝이 없으면 nil), 떨어진 통조림 수(아직 안 부서졌으면 nil)
+function CoastBuilder.ChopCrate(from: CFrame, onGather: (Player, string) -> boolean): (Vector3?, number?)
+	local config = GameConfig.Cannery
+	local flat = V(1, 0, 1)
+	local target: Crate?, nearest = nil, config.CrateRange
+	for _, crate in crates do
+		local offset = crate.Home.Position - from.Position
+		local distance = (offset * flat).Magnitude
+		if not crate.IsBroken and distance <= nearest and math.abs(offset.Y) < 7 and (distance < 0.5 or from.LookVector:Dot((offset * flat).Unit) > 0.3) then
+			target, nearest = crate, distance
+		end
+	end
+	if not target then
+		return nil, nil
+	end
+	if target.Above and not target.Above.IsBroken then
+		target = target.Above -- 쌓인 것은 위에서부터
+	end
+	local crate = target :: Crate
+	local part, home = crate.Part, crate.Home
+	local toPlayer = (from.Position - home.Position) * flat
+	toPlayer = if toPlayer.Magnitude > 0.1 then toPlayer.Unit else -from.LookVector
+	local hitPoint = home.Position + toPlayer * 2
+	crate.Hits += 1
+	if crate.Hits < config.CrateHits then
+		part.CFrame = home
+		TweenService:Create(part, TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, true), { CFrame = home * CFrame.Angles(0, math.rad(4), math.rad(2)) }):Play() -- 흔들림
+		return hitPoint, nil
 	end
 
-	chimney(frame * C(-25, 0, 6), 30, frame * C(-38, 0, 18) * CFrame.Angles(0, -0.5, 0), parent)
-	rubble(frame * C(11, 0.4, 8), 9, 28, BRICK_COLOR, BRICK, parent)
-	rubble(frame * C(x + 3, 0, 8), 6, 16, BRICK_COLOR, BRICK, parent)
-	drift(frame * C(12, 0.2, -1), V(12, 2.6, 8), parent)
-	drift(frame * C(0, 0, back + 2), V(26, 3, 6), parent)
-	sign(frame * C(-11, h - 3, front - 0.8) * CFrame.Angles(0, 0, math.rad(9)), V(15, 3, 0.4), "통조림 공장", parent)
-
-	PropService.AddHome("Chest", frame * C(-17.6, 0.4, 17) * CFrame.Angles(0, -math.pi / 2, 0), "CannedFood")
-	PropService.AddHome("Cabinet", frame * C(-9, 0.4, 18) , "CannedFood")
-	PropService.AddHome("Chest", frame * C(-10, 0.4, -1.4) * CFrame.Angles(0, math.pi, 0), "CannedFood")
+	crate.IsBroken = true
+	part.Parent = nil
+	local isUpper = crate == crates[3]
+	local ground = home.Position - V(0, if isUpper then 5.4 else 1.8, 0)
+	local count = math.random(config.CansPerCrate[1], config.CansPerCrate[2])
+	-- 바닥의 궤짝은 있던 자리에 둥글게, 위에 얹힌 궤짝은 아래 궤짝에 파묻히지 않게 치는 사람 뒤쪽에 반원으로
+	local center = if isUpper then V(from.X, ground.Y, from.Z) else ground
+	local start = math.atan2(toPlayer.Z, toPlayer.X)
+	for i = 1, count do
+		local angle = if isUpper then start + math.pi * ((i - 1) / (count - 1) - 0.5) else start + i / count * math.pi * 2
+		local away = if isUpper then 2.8 else 1.9
+		WorldBuilder.PlaceItem("CannedFood", center + V(math.cos(angle) * away, 0, math.sin(angle) * away), onGather)
+	end
+	for _ = 1, 5 do -- 부서진 널빤지
+		local place = C(center + V(math.random(-30, 30) / 10, 0.2, math.random(-30, 30) / 10)) * CFrame.Angles(0, math.random() * 6, math.rad(math.random(-8, 8)))
+		ShapeKit.Detail(V(3.4, 0.25, 0.8), place, ShapeKit.Vary(OLD_WOOD, 0.06), PLANKS, debris)
+	end
+	return hitPoint, count
 end
 
 -- 등대 ----------------------------------------------------------------------
@@ -507,12 +629,16 @@ local function buildHome(frame: CFrame, index: number, parent: Instance)
 	-- 안: 이층 침대, 꺼진 전등, 벽에 붙인 단열재
 	local bed = frame * C(-w / 2 + 2.3, 0.4, 0)
 	for _, y in { 1.4, 5 } do
-		ShapeKit.Detail(V(3.4, 0.3, 7), bed * C(0, y, 0), DARK, METAL, parent)
-		local mattress = ShapeKit.Detail(V(3.2, 0.5, 6.7), bed * C(0, y + 0.35, 0), Color3.fromRGB(98, 112, 128), Enum.Material.Fabric, parent)
+		-- 층마다 따로 모델로 묶음. 컨테이너 모델에 바로 넣으면 안내의 노란 점과 정면 판정이 컨테이너 전체의 가운데로 잡힘
+		local bunk = Instance.new("Model")
+		bunk.Name = "Bunk"
+		ShapeKit.Detail(V(3.4, 0.3, 7), bed * C(0, y, 0), DARK, METAL, bunk)
+		local mattress = ShapeKit.Detail(V(3.2, 0.5, 6.7), bed * C(0, y + 0.35, 0), Color3.fromRGB(98, 112, 128), Enum.Material.Fabric, bunk)
 		if y < 2 then -- 아래층에만 누울 수 있음
-			FatigueService.AddBed(mattress, bed * C(0, y + 0.6, 0))
+			StaminaService.AddBed(mattress, bed * C(0, y + 0.6, 0), "Bed")
 		end
-		ShapeKit.Detail(V(2.4, 0.5, 1.3), bed * C(0, y + 0.75, 2.5), Color3.fromRGB(206, 202, 190), Enum.Material.Fabric, parent)
+		ShapeKit.Detail(V(2.4, 0.5, 1.3), bed * C(0, y + 0.75, 2.5), Color3.fromRGB(206, 202, 190), Enum.Material.Fabric, bunk)
+		bunk.Parent = parent
 	end
 	for _, side in { -1, 1 } do
 		for _, edge in { -1, 1 } do
@@ -536,7 +662,7 @@ local function buildHome(frame: CFrame, index: number, parent: Instance)
 end
 
 -- ---------------------------------------------------------------------------
-local BUILDERS = { Whale = buildWhaleFactory, Cannery = buildCannery, Lighthouse = buildLighthouse, Homes = buildKeeperHouse }
+local BUILDERS = { Fish = buildFishFactory, Cannery = buildCannery, Lighthouse = buildLighthouse, Homes = buildKeeperHouse }
 local HOME_SPOTS = { V(-42, 0, -30), V(0, 0, -44), V(42, 0, -30) } -- 시설을 바라보며 섬 안쪽에 둘러섬
 
 -- 전파 송신탑과 관제건물 ---------------------------------------------------------
@@ -675,16 +801,157 @@ local function buildControl(frame: CFrame, parent: Instance)
 	table.insert(rooms, { Center = room * C(0, rh / 2, 0), Size = V(rw, rh, rd), Warmth = GameConfig.Coast.OfficeWarmth })
 end
 
+-- 주거용 컨테이너 목록 (맵 에디터로 옮기거나 더할 수 있음). Id 는 "C번호"
+export type HomeRecord = { Frame: CFrame, Style: number, Model: Model, Room: any, IsRemoved: boolean }
+local homeRecords: { HomeRecord } = {}
+local folder = Instance.new("Folder")
+folder.Name = "Coast"
+CoastBuilder.HomeFootprint = HOME
+
+-- 컨테이너 하나를 놓음. 돌려주는 값: 번호
+function CoastBuilder.AddHome(frame: CFrame, style: number): number
+	local index = #homeRecords + 1
+	local model = Instance.new("Model")
+	model.Name = "Home"
+	model:SetAttribute("RoomSize", HOME) -- 안팎을 가려 상호작용을 막는 데 씀 (클라이언트의 Reach)
+	CollectionService:AddTag(model, "Room")
+	model.WorldPivot = frame
+	PropService.WithOwner("C" .. index, function()
+		buildHome(frame, style, model)
+	end)
+	homeRecords[index] = { Frame = frame, Style = style, Model = model, Room = rooms[#rooms], IsRemoved = false }
+	model.Parent = folder
+	return index
+end
+
+function CoastBuilder.MoveHome(index: number, frame: CFrame)
+	local home = homeRecords[index]
+	home.Model:PivotTo(frame)
+	home.Frame, home.Room.Center = frame, frame * C(0, HOME.Y / 2, 0)
+end
+
+function CoastBuilder.RemoveHome(index: number)
+	local home = homeRecords[index]
+	home.IsRemoved = true
+	home.Model:Destroy()
+	table.remove(rooms, table.find(rooms, home.Room) :: number)
+end
+
+function CoastBuilder.GetHomes(): { HomeRecord }
+	return homeRecords
+end
+
+-- 부두 목록 (맵 에디터로 놓음). 생선 공장 뒤에서 바다로 내려가는 널빤지 길과 같은 모양이고, 땅의 높이에 맞춰 기울어짐. Id 는 "D번호"
+--   앞쪽(-Z)이 땅, 뒤쪽(+Z)이 바다. 높이는 놓을 때마다 땅을 보고 정하므로 Frame 의 Y 는 0
+export type PierRecord = { Frame: CFrame, Model: Model, IsRemoved: boolean }
+local pierRecords: { PierRecord } = {}
+local PIER = V(12, 0.5, 65)
+local PIER_KNEE = -0.5 -- 땅 위의 길과 바다로 내려가는 비탈이 만나는 z
+local PIER_STEEP = 0.5 -- 이보다 가파르면(1 스터드마다 오르내리는 높이) 놓지 않음
+CoastBuilder.PierFootprint = PIER
+
+-- 부두의 땅 쪽 끝, 꺾이는 곳, 바다 쪽 끝의 높이
+local function getPierHeights(frame: CFrame): (number, number, number)
+	local sea = LandscapeBuilder.SeaLevel
+	local function getGround(z: number): number
+		local ground = -math.huge
+		for _, x in { -PIER.X / 2, 0, PIER.X / 2 } do
+			local spot = frame * V(x, 0, z)
+			ground = math.max(ground, LandscapeBuilder.GetHeight(spot.X, spot.Z))
+		end
+		return ground
+	end
+	local start, knee, tip = -PIER.Z / 2, PIER_KNEE, PIER.Z / 2
+	local y0, y1 = math.max(getGround(start) + 0.3, sea + 1.2), math.max(getGround(knee) + 0.3, sea + 1.2)
+	local y2 = math.max(getGround(tip) + 0.1, sea - 0.4) -- 끝은 물에 잠김
+	local lift = 0 -- 가운데가 볼록한 땅이 널빤지를 뚫고 나오지 않게 올리는 높이
+	for z = start + 4, tip - 4, 4 do
+		local deck = if z < knee then y0 + (y1 - y0) * (z - start) / (knee - start) else y1 + (y2 - y1) * (z - knee) / (tip - knee)
+		lift = math.max(lift, getGround(z) + 0.1 - deck)
+	end
+	return y0 + lift, y1 + lift, y2 + lift
+end
+
+local function buildPier(frame: CFrame): Model
+	local model = Instance.new("Model")
+	model.Name = "Pier"
+	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic
+	model.WorldPivot = frame
+	local y0, y1, y2 = getPierHeights(frame)
+	local points = { V(0, y0, -PIER.Z / 2), V(0, y1, PIER_KNEE), V(0, y2, PIER.Z / 2) }
+	for i = 1, 2 do
+		local from, to = points[i], points[i + 1]
+		local length = (to - from).Magnitude
+		solid(V(PIER.X, PIER.Y, length + 0.3), frame * CFrame.lookAt((from + to) / 2, to), OLD_WOOD, PLANKS, model)
+		-- 땅이나 바다 바닥에서 떠 있는 곳은 기둥으로 받침
+		for step = 0, 3 do
+			local at = from:Lerp(to, (step + 0.5) / 4)
+			for _, side in { -1, 1 } do
+				local spot = frame * V(side * 5.4, 0, at.Z)
+				local bottom = LandscapeBuilder.GetHeight(spot.X, spot.Z) - 2
+				local tall = at.Y - 0.2 - bottom
+				if tall > 3 then
+					ShapeKit.Rod(1.1, tall, C(spot.X, bottom + tall / 2, spot.Z), OLD_WOOD, WOOD, model)
+				end
+			end
+		end
+	end
+	for _, side in { -1, 1 } do -- 배와 생선을 끌어 올리던 쇠 레일
+		local offset = V(side * 5, 0.45, 0)
+		beam(frame, points[1] + offset, points[2] + offset, 0.5, RUST_COLOR, RUST, model)
+	end
+	return model
+end
+
+-- 놓을 수 없는 까닭. 놓을 수 있으면 nil
+function CoastBuilder.GetPierProblem(frame: CFrame): string?
+	local y0, y1, y2 = getPierHeights(frame)
+	if math.abs(y1 - y0) / (PIER_KNEE + PIER.Z / 2) > PIER_STEEP or math.abs(y2 - y1) / (PIER.Z / 2 - PIER_KNEE) > PIER_STEEP then
+		return "땅이 너무 가팔라서 부두를 놓을 수 없어요."
+	end
+	return nil
+end
+
+-- 부두 하나를 놓음. 돌려주는 값: 번호
+function CoastBuilder.AddPier(frame: CFrame): number
+	local model = buildPier(frame)
+	model.Parent = folder
+	table.insert(pierRecords, { Frame = frame, Model = model, IsRemoved = false })
+	return #pierRecords
+end
+
+function CoastBuilder.MovePier(index: number, frame: CFrame)
+	local pier = pierRecords[index]
+	pier.Model:Destroy() -- 자리마다 기울기와 기둥이 달라서 새로 만듦
+	pier.Model, pier.Frame = buildPier(frame), frame
+	pier.Model.Parent = folder
+end
+
+function CoastBuilder.RemovePier(index: number)
+	local pier = pierRecords[index]
+	pier.IsRemoved = true
+	pier.Model:Destroy()
+end
+
+function CoastBuilder.GetPiers(): { PierRecord }
+	return pierRecords
+end
+
 function CoastBuilder.Build(parent: Instance)
-	local folder = Instance.new("Folder")
-	folder.Name = "Coast"
+	for _, saved in MapLayout.Piers or {} do -- 맵 에디터로 놓은 부두
+		CoastBuilder.AddPier(C(saved[1], 0, saved[2]) * CFrame.Angles(0, math.rad(saved[3]), 0))
+	end
+	for _, saved in MapLayout.Homes or {} do -- 맵 에디터로 저장한 배치
+		local index = CoastBuilder.AddHome(C(saved[1], saved[2], saved[3]) * CFrame.Angles(0, math.rad(saved[4]), 0), saved[5])
+		PropService.ClearFurniture("C" .. index) -- 가구는 저장된 자리에
+	end
 	for _, site in LandscapeBuilder.CoastSites do
 		BUILDERS[site.Kind](site.Frame, folder)
-		if site.Kind == "Lighthouse" then
-			continue -- 언덕 위에는 등대만
+		if site.Kind == "Lighthouse" or MapLayout.Homes then
+			continue -- 언덕 위에는 등대만. 저장된 배치가 있으면 컨테이너는 이미 놓음
 		end
 		for index, spot in HOME_SPOTS do
-			buildHome(site.Frame * CFrame.lookAt(spot, V(0, 0, 0)) * CFrame.Angles(0, math.rad(math.random(-9, 9)), 0), index, folder)
+			CoastBuilder.AddHome(site.Frame * CFrame.lookAt(spot, V(0, 0, 0)) * CFrame.Angles(0, math.rad(math.random(-9, 9)), 0), index)
 		end
 	end
 	buildMast(LandscapeBuilder.TowerFrame * C(20, 0, 14), folder)

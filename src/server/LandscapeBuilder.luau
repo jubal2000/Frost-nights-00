@@ -10,7 +10,9 @@
 -- 비행기는 (0, 0), 섬의 가운데는 GameConfig.World.Center. 땅은 바닷가가 y = 0 이고 해안부터 완만하게 올라가다 가운데에 분지가 있음(getBase). WorldBuilder 의 SnowField 는 그 아래 깔린 안전 바닥
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
+local MapLayout = require(script.Parent:WaitForChild("MapLayout"))
 local Config = GameConfig.Landscape
+local TerrainConfig = GameConfig.Terrain -- 맵 에디터로 바꾸는 바닥 재질·물·절벽
 
 local LandscapeBuilder = {}
 
@@ -25,6 +27,7 @@ local SEED = 7.3            -- 바꾸면 언덕과 능선 모양이 달라짐
 
 local AIR, SNOW, ROCK, ICE = Enum.Material.Air, Enum.Material.Snow, Enum.Material.Rock, Enum.Material.Ice
 local WATER = Enum.Material.Water
+local GRASS = Enum.Material.Grass -- 마른풀밭과 부들밭의 땅. Terrain 의 Decoration 을 켜면 엔진이 짧은 풀을 심고 바람(GlobalWind)에 흔듦
 
 -- 실제 지형 표면은 채운 높이와 조금 어긋남. 그 차이(surfaceLift)만큼 낮춰 채워서 표면을 계산한 높이에 맞춤
 local surfaceLift = 0
@@ -99,6 +102,174 @@ for _, pool in springs.Pools do
 end
 LandscapeBuilder.SpringPools = springPools
 
+-- 맵 에디터로 옮기거나 새로 놓은 건물이 서는 평평한 땅. 건물 Id("H3", "C1") → 자리
+type Pad = { X: number, Y: number, Z: number, Radius: number }
+local pads: { [string]: Pad } = {}
+local PAD_EDGE = GameConfig.MapEditor.PadEdge
+local function loadPads(prefix: string, list: { any }?, radius: number)
+	for index, building in list or {} do
+		if building[6] == 1 then
+			pads[prefix .. index] = { X = building[1], Y = building[2], Z = building[3], Radius = radius }
+		end
+	end
+end
+loadPads("H", MapLayout.Houses, GameConfig.MapEditor.PadRadius.House)
+loadPads("C", MapLayout.Homes, GameConfig.MapEditor.PadRadius.Home)
+
+local SOIL = Enum.Material.Ground -- 작물 밭의 흙
+-- 밭의 종류마다 땅에 칠하는 재질. 지형이라서 작물이 그려지지 않는 먼 곳에서도 보임
+local FIELD_GROUNDS: { [string]: Enum.Material } = { Grass = GRASS, Reed = GRASS, Corn = SOIL, Potato = SOIL, Carrot = SOIL }
+-- 밭의 땅: 밭의 Id("F1") → 재질, 꼭짓점들과 그 둘레의 네모
+type GroundArea = { Material: Enum.Material, Corners: { Vector2 }, Low: Vector2, High: Vector2 }
+local groundAreas: { [string]: GroundArea } = {}
+local function addGroundArea(id: string, kind: string, x: number, z: number, turn: number, corners: { number }): GroundArea
+	local frame = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(turn), 0)
+	local area = { Material = FIELD_GROUNDS[kind], Corners = {}, Low = Vector2.one * math.huge, High = Vector2.one * -math.huge }
+	for i = 1, #corners - 1, 2 do
+		local point = frame * Vector3.new(corners[i], 0, corners[i + 1])
+		local corner = Vector2.new(point.X, point.Z)
+		table.insert(area.Corners, corner)
+		area.Low, area.High = area.Low:Min(corner), area.High:Max(corner)
+	end
+	groundAreas[id] = area
+	return area
+end
+for index, field in MapLayout.Fields or {} do -- 저장된 밭은 지형을 처음 만들 때 함께 칠함. 번호는 FieldService 가 놓는 순서와 같음
+	addGroundArea("F" .. index, field[1], field[2], field[3], field[4], field[5])
+end
+
+-- 눈 대신 칠할 밭의 재질. 밭이 아니면 눈. 건물 자리는 풀이 바닥을 뚫고 나오지 않게 뺌
+local function getCover(x: number, z: number): Enum.Material
+	for _, area in groundAreas do
+		if x < area.Low.X or x > area.High.X or z < area.Low.Y or z > area.High.Y then
+			continue
+		end
+		local isInside = false
+		for i, from in area.Corners do
+			local to = area.Corners[i % #area.Corners + 1]
+			if (from.Y > z) ~= (to.Y > z) and x < from.X + (z - from.Y) / (to.Y - from.Y) * (to.X - from.X) then
+				isInside = not isInside
+			end
+		end
+		if isInside then
+			for _, pad in pads do
+				if (x - pad.X) ^ 2 + (z - pad.Z) ^ 2 < pad.Radius ^ 2 then
+					return SNOW
+				end
+			end
+			return area.Material
+		end
+	end
+	return SNOW
+end
+
+-- 맵 에디터의 지형 영역: 바닥 재질(Material 이 있음), 물(Water), 절벽(Cliff), 바위산(RockMountain). 목록의 뒤에 있을수록 위에 덮임
+--   Values: 가운데에서 잰 꼭짓점 (저장하는 값), Corners: 실제 자리, Edge: 물가나 절벽 면의 너비, Inner: 안에 들어가는 원의 반지름, Level: 수면 높이
+-- 절벽의 모양. IsUpper: 테두리의 변마다 위쪽(섬 가운데 쪽)인지, Points: 테두리를 따라 잰 점들, Reach: 절벽 뒤의 땅이 함께 올라오는 거리
+--   Points 의 Y: 위쪽 점에서 절벽 윗면의 높이 (아래쪽 점이면 nil), Raise: 거기서 땅이 올라오는 높이
+type CliffPoint = { X: number, Z: number, Y: number?, Raise: number }
+type CliffPlan = { IsUpper: { boolean }, Points: { CliffPoint }, Reach: number }
+export type TerrainArea = {
+	Id: string, Kind: string, X: number, Z: number, Turn: number, Values: { number },
+	Material: Enum.Material?, Corners: { Vector2 }, Low: Vector2, High: Vector2, Edge: number, Inner: number, Level: number?,
+	Plan: CliffPlan?, -- 절벽만. 처음 쓸 때 getPlan 이 채움
+}
+local terrainAreas: { TerrainArea } = {}
+local terrainCount = 0
+
+-- 영역의 테두리까지의 거리. 안쪽이면 양수, 바깥이면 음수
+local function getDepth(area: TerrainArea, x: number, z: number): number
+	local isInside, nearest = false, math.huge
+	for i, from in area.Corners do
+		local to = area.Corners[i % #area.Corners + 1]
+		local sideX, sideZ = to.X - from.X, to.Y - from.Y
+		if (from.Y > z) ~= (to.Y > z) and x < from.X + (z - from.Y) / sideZ * sideX then
+			isInside = not isInside
+		end
+		local length = sideX * sideX + sideZ * sideZ
+		local t = if length > 0 then math.clamp(((x - from.X) * sideX + (z - from.Y) * sideZ) / length, 0, 1) else 0
+		nearest = math.min(nearest, (from.X + sideX * t - x) ^ 2 + (from.Y + sideZ * t - z) ^ 2)
+	end
+	return if isInside then math.sqrt(nearest) else -math.sqrt(nearest)
+end
+
+local function isInBox(area: TerrainArea, x: number, z: number): boolean
+	return x >= area.Low.X and x <= area.High.X and z >= area.Low.Y and z <= area.High.Y
+end
+
+local function createTerrainArea(id: string, kind: string, x: number, z: number, turn: number, values: { number }): TerrainArea
+	local floor = TerrainConfig.Floors[kind]
+	local area: TerrainArea = {
+		Id = id, Kind = kind, X = x, Z = z, Turn = turn, Values = values,
+		Material = if floor then floor.Material else nil,
+		Corners = {}, Low = Vector2.one * math.huge, High = Vector2.one * -math.huge, Edge = 0, Inner = 0, Level = nil,
+	}
+	local frame = CFrame.new(x, 0, z) * CFrame.Angles(0, math.rad(turn), 0)
+	for i = 1, #values - 1, 2 do
+		local point = frame * Vector3.new(values[i], 0, values[i + 1])
+		local corner = Vector2.new(point.X, point.Z)
+		table.insert(area.Corners, corner)
+		area.Low, area.High = area.Low:Min(corner), area.High:Max(corner)
+	end
+	if not floor then
+		local enough = math.max(TerrainConfig[kind].Edge / 0.7, TerrainConfig[kind].MinInner) -- 이보다 넓은지는 알 필요가 없음 (넓은 영역에서 빨리 끝나게)
+		for px = area.Low.X, area.High.X, VOXEL do
+			for pz = area.Low.Y, area.High.Y, VOXEL do
+				area.Inner = math.max(area.Inner, getDepth(area, px, pz))
+				if area.Inner >= enough then
+					break
+				end
+			end
+			if area.Inner >= enough then
+				break
+			end
+		end
+		area.Edge = math.max(1, math.min(TerrainConfig[kind].Edge, area.Inner * 0.7)) -- 좁은 영역에서도 가운데는 다 내려가거나 솟게
+	end
+	return area
+end
+for _, saved in MapLayout.Terrains or {} do -- 저장된 것은 지형을 처음 만들 때 함께 만듦
+	terrainCount += 1
+	local area = createTerrainArea("G" .. terrainCount, saved[1], saved[2], saved[3], saved[4], saved[5])
+	area.Level = saved[6]
+	table.insert(terrainAreas, area)
+end
+
+-- 에디터로 칠한 바닥 재질. 칠하지 않은 곳이면 nil
+local function getPaint(x: number, z: number): Enum.Material?
+	for i = #terrainAreas, 1, -1 do
+		local area = terrainAreas[i]
+		if area.Material and isInBox(area, x, z) and getDepth(area, x, z) > 0 then
+			return area.Material
+		end
+	end
+	return nil
+end
+
+-- 땅의 겉에 칠할 재질. steep: 옆 칸과의 경사
+local function getTop(x: number, z: number, steep: number, isIce: boolean, inland: number, isRock: boolean): Enum.Material
+	local paint = getPaint(x, z)
+	if isIce then
+		return paint or ICE
+	elseif inland < 0 then
+		return ROCK -- 바다의 바닥
+	elseif steep > 0.95 or inland < 12 or isRock then
+		return paint or ROCK -- 가파른 곳과 물가는 눈이 쌓이지 않음
+	end
+	local cover = getCover(x, z)
+	return if cover == SNOW and paint then paint else cover -- 밭은 칠한 바닥보다 위
+end
+
+-- 에디터로 만든 물의 수면 높이. 물이 없는 곳이면 nil. height: 그 자리의 땅 높이
+local function getWaterLevel(x: number, z: number, height: number): number?
+	for _, area in terrainAreas do
+		if area.Level and height < area.Level and isInBox(area, x, z) and getDepth(area, x, z) > 0 then
+			return area.Level
+		end
+	end
+	return nil
+end
+
 -- 해변의 시설 자리. Frame: 땅 가운데(높이는 Sites 의 Height), 앞쪽(-Z)이 섬 안쪽. 해안선을 계산할 수 있는 아래쪽에서 채움
 export type CoastSite = { Kind: string, Frame: CFrame }
 local coastSites: { CoastSite } = {}
@@ -129,7 +300,7 @@ for _, step in Config.RiverSteps do
 end
 LandscapeBuilder.RiverSteps = riverSteps
 local DAM_CREST = 5 -- 댐 윗길이 위쪽 얼음보다 높은 정도
-local PLANT = Vector3.new(-50, 4, -40) -- 발전소 건물의 자리 (Frame 기준. Y 는 하류 얼음에서 잰 높이)
+local PLANT = Vector3.new(-62, 4, -47) -- 발전소 건물(46 x 32)의 자리 (Frame 기준. Y 는 하류 얼음에서 잰 높이)
 LandscapeBuilder.DamCrest = DAM_CREST
 LandscapeBuilder.PlantOffset = PLANT
 
@@ -192,7 +363,148 @@ end
 -- =========================================================================
 -- 높이 계산. 돌려주는 값: 땅 높이, 얼음인지, 해안에서 안쪽으로 들어온 거리, 바위 해변인지
 -- =========================================================================
-local function getSurface(x: number, z: number): (number, boolean, number, boolean)
+-- 절벽의 모양을 정함. 섬 가운데에서 방사형으로 보아 가운데 쪽 테두리가 위, 바깥쪽이 아래
+--   윗면은 위쪽 테두리의 땅을 그대로 잇되, 아래쪽 땅보다 Cliff.Height 만큼도 높지 않은 곳은 그만큼 올림
+--   올린 곳은 절벽 뒤(섬 가운데 쪽)의 땅도 함께 올라와 완만하게 이어지고, 절벽의 양 끝으로 갈수록 덜 올림
+local getSurface: (x: number, z: number, skip: any?) -> (number, boolean, number, boolean)
+local function planCliff(area: TerrainArea): CliffPlan
+	local config, corners, count = TerrainConfig.Cliff, area.Corners, #area.Corners
+	local center = Vector2.new(CENTER.X, CENTER.Z)
+	local turn, around = 0, 0
+	local lengths, isUpper = {}, {}
+	for i, from in corners do
+		local to = corners[i % count + 1]
+		turn += (from - corners[1]):Cross(to - corners[1])
+		lengths[i] = (to - from).Magnitude
+		around += lengths[i]
+	end
+	for i, from in corners do
+		local side = corners[i % count + 1] - from
+		local outward = Vector2.new(side.Y, -side.X) * (if turn > 0 then 1 else -1)
+		local toCenter = center - (from + side / 2)
+		isUpper[i] = outward:Dot(toCenter) > -0.15 * outward.Magnitude * toCenter.Magnitude
+	end
+
+	local spacing = math.max(8, around / 200)
+	local points: { CliffPoint } = {}
+	local highest = 0
+	for i, from in corners do
+		local side = corners[i % count + 1] - from
+		if lengths[i] < 0.01 then
+			continue
+		end
+		-- 이어진 위쪽 테두리에서 이 변의 앞과 뒤로 남은 길이 (양 끝으로 갈수록 덜 올리려고)
+		local before, after = 0, 0
+		if isUpper[i] then
+			for back = 1, count - 1 do
+				local j = (i - 1 - back) % count + 1
+				if not isUpper[j] then
+					break
+				end
+				before += lengths[j]
+			end
+			for ahead = 1, count - 1 do
+				local j = (i - 1 + ahead) % count + 1
+				if not isUpper[j] then
+					break
+				end
+				after += lengths[j]
+			end
+		end
+		local fade = math.min(config.Fade, (before + lengths[i] + after) * 0.35)
+		local steps = math.ceil(lengths[i] / spacing)
+		for step = 1, steps do
+			local t = (step - 0.5) / steps
+			local point = from + side * t
+			if not isUpper[i] then
+				table.insert(points, { X = point.X, Z = point.Y, Y = nil, Raise = 0 })
+				continue
+			end
+			-- 섬 바깥쪽으로 곧장 나아가 영역을 벗어나는 곳이 절벽 아래
+			local away = point - center
+			away = if away.Magnitude > 0.01 then away.Unit else Vector2.xAxis
+			local across = math.huge
+			for j, start in corners do
+				local other = corners[j % count + 1] - start
+				local cross = away:Cross(other)
+				if j ~= i and math.abs(cross) > 1e-6 then
+					local distance, along = (start - point):Cross(other) / cross, (start - point):Cross(away) / cross
+					if distance > 0 and along >= 0 and along <= 1 then
+						across = math.min(across, distance)
+					end
+				end
+			end
+			local height = (getSurface(point.X, point.Y, "Base"))
+			local raise = 0
+			if across < math.huge then
+				local below = point + away * across
+				raise = math.max(0, (getSurface(below.X, below.Y, "Base")) + config.Height - height)
+					* smooth(0, fade, math.min(before + lengths[i] * t, after + lengths[i] * (1 - t)))
+			end
+			highest = math.max(highest, raise)
+			table.insert(points, { X = point.X, Z = point.Y, Y = height + raise, Raise = raise })
+		end
+	end
+	return { IsUpper = isUpper, Points = points, Reach = if highest > 0.5 then highest * config.BackSlope else 0 }
+end
+
+local function getPlan(area: TerrainArea): CliffPlan
+	local plan = area.Plan
+	if not plan then
+		plan = planCliff(area)
+		area.Plan = plan
+	end
+	return plan :: CliffPlan
+end
+
+-- 영역 바깥으로 땅이 바뀌는 거리
+local function getReach(area: TerrainArea): number
+	return if area.Kind == "Cliff" then getPlan(area).Reach else 0
+end
+
+-- 절벽 윗면의 높이: 위쪽 테두리의 높이를 가까운 곳일수록 크게 쳐서 이어 붙임
+local function getCliffTop(plan: CliffPlan, x: number, z: number): number
+	local total, sum = 0, 0
+	for _, point in plan.Points do
+		if point.Y then
+			local weight = 1 / ((point.X - x) ^ 2 + (point.Z - z) ^ 2 + 1) ^ 1.5
+			total += weight
+			sum += weight * point.Y
+		end
+	end
+	return if total > 0 then sum / total else -math.huge
+end
+
+-- 절벽 바깥의 땅이 절벽을 따라 올라오는 높이. 위쪽 테두리에 가까운 곳만 올라옴. depth: getDepth 의 값 (0 이하)
+local function getRaise(area: TerrainArea, x: number, z: number, depth: number): number
+	local reach = getReach(area)
+	if -depth >= reach then
+		return 0
+	end
+	local total, sum = 0, 0
+	for _, point in getPlan(area).Points do
+		local weight = 1 / ((point.X - x) ^ 2 + (point.Z - z) ^ 2 + 16) ^ 4
+		total += weight
+		sum += weight * point.Raise
+	end
+	return sum / total * (1 - smooth(0, reach, -depth))
+end
+
+-- 절벽의 아래쪽 테두리까지의 거리 (여기서 뚝 떨어짐)
+local function getFaceDistance(area: TerrainArea, x: number, z: number): number
+	local isUpper, nearest, spot = getPlan(area).IsUpper, math.huge, Vector2.new(x, z)
+	for i, from in area.Corners do
+		if not isUpper[i] then
+			local side = area.Corners[i % #area.Corners + 1] - from
+			local t = math.clamp((spot - from):Dot(side) / math.max(side:Dot(side), 1e-6), 0, 1)
+			nearest = math.min(nearest, (from + side * t - spot).Magnitude)
+		end
+	end
+	return nearest
+end
+
+-- skip: 이 지형 영역은 없는 것으로 치고 계산 (true 면 모두, "Base" 면 에디터로 놓은 건물 자리까지 모두)
+function getSurface(x: number, z: number, skip: any?): (number, boolean, number, boolean)
 	local inland = getInland(x, z)
 	if inland < 0 then
 		return SEA_LEVEL + math.max(inland * 0.45, -10), false, inland, true -- 바닷속으로 내려가는 바닥
@@ -295,7 +607,7 @@ local function getSurface(x: number, z: number): (number, boolean, number, boole
 	if dam and not isIce then
 		local plant = dam.Frame.Y - dam.Drop + PLANT.Y
 		local away = math.sqrt((damSide + PLANT.X) ^ 2 + (damAlong + PLANT.Z) ^ 2)
-		height += (plant - height) * (1 - smooth(20, 46, away)) * smooth(0, 8, water)
+		height += (plant - height) * (1 - smooth(31, 60, away)) * smooth(0, 8, water)
 		local berm = (1 - smooth(10, 22, math.abs(damAlong - 4))) * smooth(6, 22, water) * (1 - smooth(45, 85, water))
 		height += (dam.Frame.Y + DAM_CREST - height) * berm
 	end
@@ -343,6 +655,57 @@ local function getSurface(x: number, z: number): (number, boolean, number, boole
 		local ridge = math.max(0, 1 - math.abs(math.noise(x / 17, z / 17, SEED + 180)) * 3.2)
 		height += rock * ridge * 9 * smooth(-2, 10, inland)
 		isRock = rock > 0.3
+	end
+
+	-- 맵 에디터로 만든 물과 절벽
+	if skip ~= true and skip ~= "Base" then
+		local ground = height -- 물과 절벽이 없을 때의 땅
+		for _, area in terrainAreas do
+			if area.Material or area == skip then
+				continue
+			end
+			local reach = getReach(area)
+			if x < area.Low.X - reach or x > area.High.X + reach or z < area.Low.Y - reach or z > area.High.Y + reach then
+				continue
+			end
+			local depth = getDepth(area, x, z)
+			if depth <= 0 then -- 절벽 뒤에서 함께 올라오는 땅. 강과 호수, 바다 가까이에서는 덜 올라옴
+				if -depth < reach and not isIce then
+					height = math.max(height, ground + getRaise(area, x, z, depth) * smooth(0, 40, water) * smooth(20, 60, inland))
+				end
+				continue
+			end
+			if area.Level then -- 물: 수면보다 아래로 파냄
+				local bed = math.max(area.Level - TerrainConfig.Water.Depth, BOTTOM + 2)
+				height = math.min(height, height + (bed - height) * smooth(0, area.Edge, depth))
+			elseif area.Kind == "Cliff" then
+				local rise = smooth(0, area.Edge * (1 + 0.5 * math.noise(x / 14, z / 14, SEED + 260)), getFaceDistance(area, x, z))
+				local lift = math.max(0, getCliffTop(getPlan(area), x, z) - ground)
+				height = math.max(height, ground + lift * rise)
+				isRock = isRock or (lift > 3 and rise > 0.02 and rise < 0.98)
+			elseif area.Kind == "RockMountain" then -- 바위산: 그린 모양 전체가 솟음
+				local rise = smooth(0, area.Edge * (1 + 0.5 * math.noise(x / 14, z / 14, SEED + 260)), depth)
+				height += TerrainConfig.RockMountain.Height * rise
+				isRock = isRock or (rise > 0.02 and rise < 0.98)
+			end
+		end
+	end
+
+	-- 맵 에디터로 놓은 건물 자리. 여러 자리가 겹치면 가까운 쪽을 훨씬 크게 쳐서 섞음 (자기 자리 안에서는 거의 자기 높이)
+	local strongest, total, sum = 0, 0, 0
+	for _, pad in if skip == "Base" then {} else pads do
+		local dx, dz = x - pad.X, z - pad.Z
+		local reach = pad.Radius + PAD_EDGE
+		if math.abs(dx) < reach and math.abs(dz) < reach then
+			local near = 1 - smooth(pad.Radius, reach, math.sqrt(dx * dx + dz * dz))
+			local weight = near / (1.001 - near)
+			strongest = math.max(strongest, near)
+			total += weight
+			sum += weight * pad.Y
+		end
+	end
+	if total > 0 then
+		height += (sum / total - height) * strongest
 	end
 	return height, isIce, inland, isRock
 end
@@ -464,40 +827,47 @@ local function calibrate()
 end
 
 -- 한 조각 채우기. (x0, z0)은 조각의 모서리
-local function fillChunk(x0: number, z0: number)
+-- cells: 한 변의 칸 수
+local function fillChunk(x0: number, z0: number, cells: number)
 	-- 높이를 먼저 계산 (옆 칸과의 경사를 보려고 한 줄 더)
-	local heights, ices, inlands, rocks = {}, {}, {}, {}
+	local heights, ices, inlands, rocks, levels = {}, {}, {}, {}, {} -- levels: 에디터로 만든 물의 수면 (없으면 false)
 	local highest, lowest = 0, math.huge
-	for ix = 1, CHUNK + 1 do
-		local row, iceRow, inlandRow = table.create(CHUNK + 1, 0), table.create(CHUNK + 1, false), table.create(CHUNK + 1, 0)
-		local rockRow = table.create(CHUNK + 1, false)
-		for iz = 1, CHUNK + 1 do
-			local height, isIce, inland, isRock = getSurface(x0 + (ix - 0.5) * VOXEL, z0 + (iz - 0.5) * VOXEL)
+	for ix = 1, cells + 1 do
+		local row, iceRow, inlandRow = table.create(cells + 1, 0), table.create(cells + 1, false), table.create(cells + 1, 0)
+		local rockRow, levelRow = table.create(cells + 1, false), table.create(cells + 1, false :: any)
+		for iz = 1, cells + 1 do
+			local x, z = x0 + (ix - 0.5) * VOXEL, z0 + (iz - 0.5) * VOXEL
+			local height, isIce, inland, isRock = getSurface(x, z)
+			local level = getWaterLevel(x, z, height)
+			if level then
+				levelRow[iz] = level
+				highest = math.max(highest, level)
+			end
 			row[iz], iceRow[iz], inlandRow[iz], rockRow[iz] = height, isIce, inland, isRock
 			highest, lowest = math.max(highest, height), math.min(lowest, height)
 		end
-		heights[ix], ices[ix], inlands[ix], rocks[ix] = row, iceRow, inlandRow, rockRow
+		heights[ix], ices[ix], inlands[ix], rocks[ix], levels[ix] = row, iceRow, inlandRow, rockRow, levelRow
 	end
 
 	-- 깊은 속은 모두 바위라서 한 번에 채우고(빠름), 칸마다 따지는 것은 그 위(bottom)부터
 	local deep = math.max(0, math.floor((lowest - surfaceLift - 16 - BOTTOM) / VOXEL))
 	local bottom = BOTTOM + deep * VOXEL
 	if deep > 0 then
-		local size = Vector3.new(CHUNK, deep, CHUNK) * VOXEL
+		local size = Vector3.new(cells, deep, cells) * VOXEL
 		workspace.Terrain:FillBlock(CFrame.new(Vector3.new(x0, BOTTOM, z0) + size / 2), size, ROCK)
 	end
 	local layers = math.ceil((highest - surfaceLift - bottom) / VOXEL) + 1
-	local materials, occupancy = table.create(CHUNK), table.create(CHUNK)
-	for ix = 1, CHUNK do
+	local materials, occupancy = table.create(cells), table.create(cells)
+	for ix = 1, cells do
 		local materialX, occupancyX = table.create(layers), table.create(layers)
 		for iy = 1, layers do
-			materialX[iy], occupancyX[iy] = table.create(CHUNK, AIR), table.create(CHUNK, 0)
+			materialX[iy], occupancyX[iy] = table.create(cells, AIR), table.create(cells, 0)
 		end
-		for iz = 1, CHUNK do
+		for iz = 1, cells do
 			local height = heights[ix][iz]
 			local filled = height - surfaceLift -- 실제로 채우는 높이
 			local steep = math.max(math.abs(heights[ix + 1][iz] - height), math.abs(heights[ix][iz + 1] - height)) / VOXEL
-			local top = if ices[ix][iz] then ICE elseif steep > 0.95 or inlands[ix][iz] < 12 or rocks[ix][iz] then ROCK else SNOW -- 가파른 곳과 물가는 눈이 쌓이지 않음
+			local top = getTop(x0 + (ix - 0.5) * VOXEL, z0 + (iz - 0.5) * VOXEL, steep, ices[ix][iz], inlands[ix][iz], rocks[ix][iz])
 			for iy = 1, math.min(layers, math.ceil((filled - bottom) / VOXEL)) do
 				local floor = bottom + (iy - 1) * VOXEL
 				materialX[iy][iz] = if height - floor > 12 then ROCK else top -- 속은 바위
@@ -510,11 +880,19 @@ local function fillChunk(x0: number, z0: number)
 					end
 				end
 			end
+			local level = levels[ix][iz]
+			if level then -- 에디터로 만든 물 (수면은 항상 칸의 경계)
+				for iy = 1, (level - bottom) / VOXEL do
+					if occupancyX[iy][iz] < 0.5 then
+						materialX[iy][iz], occupancyX[iy][iz] = WATER, 1
+					end
+				end
+			end
 		end
 		materials[ix], occupancy[ix] = materialX, occupancyX
 	end
 	local from = Vector3.new(x0, bottom, z0)
-	local region = Region3.new(from, from + Vector3.new(CHUNK, layers, CHUNK) * VOXEL)
+	local region = Region3.new(from, from + Vector3.new(cells, layers, cells) * VOXEL)
 	workspace.Terrain:WriteVoxels(region, VOXEL, materials, occupancy)
 end
 
@@ -664,6 +1042,13 @@ function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 	terrain:SetMaterialColor(SNOW, Color3.fromRGB(232, 240, 248))
 	terrain:SetMaterialColor(ROCK, Color3.fromRGB(98, 106, 118))
 	terrain:SetMaterialColor(ICE, Color3.fromRGB(150, 200, 230))
+	terrain:SetMaterialColor(GRASS, Color3.fromRGB(190, 160, 98)) -- 마른풀
+	terrain:SetMaterialColor(SOIL, Color3.fromRGB(92, 68, 50)) -- 밭의 흙
+	for _, floor in TerrainConfig.Floors do
+		if floor.Color then
+			terrain:SetMaterialColor(floor.Material, floor.Color)
+		end
+	end
 	terrain.WaterColor = Color3.fromRGB(22, 52, 74) -- 차갑고 어두운 바다
 	terrain.WaterTransparency = 0.1
 	terrain.WaterReflectance = 0.35
@@ -700,13 +1085,13 @@ function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 	calibrate()
 	local nextChunk = 1
 	while chunks[nextChunk] and getDistance(chunks[nextChunk]) < NEAR do
-		fillChunk(chunks[nextChunk].X, chunks[nextChunk].Z)
+		fillChunk(chunks[nextChunk].X, chunks[nextChunk].Z, CHUNK)
 		nextChunk += 1
 	end
 	settle()
 	task.spawn(function()
 		for i = nextChunk, #chunks do
-			fillChunk(chunks[i].X, chunks[i].Z)
+			fillChunk(chunks[i].X, chunks[i].Z, CHUNK)
 			rest()
 		end
 		for _, cave in caves do
@@ -758,12 +1143,40 @@ function LandscapeBuilder.IsInCave(position: Vector3): boolean
 	return false
 end
 
+-- 동굴 입구의 자리들 (맵 에디터의 이름표와 곰이 생기는 자리)
+function LandscapeBuilder.GetCaveEntrances(): { Vector3 }
+	local entrances = {}
+	for _, cave in caves do
+		table.insert(entrances, cave.Start)
+	end
+	return entrances
+end
+
+-- 동굴을 파낸 자리: 위에서 본 원들 (길을 따라 촘촘히 이어지고, 끝에 넓은 방). digCave 와 같은 자리
+function LandscapeBuilder.GetCaveCircles(): { { Position: Vector3, Radius: number } }
+	local circles = {}
+	for _, cave in caves do
+		local steps = math.ceil((cave.Chamber - cave.Start).Magnitude / 5)
+		for i = 0, steps do
+			table.insert(circles, { Position = getCavePoint(cave, i / steps), Radius = Config.Cave.TunnelRadius })
+		end
+		table.insert(circles, { Position = cave.Chamber, Radius = Config.Cave.RoomRadius })
+	end
+	return circles
+end
+
+-- 해안에서 안쪽으로 들어온 거리 (음수면 바다, 섬 안쪽 깊은 곳은 모두 1000)
+function LandscapeBuilder.GetInland(x: number, z: number): number
+	return getInland(x, z)
+end
+
 -- 나무가 자라지 않는 해안 가까운 곳인지
 function LandscapeBuilder.IsNearShore(x: number, z: number): boolean
 	return getInland(x, z) < GameConfig.World.TreelessShore
 end
 
 -- 계산한 땅 높이 (아직 지형을 채우지 않은 곳도 알 수 있음)
+LandscapeBuilder.SeaLevel = SEA_LEVEL
 function LandscapeBuilder.GetHeight(x: number, z: number): number
 	return (getSurface(x, z))
 end
@@ -783,6 +1196,421 @@ function LandscapeBuilder.GetBridges(): { { From: Vector3, To: Vector3 } }
 	return bridges
 end
 
+-- 맵 에디터 ------------------------------------------------------------------
+-- 건물 자리의 둘레 지형을 다시 채움
+local function refill(pad: Pad)
+	local half = pad.Radius + PAD_EDGE + VOXEL
+	local x0, z0 = math.floor((pad.X - half) / VOXEL) * VOXEL, math.floor((pad.Z - half) / VOXEL) * VOXEL
+	local cells = math.ceil(half * 2 / VOXEL) + 1
+	local size = Vector3.new(cells * VOXEL, 400, cells * VOXEL)
+	workspace.Terrain:FillBlock(CFrame.new(Vector3.new(x0, BOTTOM, z0) + size / 2), size, AIR) -- 땅이 낮아질 수도 있으므로 먼저 비움
+	fillChunk(x0, z0, cells)
+end
+
+-- 이미 만든 땅에서 이 영역 안의 겉만 지금의 재질(getTop)로 다시 칠함. 땅의 모양은 그대로 둠
+-- 오래 걸리는 일을 여러 프레임에 나눔: 돌려준 함수를 틈틈이 부르면, WORK_SECONDS 넘게 일했을 때만 한 프레임 쉼
+local function newRest(): () -> ()
+	local startedAt = os.clock()
+	return function()
+		if os.clock() - startedAt > WORK_SECONDS then
+			task.wait()
+			startedAt = os.clock()
+		end
+	end
+end
+
+local function repaintGround(area: any) -- GroundArea 또는 TerrainArea
+	local rest = newRest()
+	local x0, z0 = math.floor(area.Low.X / VOXEL), math.floor(area.Low.Y / VOXEL) -- 칸 단위
+	local x1, z1 = math.ceil(area.High.X / VOXEL), math.ceil(area.High.Y / VOXEL)
+	local reach = GameConfig.World.Size / 2 -- 지형을 만든 곳 바깥은 바다뿐이라 볼 필요가 없음
+	x0, z0 = math.max(x0, math.floor((CENTER.X - reach) / VOXEL)), math.max(z0, math.floor((CENTER.Z - reach) / VOXEL))
+	x1, z1 = math.min(x1, math.ceil((CENTER.X + reach) / VOXEL)), math.min(z1, math.ceil((CENTER.Z + reach) / VOXEL))
+	for tileX = x0, x1 - 1, CHUNK do
+		for tileZ = z0, z1 - 1, CHUNK do
+			local cellsX, cellsZ = math.min(CHUNK, x1 - tileX), math.min(CHUNK, z1 - tileZ)
+			local halfX, halfZ = cellsX * VOXEL / 2, cellsZ * VOXEL / 2
+			if getDepth(area, tileX * VOXEL + halfX, tileZ * VOXEL + halfZ) < -math.sqrt(halfX * halfX + halfZ * halfZ) then
+				continue -- 영역에 닿지 않는 조각
+			end
+			rest()
+			local low, high = math.huge, -math.huge
+			local heights, ices, inlands, rocks = {}, {}, {}, {}
+			for ix = 1, cellsX + 1 do -- 옆 칸과의 경사를 보려고 한 줄 더
+				heights[ix], ices[ix], inlands[ix], rocks[ix] = {}, {}, {}, {}
+				for iz = 1, cellsZ + 1 do
+					local height, isIce, inland, isRock = getSurface((tileX + ix - 0.5) * VOXEL, (tileZ + iz - 0.5) * VOXEL)
+					heights[ix][iz], ices[ix][iz], inlands[ix][iz], rocks[ix][iz] = height, isIce, inland, isRock
+					low, high = math.min(low, height), math.max(high, height)
+				end
+			end
+			local bottom, top = math.max(BOTTOM, math.floor((low - 20) / VOXEL) * VOXEL), math.ceil((high + 8) / VOXEL) * VOXEL
+			local region = Region3.new(Vector3.new(tileX * VOXEL, bottom, tileZ * VOXEL), Vector3.new((tileX + cellsX) * VOXEL, top, (tileZ + cellsZ) * VOXEL))
+			local materials, occupancy = workspace.Terrain:ReadVoxels(region, VOXEL)
+			for ix = 1, cellsX do
+				for iz = 1, cellsZ do
+					local x, z = (tileX + ix - 0.5) * VOXEL, (tileZ + iz - 0.5) * VOXEL
+					if getDepth(area, x, z) <= 0 then
+						continue
+					end
+					local height = heights[ix][iz]
+					local steep = math.max(math.abs(heights[ix + 1][iz] - height), math.abs(heights[ix][iz + 1] - height)) / VOXEL
+					local material = getTop(x, z, steep, ices[ix][iz], inlands[ix][iz], rocks[ix][iz])
+					for iy = 1, #materials[ix] do
+						local now, floor = materials[ix][iy][iz], bottom + (iy - 1) * VOXEL
+						if now ~= AIR and now ~= WATER and height - floor <= 12 and floor < height + VOXEL then -- 깊은 속과 땅 위에 얹힌 바윗덩이는 그대로
+							materials[ix][iy][iz] = material
+						end
+					end
+				end
+			end
+			workspace.Terrain:WriteVoxels(region, VOXEL, materials, occupancy)
+		end
+	end
+end
+
+-- 맵 에디터로 밭을 놓거나 옮김. 저장된 밭처럼 처음부터 있던 것이면 이미 칠해져 있으므로 HasGround 로 확인하고 부름
+function LandscapeBuilder.HasGround(id: string): boolean
+	return groundAreas[id] ~= nil
+end
+
+function LandscapeBuilder.RemoveGround(id: string)
+	local old = groundAreas[id]
+	if old then
+		groundAreas[id] = nil
+		repaintGround(old)
+	end
+end
+
+function LandscapeBuilder.SetGround(id: string, kind: string, x: number, z: number, turn: number, corners: { number })
+	LandscapeBuilder.RemoveGround(id)
+	repaintGround(addGroundArea(id, kind, x, z, turn, corners))
+end
+
+-- 지형 영역 (바닥 재질, 물, 절벽) ---------------------------------------------
+function LandscapeBuilder.IsTerrainKind(kind: string): boolean
+	return kind == "Water" or kind == "Cliff" or kind == "RockMountain" or TerrainConfig.Floors[kind] ~= nil
+end
+
+function LandscapeBuilder.GetTerrainAreas(): { TerrainArea }
+	return terrainAreas
+end
+
+function LandscapeBuilder.GetTerrainArea(id: string): TerrainArea?
+	for _, area in terrainAreas do
+		if area.Id == id then
+			return area
+		end
+	end
+	return nil
+end
+
+-- 아직 놓지 않은 영역의 모양만 계산 (건물과 겹치는지 미리 확인할 때)
+function LandscapeBuilder.PlanTerrain(kind: string, x: number, z: number, turn: number, values: { number }): TerrainArea
+	return createTerrainArea("", kind, x, z, turn, values)
+end
+
+-- 영역의 테두리까지의 거리 (안쪽이면 양수, 바깥이면 음수)
+function LandscapeBuilder.GetTerrainDepth(area: TerrainArea, x: number, z: number): number
+	return getDepth(area, x, z)
+end
+
+-- 절벽을 따라 바깥의 땅이 올라오는 거리와, 그 자리에서 올라오는 높이 (절벽이 아니면 0)
+function LandscapeBuilder.GetTerrainReach(area: TerrainArea): number
+	return getReach(area)
+end
+function LandscapeBuilder.GetTerrainRaise(area: TerrainArea, x: number, z: number): number
+	local depth = getDepth(area, x, z)
+	return if depth > 0 then 0 else getRaise(area, x, z, depth)
+end
+
+-- 에디터로 만든 물 속인지
+function LandscapeBuilder.IsWater(x: number, z: number): boolean
+	return getWaterLevel(x, z, (getSurface(x, z))) ~= nil
+end
+
+-- 물가의 가장 낮은 땅과 가장 높은 땅. skip: 없는 것으로 칠 영역 (옮기기 전의 자기 자신)
+local function getRim(area: TerrainArea, skip: TerrainArea?): (number, number)
+	local low, high = math.huge, -math.huge
+	for i, from in area.Corners do
+		local to = area.Corners[i % #area.Corners + 1]
+		local steps = math.max(1, math.ceil((to - from).Magnitude / VOXEL))
+		for step = 1, steps do
+			local point = from:Lerp(to, step / steps)
+			local height = (getSurface(point.X, point.Y, skip))
+			low, high = math.min(low, height), math.max(high, height)
+		end
+	end
+	return low, high
+end
+
+-- 수면은 가장 낮은 물가보다 조금 아래. 물이 지형 칸의 경계까지만 차므로 칸에 맞춤
+local function getLevel(low: number): number
+	return math.floor((low - 1) / VOXEL) * VOXEL
+end
+
+-- 땅의 모양을 바꾼 영역의 둘레를 다시 채움. 영역에 닿는 작은 조각만 채워서, 움푹 들어간 곳의 동굴 등은 건드리지 않음
+local REFILL_CELLS = 8 -- 한 조각의 칸 수 (가로·세로)
+local REFILL_REACH = REFILL_CELLS * VOXEL * math.sqrt(2) + VOXEL * 2 -- 채우는 땅이 영역에서 가장 멀리 벗어나는 거리
+-- (x, z)가 가운데인 네모 조각의 땅이 이 영역 때문에 바뀌는지. half: 조각의 반 변
+local function isTouched(area: TerrainArea, x: number, z: number, half: number): boolean
+	local depth, far = getDepth(area, x, z), half * math.sqrt(2) + VOXEL * 2
+	if depth >= -far then
+		return true
+	elseif -depth >= getReach(area) + far then
+		return false
+	end
+	for ix = -1, 1 do
+		for iz = -1, 1 do
+			local px, pz = x + ix * half, z + iz * half
+			if getRaise(area, px, pz, getDepth(area, px, pz)) > 0.05 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function refillArea(area: TerrainArea)
+	local rest = newRest()
+	local reach = getReach(area) -- 절벽 뒤에서 함께 올라오는 땅까지
+	local x0, z0 = math.floor((area.Low.X - reach) / VOXEL) - 1, math.floor((area.Low.Y - reach) / VOXEL) - 1 -- 칸 단위
+	local cellsX, cellsZ = math.ceil((area.High.X + reach) / VOXEL) + 1 - x0, math.ceil((area.High.Y + reach) / VOXEL) + 1 - z0
+	local cells = math.min(REFILL_CELLS, cellsX, cellsZ)
+	local size = Vector3.new(cells * VOXEL, 400, cells * VOXEL)
+	for tileX = 0, cellsX - 1, cells do
+		for tileZ = 0, cellsZ - 1, cells do
+			-- 끝 조각은 안쪽으로 당겨서, 영역 바깥(동굴 등)을 건드리지 않게 함
+			local from = Vector3.new((x0 + math.min(tileX, cellsX - cells)) * VOXEL, BOTTOM, (z0 + math.min(tileZ, cellsZ - cells)) * VOXEL)
+			local half = cells * VOXEL / 2
+			rest()
+			if not isTouched(area, from.X + half, from.Z + half, half) then
+				continue
+			end
+			rest() -- 비우고 채우는 사이에는 쉬지 않음
+			workspace.Terrain:FillBlock(CFrame.new(from + size / 2), size, AIR) -- 땅이 낮아질 수도 있으므로 먼저 비움
+			fillChunk(from.X, from.Z, cells)
+		end
+	end
+	settle()
+end
+
+local function applyArea(area: TerrainArea)
+	if area.Material then
+		repaintGround(area)
+	else
+		refillArea(area)
+	end
+end
+
+-- 새로 놓거나(id 가 nil) 옮김. 겹치는 순서는 그대로 둠
+function LandscapeBuilder.SetTerrain(id: string?, kind: string, x: number, z: number, turn: number, values: { number }): TerrainArea
+	local old = if id then LandscapeBuilder.GetTerrainArea(id) else nil
+	if not old then
+		terrainCount += 1
+	end
+	local area = createTerrainArea(if old then old.Id else "G" .. terrainCount, kind, x, z, turn, values)
+	if kind == "Water" then
+		area.Level = getLevel((getRim(area, old)))
+	end
+	if old then
+		terrainAreas[table.find(terrainAreas, old) :: number] = area
+		applyArea(old)
+	else
+		table.insert(terrainAreas, area)
+	end
+	applyArea(area)
+	return area
+end
+
+function LandscapeBuilder.RemoveTerrain(id: string)
+	local old = LandscapeBuilder.GetTerrainArea(id)
+	if old then
+		table.remove(terrainAreas, table.find(terrainAreas, old) :: number)
+		applyArea(old)
+	end
+end
+
+-- 건물 자리의 땅을 원래대로 되돌림
+function LandscapeBuilder.RemovePad(id: string)
+	local old = pads[id]
+	pads[id] = nil
+	if old then
+		refill(old)
+	end
+end
+
+-- 건물이 설 땅을 평평하게 고름. 전에 있던 자리는 원래대로 되돌림. 돌려주는 값: 고른 땅의 높이
+function LandscapeBuilder.MovePad(id: string, x: number, z: number, radius: number): number
+	LandscapeBuilder.RemovePad(id)
+	local pad = { X = x, Y = (getSurface(x, z)), Z = z, Radius = radius }
+	pads[id] = pad
+	refill(pad)
+	return pad.Y
+end
+
+-- 이미 서 있는 건물의 땅을 지금 높이로 붙잡아 둠 (바로 옆에 다른 건물 자리를 고를 때 함께 깎이지 않게)
+function LandscapeBuilder.KeepPad(id: string, position: Vector3, radius: number)
+	local pad = { X = position.X, Y = position.Y, Z = position.Z, Radius = radius }
+	pads[id] = pad
+	refill(pad)
+end
+
+function LandscapeBuilder.HasPad(id: string): boolean
+	return pads[id] ~= nil
+end
+
+-- 나무나 가구를 놓을 수 있는 땅인지 (바다와 얼음 위가 아님)
+-- allowsIce: 얼어붙은 강과 호수 위도 되는지
+function LandscapeBuilder.IsLand(x: number, z: number, allowsIce: boolean?): boolean
+	local height, isIce, inland = getSurface(x, z)
+	return (allowsIce or not isIce) and inland > 20 and not getWaterLevel(x, z, height)
+end
+
+-- 지형을 따로 깎거나 쌓은 곳(동굴, 등대 절벽, 온천, 댐과 폭포)에서 reach 안인지. 거기는 땅을 다시 채우면 망가짐
+local function getCarvedProblem(point: Vector3, reach: number): string?
+	local function isNear(position: Vector3, distance: number): boolean
+		return ((position - point) * Vector3.new(1, 0, 1)).Magnitude < distance + reach
+	end
+	for _, cave in caves do
+		local path = cave.Chamber - cave.Start
+		local t = math.clamp(((point - cave.Start) * Vector3.new(1, 0, 1)):Dot(path) / path:Dot(path), 0, 1)
+		if isNear(cave.Start + path * t, Config.Cave.RoomRadius + 8) then
+			return "동굴과 너무 가까워요."
+		end
+	end
+	for _, site in coastSites do
+		if site.Frame.Y > 0 and isNear(site.Frame.Position, 108) then
+			return "등대 절벽과 너무 가까워요."
+		end
+	end
+	for _, pool in springPools do
+		if isNear(Vector3.new(pool.X, 0, pool.Z), pool.Radius * 1.2 + 12) then
+			return "온천과 너무 가까워요."
+		end
+	end
+	for _, step in riverSteps do
+		if isNear(step.Frame.Position, if step.Kind == "Dam" then 110 else 30) then
+			return "댐이나 폭포와 너무 가까워요."
+		end
+	end
+	return nil
+end
+
+-- 지형 영역을 놓을 수 없으면 까닭을 돌려줌. id: 옮기는 중인 것 (건물과 겹치는지는 MapEditService 가 확인)
+function LandscapeBuilder.GetTerrainProblem(id: string?, kind: string, x: number, z: number, turn: number, values: { number }): string?
+	local area = createTerrainArea("", kind, x, z, turn, values)
+	local isOnLand = getInland(x, z) >= 0
+	for _, corner in area.Corners do -- 움푹 들어간 모양은 가운데가 영역 밖일 수 있어서 꼭짓점도 봄
+		isOnLand = isOnLand or getInland(corner.X, corner.Y) >= 0
+	end
+	if not isOnLand then
+		return "바다에는 놓을 수 없어요."
+	elseif TerrainConfig.Floors[kind] then
+		return nil -- 재질만 바꾸는 것은 땅 어디에나
+	end
+	local old = if id then LandscapeBuilder.GetTerrainArea(id) else nil
+	if area.Inner < TerrainConfig[kind].MinInner then
+		return "영역이 너무 좁아요. 더 넓게 그려 주세요."
+	end
+	local reach = getReach(area)
+	for _, other in terrainAreas do -- 물 옆의 땅이 나중에 낮아지면 물이 허공에 뜨므로, 물은 다른 물이나 절벽과 겹치지 않게
+		local gap = VOXEL + reach + getReach(other)
+		if other ~= old and not other.Material and (kind == "Water" or other.Kind == "Water")
+			and area.Low.X < other.High.X + gap and other.Low.X < area.High.X + gap and area.Low.Y < other.High.Y + gap and other.Low.Y < area.High.Y + gap then
+			return "물은 다른 물이나 절벽, 바위산과 떨어뜨려 주세요."
+		end
+	end
+	local bridges, flat, STEP = LandscapeBuilder.GetBridges(), Vector3.new(1, 0, 1), 8
+	local rest = newRest()
+	for px = area.Low.X - reach - STEP, area.High.X + reach + STEP, STEP do
+		for pz = area.Low.Y - reach - STEP, area.High.Y + reach + STEP, STEP do
+			rest()
+			local point, depth = Vector3.new(px, 0, pz), getDepth(area, px, pz)
+			local isRaised = depth <= 0 and getRaise(area, px, pz, depth) > 0.05 -- 절벽 뒤에서 함께 올라오는 땅
+			if depth < -(REFILL_REACH + STEP) and not isRaised then
+				continue
+			end
+			local problem = getCarvedProblem(point, if isRaised then REFILL_REACH else STEP) -- 다시 채우는 땅 전체를 확인
+			if problem then
+				return problem
+			elseif depth < -STEP and not isRaised then
+				continue
+			end
+			local _, isIce, inland = getSurface(px, pz, old)
+			if depth < -STEP and (isIce or inland <= 20) then
+				continue -- 강과 바다 가까이는 올라오지 않음
+			elseif isIce or inland <= 20 then
+				return "바다나 얼음과 겹치지 않게 그려 주세요."
+			elseif point.Magnitude < 60 then
+				return "비행기와 모닥불 자리는 바꿀 수 없어요. 바닥 재질만 칠할 수 있어요."
+			elseif ((towerGround - point) * flat).Magnitude < tower.Flat then
+				return "송신탑과 너무 가까워요."
+			end
+			for _, site in coastSites do
+				if ((site.Frame.Position - point) * flat).Magnitude < GameConfig.Coast.Radius then
+					return "해변 시설과 너무 가까워요."
+				end
+			end
+			for _, bridge in bridges do
+				if ((bridge.From - point) * flat).Magnitude < 20 or ((bridge.To - point) * flat).Magnitude < 20 then
+					return "다리와 너무 가까워요."
+				end
+			end
+		end
+	end
+	if kind == "Water" then
+		local low, high = getRim(area, old)
+		if high - low > TerrainConfig.Water.MaxSlope then
+			return "경사가 너무 심해서 물이 고이지 않아요. 더 평평한 곳에 그려 주세요."
+		elseif getLevel(low) < SEA_LEVEL then
+			return "땅이 너무 낮아서 물을 놓을 수 없어요."
+		end
+	end
+	return nil
+end
+
+-- 건물을 놓을 수 있는 자리인지. 둘레의 땅을 다시 채우므로, 지형을 따로 깎거나 쌓은 곳(동굴, 절벽, 온천, 폭포)은 피함. 놓을 수 없으면 까닭을 돌려줌
+function LandscapeBuilder.GetPadProblem(x: number, z: number, radius: number): string?
+	for i = 0, 8 do
+		local angle, away = i / 8 * math.pi * 2, if i == 0 then 0 else radius
+		if not LandscapeBuilder.IsLand(x + math.cos(angle) * away, z + math.sin(angle) * away) then
+			return "바다나 얼음 위에는 건물을 놓을 수 없어요."
+		end
+	end
+	for _, area in terrainAreas do
+		if area.Level and getDepth(area, x, z) > -(radius + PAD_EDGE + VOXEL) then
+			return "물과 너무 가까워요."
+		end
+	end
+	return getCarvedProblem(Vector3.new(x, 0, z), (radius + PAD_EDGE + VOXEL) * 1.42)
+end
+
+-- 지도 그림에 쓰는 땅의 높이. 한 칸에 3바이트: 높이((y + 50) x 100, 2바이트), 종류(0 눈, 1 얼음, 2 바다, 3 바위)
+local mapData: buffer? = nil
+function LandscapeBuilder.GetMap(count: number): buffer
+	if mapData then
+		return mapData
+	end
+	local data = buffer.create(count * count * 3)
+	local step, frameStart = GameConfig.World.Size / count, os.clock()
+	local x0, z0 = CENTER.X - GameConfig.World.Size / 2, CENTER.Z - GameConfig.World.Size / 2
+	for row = 0, count - 1 do
+		for column = 0, count - 1 do
+			local height, isIce, inland, isRock = getSurface(x0 + (column + 0.5) * step, z0 + (row + 0.5) * step, true) -- 지형 영역은 에디터가 따로 그림
+			local at = (row * count + column) * 3
+			buffer.writeu16(data, at, math.clamp(math.round((height + 50) * 100), 0, 65535))
+			buffer.writeu8(data, at + 2, if inland < 0 then 2 elseif isIce then 1 elseif isRock then 3 else 0)
+		end
+		if os.clock() - frameStart > 0.012 then -- 게임이 멈추지 않게 나눠서
+			task.wait()
+			frameStart = os.clock()
+		end
+	end
+	mapData = data
+	return data
+end
+
 -- 나무가 자라지 않는 온천 지대인지
 function LandscapeBuilder.IsInSprings(x: number, z: number): boolean
 	return (x - springs.X) ^ 2 + (z - springs.Z) ^ 2 < (springs.Radius + 5) ^ 2
@@ -794,6 +1622,11 @@ function LandscapeBuilder.GetTreeGround(x: number, z: number): number?
 	if isIce or height - getBase(x, z) > Config.TreeLine or inland < 45 then
 		return nil
 	end
+	for _, area in terrainAreas do -- 에디터로 만든 물과 절벽
+		if not area.Material and isInBox(area, x, z) and getDepth(area, x, z) > 0 then
+			return nil
+		end
+	end
 	local point = Vector3.new(x, 0, z)
 	for _, village in villages do
 		if (Vector3.new(village.X, 0, village.Z) - point).Magnitude < village.Ring + 24 then
@@ -804,7 +1637,7 @@ function LandscapeBuilder.GetTreeGround(x: number, z: number): number?
 		return nil
 	end
 	for _, step in riverSteps do
-		if ((step.Frame.Position - point) * Vector3.new(1, 0, 1)).Magnitude < (if step.Kind == "Dam" then 95 else 40) then
+		if ((step.Frame.Position - point) * Vector3.new(1, 0, 1)).Magnitude < (if step.Kind == "Dam" then 120 else 40) then
 			return nil
 		end
 	end

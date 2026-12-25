@@ -187,6 +187,81 @@ local function buildSharedChest(frame: CFrame, model: Model)
 	ShapeKit.Blob(Vector3.new(0.55, 0.45, 0.2), frame * CFrame.new(0.4, 0.75, -1.5), Color3.fromRGB(150, 154, 162), Enum.Material.Slate, model)
 end
 
+local FISHED_SCALE = 0.5 -- 건져 올린 상자의 크기 (집의 상자가 1)
+
+-- 다 만든 모양을 바닥의 가운데(frame)를 기준으로 키우거나 줄임. 뚜껑이 여닫히는 위치도 함께
+local function resize(frame: CFrame, model: Model, scale: number)
+	local function move(cframe: CFrame): CFrame
+		local offset = frame:ToObjectSpace(cframe)
+		return frame * (offset.Rotation + offset.Position * scale)
+	end
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.Size *= scale
+			part.CFrame = move(part.CFrame)
+			for _, name in { "Closed", "Open" } do
+				local place = part:GetAttribute(name)
+				if place then
+					part:SetAttribute(name, move(place))
+				end
+			end
+		end
+	end
+end
+
+-- 건져 올린 상자를 줄임. 물가의 좁은 곳에도 놓이므로 부딪히지 않게 함
+local function shrinkChest(frame: CFrame, model: Model)
+	resize(frame, model, FISHED_SCALE)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			part.CanCollide = false
+		end
+	end
+end
+
+-- 건져 올린 상자: 물에 오래 잠겨 해초와 따개비가 붙은 작은 상자
+local function buildFishedChest(frame: CFrame, model: Model)
+	buildChest(frame, model)
+	for index, x in { -1.9, -0.7, 0.8, 1.8 } do
+		ShapeKit.Detail(Vector3.new(0.3, 0.9 + index % 2 * 0.5, 0.08), frame * CFrame.new(x, 1.1, -1.5) * CFrame.Angles(0, 0, math.rad(index * 9 - 22)), Color3.fromRGB(62, 104, 58), Enum.Material.Grass, model)
+		ShapeKit.Blob(Vector3.new(0.35, 0.3, 0.25), frame * CFrame.new(-x, 0.3, -1.45), Color3.fromRGB(196, 190, 172), Enum.Material.Slate, model)
+	end
+	shrinkChest(frame, model)
+end
+
+-- 화려한 상자: 보랏빛 나무에 금장식과 보석. 은은하게 빛나고 반짝임
+local function buildFancyChest(frame: CFrame, model: Model)
+	buildChest(frame, model)
+	for _, part in model:GetDescendants() do
+		if part:IsA("BasePart") then
+			if part.Material == Enum.Material.Metal or part.Material == Enum.Material.Fabric then
+				part.Color, part.Material = Color3.fromRGB(255, 200, 60), Enum.Material.Metal
+			else
+				part.Color = if part.Name == "Moving" then Color3.fromRGB(112, 44, 150) else Color3.fromRGB(134, 58, 176)
+			end
+		end
+	end
+	for index, x in { -0.9, 0, 0.9 } do
+		local colors = { Color3.fromRGB(80, 220, 255), Color3.fromRGB(255, 80, 120), Color3.fromRGB(110, 255, 150) }
+		ShapeKit.Blob(Vector3.new(0.45, 0.45, 0.3), frame * CFrame.new(x, 0.75, -1.45), colors[index], Enum.Material.Neon, model)
+	end
+	shrinkChest(frame, model)
+	local base = model:FindFirstChild("Bottom") :: BasePart
+	local light = Instance.new("PointLight")
+	light.Color, light.Range, light.Brightness = Color3.fromRGB(255, 214, 120), 10, 1.5
+	light.Parent = base
+	local sparkles = Instance.new("ParticleEmitter")
+	sparkles.Texture = "rbxasset://textures/particles/sparkles_main.dds"
+	sparkles.Color = ColorSequence.new(Color3.fromRGB(255, 226, 130))
+	sparkles.LightEmission = 1
+	sparkles.Size = NumberSequence.new(0.25, 0)
+	sparkles.Lifetime = NumberRange.new(0.8, 1.4)
+	sparkles.Speed = NumberRange.new(1, 2)
+	sparkles.SpreadAngle = Vector2.new(60, 60)
+	sparkles.Rate = 10
+	sparkles.Parent = base
+end
+
 -- 썰매: 휘어 올라간 날 두 개 위에 널빤지. 앞쪽(-Z)에 밧줄을 묶음. Base 는 다른 파트를 붙이는 기준 (SledService)
 local function buildSled(frame: CFrame, model: Model)
 	makePart("Base", Vector3.new(3.8, 0.25, 6), frame * CFrame.new(0, 0.95, 0), WOOD, Enum.Material.WoodPlanks, model)
@@ -209,7 +284,7 @@ local function buildSled(frame: CFrame, model: Model)
 	ShapeKit.Rod(0.22, 3.2, frame * CFrame.new(0, 1.3, -4.1) * CFrame.Angles(0, 0, math.pi / 2), DARK_WOOD, Enum.Material.Wood, model) -- 날 끝을 잇는 막대
 end
 
-local BUILDERS = { Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, Suitcase = buildSuitcase, Sled = buildSled }
+local BUILDERS = { Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, FishedChest = buildFishedChest, FancyChest = buildFancyChest, Suitcase = buildSuitcase, Sled = buildSled }
 
 -- "열기" 프롬프트를 part 에 붙임 (잡은 동물에게도 사용)
 -- 한 번이라도 열어 봤으면 이름 아래에 "확인완료(남은 개수)" 표시. 내용물이 바뀌면 숫자도 바뀜
@@ -239,6 +314,9 @@ function ContainerBuilder.Create(kind: string, frame: CFrame, parent: Instance, 
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- 스트리밍: 부품이 따로 나타나지 않고 통째로
 	model.Name = kind
 	BUILDERS[kind](frame, model)
+	if config.Scale then
+		resize(frame, model, config.Scale)
+	end
 	model.WorldPivot = frame
 	model:SetAttribute("DisplayName", config.Name)
 	model:SetAttribute("StackScale", config.StackScale)

@@ -12,6 +12,7 @@ local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
 local Inventory = require(game:GetService("ReplicatedStorage"):WaitForChild("Inventory"))
 local BuildService = require(ServerScriptService:WaitForChild("BuildService"))
 local ContainerBuilder = require(ServerScriptService:WaitForChild("ContainerBuilder"))
+local MapLayout = require(ServerScriptService:WaitForChild("MapLayout"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
 local ShapeKit = require(ServerScriptService:WaitForChild("ShapeKit"))
 
@@ -21,11 +22,17 @@ WorldBuilder.SpawnPosition = Vector3.new(16, 0, 4)
 
 local world: Folder
 local resources: Folder
+local spawn: SpawnLocation -- 시작 지점
 local branches: Folder -- 나무 아래의 나뭇가지. 아침에도 치우지 않음
 local drops: Folder -- 베어 낸 장작처럼 새 판까지 남아 있는 것
 
--- 나무마다의 상태. Hits: 도끼에 맞은 횟수, Stump: 베인 뒤 남은 그루터기 (있으면 이미 베인 나무)
-type Tree = { Part: Part, Home: CFrame, Hits: number, Stump: Part?, Tween: Tween?, IsBranchTaken: boolean? }
+-- 숲마다의 비행기까지 거리, 나무 자리, 골짜기 숲인지. 베리와 버섯은 가까운 숲과 골짜기 숲에서만 남
+type Forest = { Distance: number, Spots: { Vector3 }, IsValley: boolean }
+local forests: { Forest } = {}
+
+-- 나무마다의 상태. Hits: 도끼에 맞은 횟수, Stump: 베인 뒤 남은 그루터기 (있으면 이미 베인 나무),
+--   Id: 맵 에디터에서 쓰는 번호, Forest: 속한 숲 (숲 밖이면 nil), Kind: "Tree"(말라 죽은 나무) 또는 "Conifer"(눈 덮인 침엽수)
+type Tree = { Id: string, Kind: string, Forest: Forest?, Part: Part, Home: CFrame, Hits: number, Stump: Part?, Tween: Tween?, IsBranchTaken: boolean? }
 local trees: { Tree } = {}
 
 local function makePart(name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material, parent: Instance): Part
@@ -275,8 +282,26 @@ local function buildCampfire(parent: Instance): (Part, ProximityPrompt)
 	return ash, prompt
 end
 
--- 말라 죽은 나무 한 그루 (도끼로 벨 수 있음). 세울 수 없는 자리면 false
-local function plantTree(x: number, z: number): boolean
+-- 나무 한 그루 (도끼로 벨 수 있음). 서버에는 기둥만 있고, 가지와 눈 덮인 잎은 클라이언트의 TreeView 가 붙임
+--   Part: 기둥 파트의 이름 (TreeView 가 이 이름으로 종류를 앎), Lean: 기우는 최대 각도
+local TREE_LOOKS = {
+	Tree = { Part = "DeadTree", Height = { 12, 22 }, Lean = 6, Color = Color3.fromRGB(74, 66, 62) },
+	Conifer = { Part = "Conifer", Height = { 18, 28 }, Lean = 2, Color = Color3.fromRGB(82, 60, 46) },
+}
+local treeCount = 0
+local function createTree(x: number, z: number, ground: number, kind: string): Tree
+	local look = TREE_LOOKS[kind]
+	local height = math.random(look.Height[1], look.Height[2])
+	local lean = CFrame.Angles(math.rad(math.random(-look.Lean, look.Lean)), 0, math.rad(math.random(-look.Lean, look.Lean))) * CFrame.Angles(0, math.random() * math.pi * 2, 0) -- 살짝 기울고 방향은 무작위
+	local part = makePart(look.Part, Vector3.new(1.4, height, 1.4), CFrame.new(x, ground + height / 2 - 1.5, z) * lean, look.Color, Enum.Material.Wood, world)
+	treeCount += 1
+	local tree: Tree = { Id = "T" .. treeCount, Kind = kind, Part = part, Home = part.CFrame, Hits = 0 }
+	table.insert(trees, tree)
+	return tree
+end
+
+-- 자동 배치로 심음. 세울 수 없는 자리면 false
+local function plantTree(x: number, z: number, kind: string): boolean
 	if x * x + z * z < 65 * 65 or LandscapeBuilder.IsNearShore(x, z) or LandscapeBuilder.IsInSprings(x, z) then
 		return false -- 비행기 주변, 해안 가까운 곳, 온천
 	end
@@ -294,41 +319,62 @@ local function plantTree(x: number, z: number): boolean
 			return false
 		end
 	end
-	local height = math.random(12, 22)
-	local lean = CFrame.Angles(math.rad(math.random(-6, 6)), 0, math.rad(math.random(-6, 6)))
-	local part = makePart("DeadTree", Vector3.new(1.4, height, 1.4), CFrame.new(x, ground + height / 2 - 1.5, z) * lean, Color3.fromRGB(74, 66, 62), Enum.Material.Wood, world)
-	table.insert(trees, { Part = part, Home = part.CFrame, Hits = 0 })
+	createTree(x, z, ground, kind)
 	return true
 end
 
--- 숲 여러 곳과, 가끔 따로 서 있는 나무
--- 숲마다의 비행기까지 거리, 나무 자리, 골짜기 숲인지. 베리와 버섯은 가까운 숲과 골짜기 숲에서만 남
-type Forest = { Distance: number, Spots: { Vector3 }, IsValley: boolean }
-local forests: { Forest } = {}
+-- 자동 배치에서 숲이나 따로 선 나무의 종류를 고름
+local function pickTreeKind(): string
+	return if math.random() < GameConfig.World.Forests.ConiferChance then "Conifer" else "Tree"
+end
 
+-- 숲 여러 곳과, 가끔 따로 서 있는 나무
 -- (x, z) 를 가운데로 하는 숲 하나를 심음
 local function plantForest(x: number, z: number, isValley: boolean)
 	local config = GameConfig.World.Forests
 	local radius = math.random(config.Radius[1], config.Radius[2])
 	local wanted = math.random(config.Trees[1], config.Trees[2])
 	local first = #trees + 1
+	local kind = pickTreeKind() -- 숲 하나는 한 종류로
 	for _ = 1, wanted * 5 do
 		local turn = math.random() * math.pi * 2
 		local away = math.random() ^ 0.7 * radius -- 가운데가 조금 더 빽빽함
-		if plantTree(x + math.cos(turn) * away, z + math.sin(turn) * away) then
+		if plantTree(x + math.cos(turn) * away, z + math.sin(turn) * away, kind) then
 			wanted -= 1
 			if wanted <= 0 then
 				break
 			end
 		end
 	end
-	local spots = {}
+	local forest: Forest = { Distance = math.sqrt(x * x + z * z), Spots = {}, IsValley = isValley }
 	for i = first, #trees do
-		table.insert(spots, trees[i].Home.Position)
+		trees[i].Forest = forest
+		table.insert(forest.Spots, trees[i].Home.Position)
 	end
-	if #spots > 0 then
-		table.insert(forests, { Distance = math.sqrt(x * x + z * z), Spots = spots, IsValley = isValley })
+	if #forest.Spots > 0 then
+		table.insert(forests, forest)
 	end
+end
+
+-- 맵 에디터로 저장한 나무를 그대로 심음
+local function loadTrees()
+	for index, saved in MapLayout.Forests or {} do
+		forests[index] = { Distance = saved[1], IsValley = saved[2] == 1, Spots = {} }
+	end
+	for x, z, forestIndex, mark in string.gmatch(MapLayout.Trees, "([%-%d%.]+),([%-%d%.]+),(%d+),?(%a*)") do -- 끝에 C 가 있으면 침엽수
+		local treeX, treeZ = tonumber(x) :: number, tonumber(z) :: number
+		local tree = createTree(treeX, treeZ, LandscapeBuilder.GetHeight(treeX, treeZ), if mark == "C" then "Conifer" else "Tree")
+		tree.Forest = forests[tonumber(forestIndex) :: number]
+		if tree.Forest then
+			table.insert(tree.Forest.Spots, tree.Home.Position)
+		end
+	end
+	for index = #forests, 1, -1 do -- 나무가 하나도 없는 숲은 뺌
+		if #forests[index].Spots == 0 then
+			table.remove(forests, index)
+		end
+	end
+	print(string.format("[WorldBuilder] 저장된 맵: 숲 %d곳, 나무 %d그루", #forests, #trees))
 end
 
 local function plantTrees()
@@ -387,11 +433,18 @@ local function plantTrees()
 	for _ = 1, GameConfig.World.LoneTrees do
 		local angle, away = math.random() * math.pi * 2, math.sqrt(math.random()) * islandRadius -- 섬 전체에 고르게
 		local point = Vector3.new(island.X + math.cos(angle) * away, 0, island.Z + math.sin(angle) * away)
+		local kind = pickTreeKind()
 		for i = 1, math.random(1, 2) do
-			plantTree(point.X + (i - 1) * 9, point.Z + (i - 1) * 4)
+			plantTree(point.X + (i - 1) * 9, point.Z + (i - 1) * 4, kind)
 		end
 	end
 	print(string.format("[WorldBuilder] 숲 %d곳 + 골짜기 숲 %d곳 + 중간지대 숲 %d곳, 나무 %d그루", forestCount, valleys, middles, #trees))
+end
+
+-- 비행기를 이루는 파트들
+local planeParts: { BasePart } = {}
+function WorldBuilder.GetPlaneParts(): { BasePart }
+	return planeParts
 end
 
 -- 게임 시작 때 한 번. 돌려주는 값: 모닥불 Part, 모닥불 프롬프트
@@ -417,14 +470,27 @@ function WorldBuilder.Build(): (Part, ProximityPrompt)
 	-- 지형과 바다 아래에 숨은 안전 바닥 (윗면 y = -11). 물에 비쳐 보이므로 어두운 색
 	makeSlab("SnowField", Vector3.new(size, 4, size), Vector3.new(GameConfig.World.Center.X, -13, GameConfig.World.Center.Z), Color3.fromRGB(20, 40, 56), Enum.Material.Slate, world)
 
-	plantTrees()
+	if MapLayout.Trees then
+		loadTrees()
+	else
+		plantTrees()
+	end
 
+	local others: { [Instance]: boolean } = {}
+	for _, child in world:GetChildren() do
+		others[child] = true
+	end
 	buildPlane(world)
+	for _, child in world:GetChildren() do -- 비행기의 파트를 기억해 둠 (맵 에디터가 모양을 그릴 때 씀)
+		if not others[child] and child:IsA("BasePart") then
+			table.insert(planeParts, child)
+		end
+	end
 	local campfire, prompt = buildCampfire(world)
 	world.Parent = workspace
 
 	-- 시작 지점: 맵의 SpawnLocation 을 비행기 옆으로. 없으면 만듦
-	local spawn = workspace:FindFirstChildWhichIsA("SpawnLocation", true)
+	spawn = workspace:FindFirstChildWhichIsA("SpawnLocation", true) :: SpawnLocation
 	if not spawn then
 		spawn = Instance.new("SpawnLocation")
 		spawn.Anchored = true
@@ -439,21 +505,199 @@ function WorldBuilder.Build(): (Part, ProximityPrompt)
 			spawn.CFrame = CFrame.lookAt(position, Vector3.new(site.Frame.X, position.Y, site.Frame.Z))
 		end
 	end
-	local temporary = GameConfig.World.TemporarySpawn
+	local saved = MapLayout.Start -- 맵 에디터로 정한 시작 지점
+	local temporary = if saved then { X = saved[1], Z = saved[2] } else GameConfig.World.TemporarySpawn
 	local start = if temporary then Vector3.new(temporary.X, 0, temporary.Z) else nil
 	LandscapeBuilder.Build(world, start) -- 비행기와 시작 지점 근처만 바로 만들고, 먼 산·강·동굴은 뒤에서 이어서 만듦
 	if start then -- 임시 시작 지점: 만들어진 땅 위로 옮기고 호수를 바라보게 함
 		local lake = GameConfig.Landscape.Lake
 		local ground = start + Vector3.new(0, LandscapeBuilder.GetGround(start.X, start.Z) + 0.2, 0)
-		spawn.CFrame = CFrame.lookAt(ground, Vector3.new(lake.X, ground.Y, lake.Z))
+		spawn.CFrame = if saved then CFrame.new(ground) * CFrame.Angles(0, math.rad(saved[3]), 0) else CFrame.lookAt(ground, Vector3.new(lake.X, ground.Y, lake.Z))
 	end
 	return campfire, prompt
+end
+
+-- 시작 지점. 앞(-Z)이 처음에 바라보는 쪽
+function WorldBuilder.GetStart(): CFrame
+	return spawn.CFrame
+end
+
+function WorldBuilder.SetStart(frame: CFrame)
+	spawn.CFrame = frame * CFrame.new(0, 0.2, 0)
+end
+
+-- 맵 에디터: 나무 ------------------------------------------------------------
+function WorldBuilder.GetTrees(): ({ Tree }, { Forest })
+	return trees, forests
+end
+
+function WorldBuilder.GetTree(id: string): Tree?
+	for _, tree in trees do
+		if tree.Id == id then
+			return tree
+		end
+	end
+	return nil
+end
+
+-- 나무를 숲에서 뺌. 비게 된 숲은 없앰
+local function leaveForest(tree: Tree)
+	local forest = tree.Forest
+	tree.Forest = nil
+	local spot = forest and table.find(forest.Spots, tree.Home.Position)
+	if forest and spot then
+		table.remove(forest.Spots, spot)
+		if #forest.Spots == 0 then
+			table.remove(forests, table.find(forests, forest) :: number)
+		end
+	end
+end
+
+-- 가까운(40 스터드 안) 숲에 넣음. 없으면 숲 밖의 나무
+local function joinForest(tree: Tree)
+	local nearest, best = nil, 40
+	for _, other in trees do
+		local distance = ((other.Home.Position - tree.Home.Position) * Vector3.new(1, 0, 1)).Magnitude
+		if other ~= tree and other.Forest and distance < best then
+			nearest, best = other.Forest, distance
+		end
+	end
+	tree.Forest = nearest
+	if nearest then
+		table.insert(nearest.Spots, tree.Home.Position)
+	end
+end
+
+-- kind: "Tree" 또는 "Conifer"
+function WorldBuilder.AddTree(x: number, z: number, kind: string): Tree
+	local tree = createTree(x, z, LandscapeBuilder.GetHeight(x, z), kind)
+	joinForest(tree)
+	return tree
+end
+
+-- 맵 에디터: 다각형 안에 나무를 흩어 심음. corners: 가운데 (x, z)에서 잰 꼭짓점들 { x1, z1, x2, z2, ... }
+--   canPlant: 그 자리에 심어도 되는지. 돌려주는 값: 새로 심은 나무들
+function WorldBuilder.PlantArea(kind: string, x: number, z: number, corners: { number }, canPlant: (number, number) -> boolean): { Tree }
+	local config, spacing = GameConfig.MapEditor, GameConfig.World.Forests.Spacing
+	local count = #corners // 2 -- 꼭짓점의 수
+	local area, width, depth = 0, 0, 0
+	for i = 0, count - 1 do
+		local j = (i + 1) % count
+		local x1, z1, x2, z2 = corners[i * 2 + 1], corners[i * 2 + 2], corners[j * 2 + 1], corners[j * 2 + 2]
+		area += (x1 * z2 - x2 * z1) / 2
+		width, depth = math.max(width, math.abs(x1)), math.max(depth, math.abs(z1))
+	end
+	local function isInside(px: number, pz: number): boolean
+		local inside = false
+		for i = 0, count - 1 do
+			local j = (i + 1) % count
+			local x1, z1, x2, z2 = corners[i * 2 + 1], corners[i * 2 + 2], corners[j * 2 + 1], corners[j * 2 + 2]
+			if (z1 > pz) ~= (z2 > pz) and px < x1 + (pz - z1) / (z2 - z1) * (x2 - x1) then
+				inside = not inside
+			end
+		end
+		return inside
+	end
+	local function isClear(px: number, pz: number): boolean
+		for _, tree in trees do
+			if (tree.Home.X - px) ^ 2 + (tree.Home.Z - pz) ^ 2 < spacing * spacing then
+				return false
+			end
+		end
+		return true
+	end
+
+	local wanted = math.max(1, math.round(math.abs(area) / config.AreaPerTree))
+	local planted: { Tree } = {}
+	local spread = math.max(1, width * depth * 2 / math.max(1, math.abs(area))) -- 감싸는 네모에 비해 좁은 모양은 빗나가는 자리가 많아서 더 여러 번 시도
+	for _ = 1, math.ceil(wanted * 20 * spread) do
+		if #planted >= wanted then
+			break
+		end
+		local px, pz = (math.random() * 2 - 1) * width, (math.random() * 2 - 1) * depth
+		if isInside(px, pz) and isClear(x + px, z + pz) and canPlant(x + px, z + pz) then
+			table.insert(planted, createTree(x + px, z + pz, LandscapeBuilder.GetHeight(x + px, z + pz), kind))
+		end
+	end
+
+	if #planted >= config.ForestTrees then -- 새 숲
+		local forest: Forest = {
+			Distance = math.sqrt(x * x + z * z),
+			Spots = {},
+			IsValley = LandscapeBuilder.GetValleyDepth(x, z) >= GameConfig.World.Forests.ValleyDepth,
+		}
+		for _, tree in planted do
+			tree.Forest = forest
+			table.insert(forest.Spots, tree.Home.Position)
+		end
+		table.insert(forests, forest)
+	else
+		for _, tree in planted do
+			joinForest(tree)
+		end
+	end
+	return planted
+end
+
+function WorldBuilder.RemoveTree(tree: Tree)
+	leaveForest(tree)
+	table.remove(trees, table.find(trees, tree) :: number)
+	if tree.Tween then
+		tree.Tween:Cancel()
+	end
+	if tree.Stump then
+		tree.Stump:Destroy()
+	end
+	tree.Part:Destroy()
+end
+
+function WorldBuilder.MoveTree(tree: Tree, x: number, z: number)
+	leaveForest(tree)
+	if tree.Tween then
+		tree.Tween:Cancel()
+		tree.Tween = nil
+	end
+	if tree.Stump then
+		tree.Stump:Destroy()
+		tree.Stump = nil
+	end
+	-- 파트를 새로 만듦: 클라이언트의 TreeView 가 새 자리에서 다시 꾸미게
+	local old = tree.Part
+	local center = Vector3.new(x, LandscapeBuilder.GetHeight(x, z) + old.Size.Y / 2 - 1.5, z)
+	tree.Home = CFrame.new(center) * tree.Home.Rotation
+	tree.Part = makePart(old.Name, old.Size, tree.Home, old.Color, old.Material, world)
+	tree.Hits = 0
+	old:Destroy()
+	joinForest(tree)
+end
+
+-- 땅 높이가 바뀐 곳: clearRadius 안의 나무는 없애고, radius 안의 나무는 새 땅 위로 옮김. 돌려주는 값: 없앤 나무의 Id
+function WorldBuilder.SettleTrees(x: number, z: number, clearRadius: number, radius: number): { string }
+	local removed = {}
+	for _, tree in table.clone(trees) do
+		local position = tree.Home.Position
+		local distance = math.sqrt((position.X - x) ^ 2 + (position.Z - z) ^ 2)
+		if distance < clearRadius then
+			table.insert(removed, tree.Id)
+			WorldBuilder.RemoveTree(tree)
+		elseif distance < radius then
+			WorldBuilder.MoveTree(tree, position.X, position.Z)
+		end
+	end
+	return removed
 end
 
 -- 비행기 주변에 흩어진 여행가방. 돌려주는 값: 여행가방들 (수납 가구처럼 열 수 있음)
 function WorldBuilder.PlaceSuitcases(onOpen: (Player, Model) -> ()): { Model }
 	local suitcases = {}
-	for _, spot in GameConfig.Containers.Suitcases do
+	local spots = GameConfig.Containers.Suitcases
+	if MapLayout.Suitcases then -- 맵 에디터로 저장한 배치
+		spots = {}
+		for _, saved in MapLayout.Suitcases do
+			table.insert(spots, { X = saved[1], Z = saved[2], Turn = saved[3] })
+		end
+	end
+	for _, spot in spots do
 		local ground = Vector3.new(spot.X, LandscapeBuilder.GetGround(spot.X, spot.Z), spot.Z)
 		local frame = CFrame.new(ground) * CFrame.Angles(0, math.rad(spot.Turn), 0)
 		table.insert(suitcases, ContainerBuilder.Create("Suitcase", frame, world, onOpen))
@@ -563,7 +807,7 @@ local RESOURCE_LOOKS = {
 	Cracker = { Name = "크래커", Action = "줍기", Size = Vector3.new(1.6, 2.3, 0.8), Color = Color3.fromRGB(196, 150, 84), Material = Enum.Material.Cardboard },
 	EnergyBar = { Name = "에너지바", Action = "줍기", Size = Vector3.new(2.4, 0.7, 1), Color = Color3.fromRGB(58, 150, 84), Material = Enum.Material.Foil },
 	Cheese = { Name = "치즈", Action = "줍기", Size = Vector3.new(1.2, 1.3, 2), Color = Color3.fromRGB(250, 204, 70), Material = Enum.Material.SmoothPlastic, Shape = Enum.PartType.Wedge },
-	CannedFood = { Name = "통조림", Action = "줍기", Size = Vector3.new(1.8, 1.8, 1.8), Color = Color3.fromRGB(150, 164, 178), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder },
+	CannedFood = { Name = "통조림", Action = "줍기", Size = Vector3.new(0.9, 0.9, 0.9), Color = Color3.fromRGB(150, 164, 178), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder },
 	Meat = { Name = "날고기", Action = "줍기", Size = Vector3.new(1.2, 0.8, 1.6), Color = Color3.fromRGB(170, 70, 62), Material = Enum.Material.SmoothPlastic },
 	CookedMeat = { Name = "구운 고기", Action = "줍기", Size = Vector3.new(1.2, 0.8, 1.6), Color = Color3.fromRGB(112, 66, 40), Material = Enum.Material.SmoothPlastic },
 	Hide = { Name = "가죽", Action = "줍기", Size = Vector3.new(2, 0.3, 2), Color = Color3.fromRGB(120, 84, 56), Material = Enum.Material.Fabric },
@@ -629,10 +873,10 @@ local RESOURCE_DETAILS: { [string]: (Part) -> boolean? } = {
 	CannedFood = function(part)
 		local along = part.CFrame * LYING
 		for _, side in { -1, 1 } do
-			ShapeKit.Rod(1.9, 0.12, along * CFrame.new(0, side * 0.86, 0), PALE, METAL, part)
+			ShapeKit.Rod(0.95, 0.06, along * CFrame.new(0, side * 0.43, 0), PALE, METAL, part)
 		end
-		ShapeKit.Rod(1.84, 1.2, along, Color3.fromRGB(176, 60, 46), Enum.Material.Cardboard, part) -- 종이 상표
-		ShapeKit.Rod(1.87, 0.3, along, Color3.fromRGB(240, 214, 150), Enum.Material.Cardboard, part)
+		ShapeKit.Rod(0.92, 0.6, along, Color3.fromRGB(176, 60, 46), Enum.Material.Cardboard, part) -- 종이 상표
+		ShapeKit.Rod(0.935, 0.15, along, Color3.fromRGB(240, 214, 150), Enum.Material.Cardboard, part)
 		return false
 	end,
 	Snack = function(part) -- 네모난 과자봉지: 도톰한 몸통이 위아래로 얇아져 납작하게 눌러 붙인 끝이 됨
@@ -775,6 +1019,7 @@ local function placeResource(kind: string, x: number, z: number, parent: Instanc
 		part.Shape = look.Shape
 	end
 	decorate(part, kind)
+	part:SetAttribute("Pickup", kind) -- 누르고 있으면 같은 종류를 이어서 줍게 (클라이언트의 PromptFacing)
 	local prompt = makePrompt(look.Action, look.Name, getPickupSeconds(kind, 1), part)
 	prompt.Triggered:Connect(function(player)
 		if part.Parent and onGather(player, kind) then
@@ -791,6 +1036,11 @@ function WorldBuilder.DropItem(kind: string, position: Vector3, count: number, o
 		local distance = 3 + math.random() * 4
 		placeResource(kind, position.X + math.cos(angle) * distance, position.Z + math.sin(angle) * distance, drops, onGather)
 	end
+end
+
+-- 정해진 자리의 바닥(position) 위에 하나를 놓음. 주울 때까지 남아 있고, 새 판이 시작되면 치워짐
+function WorldBuilder.PlaceItem(kind: string, position: Vector3, onGather: (Player, string) -> boolean)
+	placeResource(kind, position.X, position.Z, drops, onGather, position.Y)
 end
 
 -- 플레이어가 버린 아이템 묶음을 position 근처 바닥에 놓음. 새 판이 시작되면 치워짐
@@ -818,6 +1068,7 @@ function WorldBuilder.DropBundle(kind: string, name: string, count: number, posi
 	local function getLabel(): string
 		return if count > 1 then name .. " x" .. count else name
 	end
+	part:SetAttribute("Pickup", kind)
 	local prompt = makePrompt("줍기", getLabel(), getPickupSeconds(kind, count), part)
 	prompt.Triggered:Connect(function(player)
 		if not part.Parent then

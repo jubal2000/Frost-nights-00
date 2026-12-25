@@ -2,7 +2,7 @@
 -- 로컬 파일: src/client/FireMenu.client.luau
 --
 -- 모닥불과 난로 메뉴: 불을 클릭하거나 가까이에서 E 키를 누르면 나옴 (표시와 요청만. 판단은 서버)
---   타고 있을 때: 앉아서 쉬기, 요리하기, 땔감 추가, 횃불 빼기, 끄기 / 꺼져 있을 때: 땔감 추가, 불 붙이기
+--   타고 있을 때: 앉아서 쉬기, 굽기, 요리법 보기(SkillUI 의 요리 탭), 땔감 추가, 횃불 빼기, 끄기 / 꺼져 있을 때: 땔감 추가, 불 붙이기
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -72,7 +72,7 @@ end
 cover.Activated:Connect(close)
 cover.MouseButton2Click:Connect(close)
 
--- 가방에 있는 날고기처럼 구울 수 있는 것의 개수
+-- 가방에 있는 날고기와 물고기, 옥수수처럼 구울 수 있는 것의 개수
 local function countRaw(): number
 	local count = 0
 	for id, item in Inventory.Items do
@@ -93,7 +93,7 @@ local function open(source: Instance, position: Vector2)
 	end
 	local rows = 0
 	-- canUse 가 false 면 흐리게 보이고, 눌러도 반응하지 않음
-	local function addRow(text: string, action: string, color: Color3, canUse: boolean)
+	local function addRow(text: string, action: string, color: Color3, canUse: boolean, onClick: (() -> ())?)
 		local button = Instance.new("TextButton")
 		button.Position = UDim2.fromOffset(5, HEADER + rows * ROW)
 		button.Size = UDim2.new(1, -10, 0, ROW - 3)
@@ -111,7 +111,11 @@ local function open(source: Instance, position: Vector2)
 		button.Activated:Connect(function()
 			if canUse then
 				close()
-				PlayerAction:FireServer("Fire", source, action)
+				if onClick then
+					onClick()
+				else
+					PlayerAction:FireServer("Fire", source, action)
+				end
 			end
 		end)
 		rows += 1
@@ -121,9 +125,12 @@ local function open(source: Instance, position: Vector2)
 	local wood, raw = Inventory.Count(player, "Wood"), countRaw()
 	if isLit then
 		if (player:GetAttribute("Resting") or "") == "" then
-			addRow("😌 앉아서 쉬기 · 피로 회복", "Rest", WHITE, (player:GetAttribute("Carrying") or "") == "")
+			addRow("😌 앉아서 쉬기 · 기력 회복", "Rest", WHITE, (player:GetAttribute("Carrying") or "") == "")
 		end
-		addRow(string.format("🍖 요리하기 · 날고기 %d개", raw), "Cook", WHITE, raw > 0)
+		addRow(string.format("🍖 굽기 · 재료 %d개", raw), "Cook", WHITE, raw > 0)
+		addRow("🍲 요리하기 · 요리법 보기", "", WHITE, true, function()
+			player:SetAttribute("SkillTab", "Cook") -- SkillUI 가 보고 요리 탭을 엶
+		end)
 	end
 	addRow(string.format("🪵 땔감 추가 · %d개 있음", wood), "Wood", WHITE, wood > 0)
 	if isLit then

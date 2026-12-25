@@ -27,6 +27,7 @@ local OK_COLOR, UPGRADE_COLOR, BAD_COLOR = Color3.fromRGB(74, 222, 128), Color3.
 local AIM_DISTANCE = 18 -- 몸에서 이 거리 안의 자리를 고름
 local COLUMNS, WIDTH, HEIGHT, GAP = 8, 92, 48, 5
 local PANEL = Vector2.new(COLUMNS * (WIDTH + GAP) + GAP + 8, 2 * (HEIGHT + GAP) + GAP + 34)
+local SQUARE = 2 * (HEIGHT + GAP) - GAP -- 첫 화면의 정사각형 버튼 한 변 (작은 버튼 두 줄 높이)
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 -- 화면 --------------------------------------------------------------------
@@ -92,22 +93,26 @@ local selected = "" -- 고른 부품 Id. "Demolish" 는 철거, "" 는 아직 �
 local turn = 0 -- 계단 방향
 local buttons: { [string]: TextButton } = {}
 local buttonCount = 0
--- columns, rows: 버튼이 차지하는 칸 수 (생략하면 1)
-local function addButton(id: string, text: string, onClick: () -> (), columns: number?, rows: number?)
-	local wide, tall = columns or 1, rows or 1
+-- isSquare: 첫 화면의 큰 정사각형 버튼 (한 줄로 놓음)
+local function addButton(id: string, text: string, onClick: () -> (), isSquare: boolean?)
 	local button = Instance.new("TextButton")
-	button.Position = UDim2.fromOffset(4 + GAP + (buttonCount % COLUMNS) * (WIDTH + GAP), 32 + buttonCount // COLUMNS * (HEIGHT + GAP))
-	button.Size = UDim2.fromOffset(wide * (WIDTH + GAP) - GAP, tall * (HEIGHT + GAP) - GAP)
+	if isSquare then
+		button.Position = UDim2.fromOffset(4 + GAP + buttonCount * (SQUARE + GAP), 32)
+		button.Size = UDim2.fromOffset(SQUARE, SQUARE)
+	else
+		button.Position = UDim2.fromOffset(4 + GAP + (buttonCount % COLUMNS) * (WIDTH + GAP), 32 + buttonCount // COLUMNS * (HEIGHT + GAP))
+		button.Size = UDim2.fromOffset(WIDTH, HEIGHT)
+	end
 	button.BackgroundColor3 = BUTTON
 	button.Font = Enum.Font.GothamBold
-	button.TextSize = if wide > 1 then 26 elseif tall > 1 then 15 else 12
+	button.TextSize = if isSquare then 17 else 12
 	button.TextColor3 = WHITE
 	button.Text = text
 	button.Parent = panel
 	addCorner(button, 8)
 	button.Activated:Connect(onClick)
 	buttons[id] = button
-	buttonCount += wide
+	buttonCount += 1
 end
 
 local function select(id: string)
@@ -132,14 +137,16 @@ function openPage(page: string)
 	table.clear(buttons)
 	buttonCount = 0
 	local first = ""
-	local rows = if page == "Home" then 2 else 1
-	if page == "Home" then
+	local isHome = page == "Home"
+	-- 첫 화면은 정사각형 버튼 4개(나무, 돌, 철거, 끝내기)에 맞춰 창을 좁힘
+	panel.Size = UDim2.fromOffset(if isHome then 4 * (SQUARE + GAP) + GAP + 8 else PANEL.X, PANEL.Y)
+	if isHome then
 		addButton("Wood", "🪵\n나무 건축", function()
 			openPage("Wood")
-		end, 3, 2) -- 재료 고르기는 큰 직사각형
+		end, true)
 		addButton("Stone", "🪨\n돌 건축", function()
 			openPage("Stone")
-		end, 3, 2)
+		end, true)
 	else
 		addButton("Back", "◀\n뒤로", function()
 			openPage("Home")
@@ -155,11 +162,11 @@ function openPage(page: string)
 	end
 	addButton("Demolish", "🔨\n철거", function()
 		select("Demolish")
-	end, 1, rows)
+	end, isHome)
 	if page == "Wood" then -- 돌리는 부품은 계단뿐
 		addButton("Rotate", if isTouch then "🔄\n돌리기" else "🔄\n돌리기 (R)", rotate)
 	end
-	addButton("Stop", if isTouch then "✖\n끝내기" else "✖\n끝내기 (X)", stop, 1, rows)
+	addButton("Stop", if isTouch then "✖\n끝내기" else "✖\n끝내기 (X)", stop, isHome)
 	select(first) -- 목록의 첫 부품부터
 end
 openPage("Home")
@@ -382,7 +389,7 @@ local function refresh()
 	local reason, base, isUpgrade = BuildCatalog.Check(pieces, piece, at.X, at.Z, at.Level, at.Turn)
 	local level = SkillCatalog.GetLevel(player, "Build")
 	local costText, missing = describeCost(BuildCatalog.GetCost(piece, level, isUpgrade), root.Position)
-	info.Text = string.format("%s%s · %s · %.1f초%s", piece.Name, if isUpgrade then " (돌로 바꾸기)" else "", costText, BuildCatalog.GetSeconds(piece, level),
+	info.Text = string.format("%s%s · %s · %.1f초%s", piece.Name, if isUpgrade then " (돌로 바꾸기)" else "", costText, BuildCatalog.GetSeconds(piece, level) / BuildCatalog.GetToolWork(player),
 		if not hasTool then " · 망치를 손에 들어야 해요" elseif reason then " · " .. reason elseif missing == "Window" then " · 공용상자에 창문이 없어요" elseif missing then " · 재료가 모자라요" else "")
 	local isBad = reason ~= nil or missing ~= nil or not hasTool
 	info.TextColor3 = if isBad then RED else WHITE
@@ -432,7 +439,7 @@ end
 local function findHammer(): string?
 	for _, slotId in { "Gear1", "Gear2", "Gear3" } do
 		local id, durability = Inventory.GetEquipped(player, slotId)
-		if id == BuildCatalog.Tool and durability > 0 then
+		if Inventory.GetKind(id) == BuildCatalog.Tool and durability > 0 then
 			return slotId
 		end
 	end

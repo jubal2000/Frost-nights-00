@@ -1,0 +1,890 @@
+Key,Source,Context,Example,en
+,생선 가공 공장,,,FISH PROCESSING PLANT
+,통조림 공장,,,CANNERY
+,등대 관리소,,,LIGHTHOUSE OFFICE
+,전파 송신소,,,RADIO STATION
+,수력 발전소,,,HYDRO POWER PLANT
+,사무실,,,OFFICE
+,소장실,,,MANAGER
+,당직실,,,DUTY ROOM
+,"🧥
+장비",,,"🧥
+Gear"
+,"🧥
+장비 (C)",,,"🧥
+Gear (C)"
+,"⭐
+스킬",,,"⭐
+Skills"
+,"⭐
+스킬 (K)",,,"⭐
+Skills (K)"
+,"🏗️
+건설",,,"🏗️
+Build"
+,"🏗️
+건설 (X)",,,"🏗️
+Build (X)"
+,"🛠️
+제작",,,"🛠️
+Craft"
+,장비,,,Gear
+,비어 있음,,,Empty
+,바꾸기 (테스트용),,,Swap (test)
+,⭐ 스킬,,,⭐ Skills
+,🛠️ 제작,,,🛠️ Craft
+,🧵 재봉,,,🧵 Sewing
+,🍲 요리,,,🍲 Cooking
+,만들기,,,Make
+,수선,,,Repair
+,🔒 제작기술 레벨이 더 필요해요,,,🔒 Needs a higher Crafting level
+,"🪵
+나무 건축",,,"🪵
+Wood"
+,"🪨
+돌 건축",,,"🪨
+Stone"
+,"◀
+뒤로",,,"◀
+Back"
+,"🔨
+철거",,,"🔨
+Remove"
+,"🔄
+돌리기",,,"🔄
+Rotate"
+,"🔄
+돌리기 (R)",,,"🔄
+Rotate (R)"
+,"✖
+끝내기",,,"✖
+Done"
+,"✖
+끝내기 (X)",,,"✖
+Done (X)"
+,🔨 하기,,,🔨 Do It
+,✖ 취소,,,✖ Cancel
+,망치를 손에 들어야 철거할 수 있어요,,,Hold a hammer to remove parts
+,철거할 부품을 가리키세요,,,Point at a part to remove
+,어떤 재료로 지을지 고르세요,,,Choose a building material
+,짓는 중 · 취소 버튼을 누르면 멈춰요,,,Building · Tap Cancel to stop
+,짓는 중 · 오른쪽 클릭: 취소,,,Building · Right-click: cancel
+,모두 획득,,,Take All
+,누르면 가방으로 꺼내기,,,Click to take
+,누르면 메뉴,,,Click for menu
+,누르면 넣기 (땔감과 돌만) · 오른쪽 클릭: 메뉴,,,Click to store (firewood & stone only) · Right-click: menu
+,누르면 썰매에 싣기 · 오른쪽 클릭: 메뉴,,,Click to load the sled · Right-click: menu
+,누르면 가구에 넣기 · 오른쪽 클릭: 메뉴,,,Click to store · Right-click: menu
+,누르면 장착 · 오른쪽 클릭: 메뉴,,,Click to equip · Right-click: menu
+,누르면 꺼내기 · 창문과 가구는 손에 듦,,,Click to take · Windows & furniture go in your hands
+,"⚠️ 곧 사라지는 상자예요!
+안에 남은 물건도 함께 없어져요.",,,"⚠️ This chest will vanish soon!
+Anything left inside is lost."
+,배고픔,,,Starving
+,⚡ 기력 소모 2배,,,⚡ 2x stamina use
+,⚡ 기력 회복 절반,,,⚡ Half recovery
+,❤️ HP 초당 -1,,,❤️ HP -1 per sec
+,오른클릭: 먹기,,,Right-click: eat
+,눌러서 먹기,,,Tap to eat
+,🍗 눌러서 바로 먹기,,,🍗 Click to eat
+,   가방에 먹을 것이 없어요,,,   No food in your bag
+,⚔️ 공격력,,,⚔️ Attack
+,⚙️ 효율,,,⚙️ Efficiency
+,📏 사거리,,,📏 Range
+,🔥 방한,,,🔥 Warmth
+,🌬️ 방풍,,,🌬️ Windproof
+,🛡️ 방어력,,,🛡️ Defense
+,🧵 내구도,,,🧵 Durability
+,0 (효과 없음),,,0 (no effect)
+,누르면 두 손으로 들기,,,Click to carry with both hands
+,🎣 입질을 기다리는 중,,,🎣 Waiting for a bite
+,❗ 지금 클릭!,,,❗ Click now!
+,나올 수 있는 물건,,,Possible items
+,종류,,,Type
+,확률,,,Chance
+,옷,,,Clothing
+,도구,,,Tool
+,음식,,,Food
+,구입할 수 없는 계정,,,Not available for this account
+,미끼 선택,,,Choose bait
+,가진 미끼가 없어요,,,You have no bait
+,미끼 없이,,,No bait
+,"🖱️ <font color=""#FDE047"">오른쪽 클릭: 발사</font>   ·   왼쪽 버튼 놓기: 조준 해제",,,"🖱️ <font color=""#FDE047"">Right-click: fire</font>   ·   Release left button: stop aiming"
+,열기,,,Open
+,닫기,,,Close
+,불 다루기,,,Use Fire
+,누워서 쉬기,,,Lie Down
+,앉아서 쉬기,,,Sit Down
+,심폐소생술,,,CPR
+,떼기,,,Pry Off
+,들기,,,Pick Up
+,끌기,,,Pull
+,놓기,,,Let Go
+,줍기,,,Pick Up
+,뜯기,,,Gather
+,따기,,,Pick
+,베리 찾기,,,Search for Berries
+,수확하기,,,Harvest
+,문,,,Door
+,꺼진 벽난로,,,Unlit Fireplace
+,꺼진 난로,,,Unlit Stove
+,꺼진 불,,,Unlit Fire
+,꺼진 모닥불,,,Unlit Campfire
+,버섯,,,Mushroom
+,베리 덤불,,,Berry Bush
+,모닥불,,,Campfire
+,작은 모닥불,,,Small Campfire
+,난로,,,Stove
+,벽난로,,,Fireplace
+,불,,,Fire
+,열기 (꾹),,,Open (hold)
+,닫기 (꾹),,,Close (hold)
+,불 다루기 (꾹),,,Use Fire (hold)
+,누워서 쉬기 (꾹),,,Lie Down (hold)
+,앉아서 쉬기 (꾹),,,Sit Down (hold)
+,심폐소생술 (꾹),,,CPR (hold)
+,떼기 (꾹),,,Pry Off (hold)
+,들기 (꾹),,,Pick Up (hold)
+,끌기 (꾹),,,Pull (hold)
+,놓기 (꾹),,,Let Go (hold)
+,줍기 (꾹),,,Pick Up (hold)
+,뜯기 (꾹),,,Gather (hold)
+,따기 (꾹),,,Pick (hold)
+,베리 찾기 (꾹),,,Search for Berries (hold)
+,수확하기 (꾹),,,Harvest (hold)
+,  🔁 바꾸기 (테스트용),,,  🔁 Swap (test)
+,  이 칸의 아이템이 아직 없어요,,,  No items for this slot yet
+,  🎒 해제하기,,,  🎒 Unequip
+,  🧵 수리하기 · 도구는 안 돼요,,,  🧵 Repair · Not for tools
+,  🧵 수리하기 · 멀쩡해요,,,  🧵 Repair · Not needed
+,  🧵 수리하기 · 🧶 천 1,,,  🧵 Repair · 🧶 Cloth 1
+,  🎣 미끼 사용,,,  🎣 Use as bait
+,  🎣 미끼 사용 그만하기,,,  🎣 Stop using as bait
+,  🍴 먹기,,,  🍴 Eat
+,  🍴 먹기 · ⚠️ 감염 주의,,,  🍴 Eat · ⚠️ Infection risk
+,  👕 장착하기,,,  👕 Equip
+,  🔥 굽기 · 불 옆에서,,,  🔥 Cook · Near a fire
+,  🗑️ 버리기,,,  🗑️ Drop
+,  ✋ 사용하기 · 불에 넣기,,,  ✋ Use · Add to fire
+,  ✋ 사용하기 · 불 붙이기,,,  ✋ Use · Light a fire
+,  ✋ 사용하기 · 출혈 치료,,,  ✋ Use · Treat bleeding
+,  ✋ 사용하기 · 골절 치료,,,  ✋ Use · Treat fracture
+,  ✋ 사용하기 · 상처 감염 치료,,,  ✋ Use · Treat wound infection
+,  ✋ 사용하기 · 감염 치료,,,  ✋ Use · Treat infection
+,   😌 앉아서 쉬기 · 기력 회복,,,   😌 Sit and rest · Recover stamina
+,   🔥 횃불 빼기 · 땔감 1개만큼 씀,,,   🔥 Take a torch · Uses 1 firewood
+,   🍲 요리하기 · 요리법 보기,,,   🍲 Cook · See recipes
+,   💨 끄기,,,   💨 Put out
+,   🧨 불 붙이기 · 성냥,,,   🧨 Light · Matches
+,모닥불 · 타는 중,,,Campfire · Burning
+,모닥불 · 꺼짐,,,Campfire · Out
+,작은 모닥불 · 타는 중,,,Small Campfire · Burning
+,작은 모닥불 · 꺼짐,,,Small Campfire · Out
+,난로 · 타는 중,,,Stove · Burning
+,난로 · 꺼짐,,,Stove · Out
+,벽난로 · 타는 중,,,Fireplace · Burning
+,벽난로 · 꺼짐,,,Fireplace · Out
+,불 · 타는 중,,,Fire · Burning
+,불 · 꺼짐,,,Fire · Out
+,낡은 털실 모자,,,Worn Knit Hat
+,🧢 낡은 털실 모자,,,🧢 Worn Knit Hat
+,얇은 후드캡,,,Thin Hood Cap
+,🧢 얇은 후드캡,,,🧢 Thin Hood Cap
+,빛바랜 작업모,,,Faded Work Cap
+,🧢 빛바랜 작업모,,,🧢 Faded Work Cap
+,두꺼운 비니,,,Thick Beanie
+,🧢 두꺼운 비니,,,🧢 Thick Beanie
+,귀덮개 모자,,,Earflap Hat
+,🧢 귀덮개 모자,,,🧢 Earflap Hat
+,캔버스 모자,,,Canvas Hat
+,🧢 캔버스 모자,,,🧢 Canvas Hat
+,양털 모자,,,Wool Hat
+,🧢 양털 모자,,,🧢 Wool Hat
+,방풍 후드,,,Windproof Hood
+,🧢 방풍 후드,,,🧢 Windproof Hood
+,가죽 방한모,,,Leather Winter Hat
+,🧢 가죽 방한모,,,🧢 Leather Winter Hat
+,모피 방한모,,,Fur Winter Hat
+,🧢 모피 방한모,,,🧢 Fur Winter Hat
+,고산 방풍모,,,Alpine Wind Hat
+,🧢 고산 방풍모,,,🧢 Alpine Wind Hat
+,강화 방한모,,,Reinforced Winter Hat
+,🧢 강화 방한모,,,🧢 Reinforced Winter Hat
+,극지 모피모,,,Polar Fur Hat
+,🧢 극지 모피모,,,🧢 Polar Fur Hat
+,극지 방풍 후드,,,Polar Windproof Hood
+,🧢 극지 방풍 후드,,,🧢 Polar Windproof Hood
+,극지 탐사모,,,Polar Explorer Hat
+,🧢 극지 탐사모,,,🧢 Polar Explorer Hat
+,천 마스크,,,Cloth Mask
+,🥽 천 마스크,,,🥽 Cloth Mask
+,낡은 고글,,,Worn Goggles
+,🥽 낡은 고글,,,🥽 Worn Goggles
+,작업용 마스크,,,Work Mask
+,🥽 작업용 마스크,,,🥽 Work Mask
+,털실 마스크,,,Knit Mask
+,🥽 털실 마스크,,,🥽 Knit Mask
+,스키 고글,,,Ski Goggles
+,🥽 스키 고글,,,🥽 Ski Goggles
+,가죽 마스크,,,Leather Mask
+,🥽 가죽 마스크,,,🥽 Leather Mask
+,플리스 바라클라바,,,Fleece Balaclava
+,🥽 플리스 바라클라바,,,🥽 Fleece Balaclava
+,방풍 마스크,,,Windproof Mask
+,🥽 방풍 마스크,,,🥽 Windproof Mask
+,강화 고글,,,Reinforced Goggles
+,🥽 강화 고글,,,🥽 Reinforced Goggles
+,양털 바라클라바,,,Wool Balaclava
+,🥽 양털 바라클라바,,,🥽 Wool Balaclava
+,고산 고글,,,Alpine Goggles
+,🥽 고산 고글,,,🥽 Alpine Goggles
+,강화 안면 보호대,,,Reinforced Face Guard
+,🥽 강화 안면 보호대,,,🥽 Reinforced Face Guard
+,극지 바라클라바,,,Polar Balaclava
+,🥽 극지 바라클라바,,,🥽 Polar Balaclava
+,극지 방풍 고글,,,Polar Windproof Goggles
+,🥽 극지 방풍 고글,,,🥽 Polar Windproof Goggles
+,극지 안면 보호대,,,Polar Face Guard
+,🥽 극지 안면 보호대,,,🥽 Polar Face Guard
+,해진 목도리,,,Tattered Scarf
+,🧣 해진 목도리,,,🧣 Tattered Scarf
+,얇은 스카프,,,Thin Scarf
+,🧣 얇은 스카프,,,🧣 Thin Scarf
+,면 손수건,,,Cotton Bandana
+,🧣 면 손수건,,,🧣 Cotton Bandana
+,털실 목도리,,,Knit Scarf
+,🧣 털실 목도리,,,🧣 Knit Scarf
+,넥게이터,,,Neck Gaiter
+,🧣 넥게이터,,,🧣 Neck Gaiter
+,캔버스 목가리개,,,Canvas Neck Cover
+,🧣 캔버스 목가리개,,,🧣 Canvas Neck Cover
+,양털 목도리,,,Wool Scarf
+,🧣 양털 목도리,,,🧣 Wool Scarf
+,방풍 넥워머,,,Windproof Neck Warmer
+,🧣 방풍 넥워머,,,🧣 Windproof Neck Warmer
+,가죽 목보호대,,,Leather Neck Guard
+,🧣 가죽 목보호대,,,🧣 Leather Neck Guard
+,캐시미어 목도리,,,Cashmere Scarf
+,🧣 캐시미어 목도리,,,🧣 Cashmere Scarf
+,고산 넥워머,,,Alpine Neck Warmer
+,🧣 고산 넥워머,,,🧣 Alpine Neck Warmer
+,강화 목보호대,,,Reinforced Neck Guard
+,🧣 강화 목보호대,,,🧣 Reinforced Neck Guard
+,극지 모피 목도리,,,Polar Fur Scarf
+,🧣 극지 모피 목도리,,,🧣 Polar Fur Scarf
+,극지 넥워머,,,Polar Neck Warmer
+,🧣 극지 넥워머,,,🧣 Polar Neck Warmer
+,극지 목보호대,,,Polar Neck Guard
+,🧣 극지 목보호대,,,🧣 Polar Neck Guard
+,낡은 모직 코트,,,Worn Wool Coat
+,🧥 낡은 모직 코트,,,🧥 Worn Wool Coat
+,얇은 바람막이,,,Thin Windbreaker
+,🧥 얇은 바람막이,,,🧥 Thin Windbreaker
+,작업용 겉옷,,,Work Overcoat
+,🧥 작업용 겉옷,,,🧥 Work Overcoat
+,누빔 코트,,,Quilted Coat
+,🧥 누빔 코트,,,🧥 Quilted Coat
+,방수 바람막이,,,Waterproof Windbreaker
+,🧥 방수 바람막이,,,🧥 Waterproof Windbreaker
+,캔버스 코트,,,Canvas Coat
+,🧥 캔버스 코트,,,🧥 Canvas Coat
+,오리털 외투,,,Duck Down Coat
+,🧥 오리털 외투,,,🧥 Duck Down Coat
+,방풍 파카,,,Windproof Parka
+,🧥 방풍 파카,,,🧥 Windproof Parka
+,가죽 외투,,,Leather Coat
+,🧥 가죽 외투,,,🧥 Leather Coat
+,거위털 외투,,,Goose Down Coat
+,🧥 거위털 외투,,,🧥 Goose Down Coat
+,고산 파카,,,Alpine Parka
+,🧥 고산 파카,,,🧥 Alpine Parka
+,강화 파카,,,Reinforced Parka
+,🧥 강화 파카,,,🧥 Reinforced Parka
+,극지 모피 외투,,,Polar Fur Coat
+,🧥 극지 모피 외투,,,🧥 Polar Fur Coat
+,극지 방풍 파카,,,Polar Windproof Parka
+,🧥 극지 방풍 파카,,,🧥 Polar Windproof Parka
+,극지 탐사 외투,,,Polar Explorer Coat
+,🧥 극지 탐사 외투,,,🧥 Polar Explorer Coat
+,보풀 난 점퍼,,,Pilled Jacket
+,🦺 보풀 난 점퍼,,,🦺 Pilled Jacket
+,얇은 집업,,,Thin Zip-Up
+,🦺 얇은 집업,,,🦺 Thin Zip-Up
+,작업용 점퍼,,,Work Jacket
+,🦺 작업용 점퍼,,,🦺 Work Jacket
+,플리스 점퍼,,,Fleece Jacket
+,🦺 플리스 점퍼,,,🦺 Fleece Jacket
+,방풍 집업,,,Windproof Zip-Up
+,🦺 방풍 집업,,,🦺 Windproof Zip-Up
+,데님 점퍼,,,Denim Jacket
+,🦺 데님 점퍼,,,🦺 Denim Jacket
+,양털 점퍼,,,Wool Jacket
+,🦺 양털 점퍼,,,🦺 Wool Jacket
+,소프트셸 점퍼,,,Softshell Jacket
+,🦺 소프트셸 점퍼,,,🦺 Softshell Jacket
+,가죽 점퍼,,,Leather Jacket
+,🦺 가죽 점퍼,,,🦺 Leather Jacket
+,오리털 점퍼,,,Duck Down Jacket
+,🦺 오리털 점퍼,,,🦺 Duck Down Jacket
+,고산 점퍼,,,Alpine Jacket
+,🦺 고산 점퍼,,,🦺 Alpine Jacket
+,강화 점퍼,,,Reinforced Jacket
+,🦺 강화 점퍼,,,🦺 Reinforced Jacket
+,극지 다운 점퍼,,,Polar Down Jacket
+,🦺 극지 다운 점퍼,,,🦺 Polar Down Jacket
+,극지 방풍 점퍼,,,Polar Windproof Jacket
+,🦺 극지 방풍 점퍼,,,🦺 Polar Windproof Jacket
+,극지 탐사 점퍼,,,Polar Explorer Jacket
+,🦺 극지 탐사 점퍼,,,🦺 Polar Explorer Jacket
+,해진 면 셔츠,,,Tattered Cotton Shirt
+,👔 해진 면 셔츠,,,👔 Tattered Cotton Shirt
+,얇은 긴팔,,,Thin Long Sleeve
+,👔 얇은 긴팔,,,👔 Thin Long Sleeve
+,작업 셔츠,,,Work Shirt
+,👔 작업 셔츠,,,👔 Work Shirt
+,플란넬 셔츠,,,Flannel Shirt
+,👔 플란넬 셔츠,,,👔 Flannel Shirt
+,촘촘한 긴팔,,,Tight-Knit Long Sleeve
+,👔 촘촘한 긴팔,,,👔 Tight-Knit Long Sleeve
+,데님 셔츠,,,Denim Shirt
+,👔 데님 셔츠,,,👔 Denim Shirt
+,기모 셔츠,,,Brushed Shirt
+,👔 기모 셔츠,,,👔 Brushed Shirt
+,터틀넥,,,Turtleneck
+,👔 터틀넥,,,👔 Turtleneck
+,두꺼운 작업 셔츠,,,Thick Work Shirt
+,👔 두꺼운 작업 셔츠,,,👔 Thick Work Shirt
+,메리노 셔츠,,,Merino Shirt
+,👔 메리노 셔츠,,,👔 Merino Shirt
+,고산 터틀넥,,,Alpine Turtleneck
+,👔 고산 터틀넥,,,👔 Alpine Turtleneck
+,강화 셔츠,,,Reinforced Shirt
+,👔 강화 셔츠,,,👔 Reinforced Shirt
+,극지 발열 셔츠,,,Polar Thermal Shirt
+,👔 극지 발열 셔츠,,,👔 Polar Thermal Shirt
+,극지 터틀넥,,,Polar Turtleneck
+,👔 극지 터틀넥,,,👔 Polar Turtleneck
+,극지 탐사 셔츠,,,Polar Explorer Shirt
+,👔 극지 탐사 셔츠,,,👔 Polar Explorer Shirt
+,구멍 난 털장갑,,,Holey Wool Gloves
+,🧤 구멍 난 털장갑,,,🧤 Holey Wool Gloves
+,얇은 장갑,,,Thin Gloves
+,🧤 얇은 장갑,,,🧤 Thin Gloves
+,목장갑,,,Cotton Work Gloves
+,🧤 목장갑,,,🧤 Cotton Work Gloves
+,털실 장갑,,,Knit Gloves
+,🧤 털실 장갑,,,🧤 Knit Gloves
+,스키 장갑,,,Ski Gloves
+,🧤 스키 장갑,,,🧤 Ski Gloves
+,작업용 장갑,,,Work Gloves
+,🧤 작업용 장갑,,,🧤 Work Gloves
+,양털 벙어리장갑,,,Wool Mittens
+,🧤 양털 벙어리장갑,,,🧤 Wool Mittens
+,방풍 장갑,,,Windproof Gloves
+,🧤 방풍 장갑,,,🧤 Windproof Gloves
+,가죽 장갑,,,Leather Gloves
+,🧤 가죽 장갑,,,🧤 Leather Gloves
+,모피 장갑,,,Fur Gloves
+,🧤 모피 장갑,,,🧤 Fur Gloves
+,고산 장갑,,,Alpine Gloves
+,🧤 고산 장갑,,,🧤 Alpine Gloves
+,강화 장갑,,,Reinforced Gloves
+,🧤 강화 장갑,,,🧤 Reinforced Gloves
+,극지 벙어리장갑,,,Polar Mittens
+,🧤 극지 벙어리장갑,,,🧤 Polar Mittens
+,극지 방풍 장갑,,,Polar Windproof Gloves
+,🧤 극지 방풍 장갑,,,🧤 Polar Windproof Gloves
+,극지 탐사 장갑,,,Polar Explorer Gloves
+,🧤 극지 탐사 장갑,,,🧤 Polar Explorer Gloves
+,낡은 누빔 바지,,,Worn Quilted Pants
+,👖 낡은 누빔 바지,,,👖 Worn Quilted Pants
+,얇은 방수 바지,,,Thin Waterproof Pants
+,👖 얇은 방수 바지,,,👖 Thin Waterproof Pants
+,작업용 덧바지,,,Work Overpants
+,👖 작업용 덧바지,,,👖 Work Overpants
+,솜 덧바지,,,Padded Overpants
+,👖 솜 덧바지,,,👖 Padded Overpants
+,스키 바지,,,Ski Pants
+,👖 스키 바지,,,👖 Ski Pants
+,캔버스 덧바지,,,Canvas Overpants
+,👖 캔버스 덧바지,,,👖 Canvas Overpants
+,오리털 덧바지,,,Duck Down Overpants
+,👖 오리털 덧바지,,,👖 Duck Down Overpants
+,방풍 덧바지,,,Windproof Overpants
+,👖 방풍 덧바지,,,👖 Windproof Overpants
+,가죽 덧바지,,,Leather Overpants
+,👖 가죽 덧바지,,,👖 Leather Overpants
+,거위털 덧바지,,,Goose Down Overpants
+,👖 거위털 덧바지,,,👖 Goose Down Overpants
+,고산 덧바지,,,Alpine Overpants
+,👖 고산 덧바지,,,👖 Alpine Overpants
+,강화 덧바지,,,Reinforced Overpants
+,👖 강화 덧바지,,,👖 Reinforced Overpants
+,극지 모피 덧바지,,,Polar Fur Overpants
+,👖 극지 모피 덧바지,,,👖 Polar Fur Overpants
+,극지 방풍 덧바지,,,Polar Windproof Overpants
+,👖 극지 방풍 덧바지,,,👖 Polar Windproof Overpants
+,극지 탐사 덧바지,,,Polar Explorer Overpants
+,👖 극지 탐사 덧바지,,,👖 Polar Explorer Overpants
+,해진 면바지,,,Tattered Cotton Pants
+,👖 해진 면바지,,,👖 Tattered Cotton Pants
+,얇은 운동복 바지,,,Thin Sweatpants
+,👖 얇은 운동복 바지,,,👖 Thin Sweatpants
+,낡은 청바지,,,Worn Jeans
+,👖 낡은 청바지,,,👖 Worn Jeans
+,코듀로이 바지,,,Corduroy Pants
+,👖 코듀로이 바지,,,👖 Corduroy Pants
+,촘촘한 면바지,,,Tight-Knit Cotton Pants
+,👖 촘촘한 면바지,,,👖 Tight-Knit Cotton Pants
+,두꺼운 청바지,,,Thick Jeans
+,👖 두꺼운 청바지,,,👖 Thick Jeans
+,기모 바지,,,Brushed Pants
+,👖 기모 바지,,,👖 Brushed Pants
+,소프트셸 바지,,,Softshell Pants
+,👖 소프트셸 바지,,,👖 Softshell Pants
+,카고 바지,,,Cargo Pants
+,👖 카고 바지,,,👖 Cargo Pants
+,모직 바지,,,Wool Pants
+,👖 모직 바지,,,👖 Wool Pants
+,고산 바지,,,Alpine Pants
+,👖 고산 바지,,,👖 Alpine Pants
+,강화 카고 바지,,,Reinforced Cargo Pants
+,👖 강화 카고 바지,,,👖 Reinforced Cargo Pants
+,극지 발열 바지,,,Polar Thermal Pants
+,👖 극지 발열 바지,,,👖 Polar Thermal Pants
+,극지 방풍 바지,,,Polar Windproof Pants
+,👖 극지 방풍 바지,,,👖 Polar Windproof Pants
+,극지 탐사 바지,,,Polar Explorer Pants
+,👖 극지 탐사 바지,,,👖 Polar Explorer Pants
+,구멍 난 양말,,,Holey Socks
+,🧦 구멍 난 양말,,,🧦 Holey Socks
+,얇은 양말,,,Thin Socks
+,🧦 얇은 양말,,,🧦 Thin Socks
+,면 양말,,,Cotton Socks
+,🧦 면 양말,,,🧦 Cotton Socks
+,털실 양말,,,Knit Socks
+,🧦 털실 양말,,,🧦 Knit Socks
+,긴 양말,,,Long Socks
+,🧦 긴 양말,,,🧦 Long Socks
+,작업용 양말,,,Work Socks
+,🧦 작업용 양말,,,🧦 Work Socks
+,양털 양말,,,Wool Socks
+,🧦 양털 양말,,,🧦 Wool Socks
+,방풍 양말,,,Windproof Socks
+,🧦 방풍 양말,,,🧦 Windproof Socks
+,등산 양말,,,Hiking Socks
+,🧦 등산 양말,,,🧦 Hiking Socks
+,메리노 양말,,,Merino Socks
+,🧦 메리노 양말,,,🧦 Merino Socks
+,고산 양말,,,Alpine Socks
+,🧦 고산 양말,,,🧦 Alpine Socks
+,강화 양말,,,Reinforced Socks
+,🧦 강화 양말,,,🧦 Reinforced Socks
+,극지 발열 양말,,,Polar Thermal Socks
+,🧦 극지 발열 양말,,,🧦 Polar Thermal Socks
+,극지 방풍 양말,,,Polar Windproof Socks
+,🧦 극지 방풍 양말,,,🧦 Polar Windproof Socks
+,극지 탐사 양말,,,Polar Explorer Socks
+,🧦 극지 탐사 양말,,,🧦 Polar Explorer Socks
+,낡은 털신,,,Worn Fur Shoes
+,🥾 낡은 털신,,,🥾 Worn Fur Shoes
+,해진 운동화,,,Tattered Sneakers
+,🥾 해진 운동화,,,🥾 Tattered Sneakers
+,작업화,,,Work Shoes
+,🥾 작업화,,,🥾 Work Shoes
+,누빔 부츠,,,Quilted Boots
+,🥾 누빔 부츠,,,🥾 Quilted Boots
+,방수 장화,,,Rubber Boots
+,🥾 방수 장화,,,🥾 Rubber Boots
+,가죽 부츠,,,Leather Boots
+,🥾 가죽 부츠,,,🥾 Leather Boots
+,양털 부츠,,,Wool Boots
+,🥾 양털 부츠,,,🥾 Wool Boots
+,방풍 부츠,,,Windproof Boots
+,🥾 방풍 부츠,,,🥾 Windproof Boots
+,등산화,,,Hiking Boots
+,🥾 등산화,,,🥾 Hiking Boots
+,모피 부츠,,,Fur Boots
+,🥾 모피 부츠,,,🥾 Fur Boots
+,고산 부츠,,,Alpine Boots
+,🥾 고산 부츠,,,🥾 Alpine Boots
+,강화 등산화,,,Reinforced Hiking Boots
+,🥾 강화 등산화,,,🥾 Reinforced Hiking Boots
+,극지 모피 부츠,,,Polar Fur Boots
+,🥾 극지 모피 부츠,,,🥾 Polar Fur Boots
+,극지 방풍 부츠,,,Polar Windproof Boots
+,🥾 극지 방풍 부츠,,,🥾 Polar Windproof Boots
+,극지 탐사 부츠,,,Polar Explorer Boots
+,🥾 극지 탐사 부츠,,,🥾 Polar Explorer Boots
+,땔감,,,Firewood
+,🪵 땔감,,,🪵 Firewood
+,나뭇가지,,,Branch
+,🎋 나뭇가지,,,🎋 Branch
+,돌,,,Stone
+,🪨 돌,,,🪨 Stone
+,탄산음료,,,Soda
+,🥤 탄산음료,,,🥤 Soda
+,과자,,,Chips
+,🍪 과자,,,🍪 Chips
+,크래커,,,Crackers
+,🍘 크래커,,,🍘 Crackers
+,에너지바,,,Energy Bar
+,🍫 에너지바,,,🍫 Energy Bar
+,치즈,,,Cheese
+,🧀 치즈,,,🧀 Cheese
+,통조림,,,Canned Food
+,🥫 통조림,,,🥫 Canned Food
+,날고기,,,Raw Meat
+,🥩 날고기,,,🥩 Raw Meat
+,구운 고기,,,Cooked Meat
+,🍖 구운 고기,,,🍖 Cooked Meat
+,베리,,,Berries
+,🫐 베리,,,🫐 Berries
+,옥수수,,,Corn
+,🌽 옥수수,,,🌽 Corn
+,감자,,,Potato
+,🥔 감자,,,🥔 Potato
+,당근,,,Carrot
+,🥕 당근,,,🥕 Carrot
+,구운 옥수수,,,Roasted Corn
+,🌽 구운 옥수수,,,🌽 Roasted Corn
+,구운 감자,,,Baked Potato
+,🍠 구운 감자,,,🍠 Baked Potato
+,베리 당근 샐러드,,,Berry Carrot Salad
+,🥗 베리 당근 샐러드,,,🥗 Berry Carrot Salad
+,옥수수죽,,,Corn Porridge
+,🥣 옥수수죽,,,🥣 Corn Porridge
+,채소 수프,,,Vegetable Soup
+,🍲 채소 수프,,,🍲 Vegetable Soup
+,고기 스튜,,,Meat Stew
+,🥘 고기 스튜,,,🥘 Meat Stew
+,빙어,,,Smelt
+,🐟 빙어,,,🐟 Smelt
+,청어,,,Herring
+,🐟 청어,,,🐟 Herring
+,송어,,,Trout
+,🐠 송어,,,🐠 Trout
+,대구,,,Cod
+,🐠 대구,,,🐠 Cod
+,붕어,,,Crucian Carp
+,🐟 붕어,,,🐟 Crucian Carp
+,잉어,,,Carp
+,🎏 잉어,,,🎏 Carp
+,민물장어,,,Freshwater Eel
+,🐍 민물장어,,,🐍 Freshwater Eel
+,문어,,,Octopus
+,🐙 문어,,,🐙 Octopus
+,바닷가재,,,Lobster
+,🦞 바닷가재,,,🦞 Lobster
+,방어,,,Yellowtail
+,🐠 방어,,,🐠 Yellowtail
+,다랑어,,,Tuna
+,🐟 다랑어,,,🐟 Tuna
+,청새치,,,Marlin
+,🐟 청새치,,,🐟 Marlin
+,해초,,,Seaweed
+,🥬 해초,,,🥬 Seaweed
+,생선구이,,,Grilled Fish
+,🍢 생선구이,,,🍢 Grilled Fish
+,큰 생선구이,,,Large Grilled Fish
+,🍣 큰 생선구이,,,🍣 Large Grilled Fish
+,장어구이,,,Grilled Eel
+,🍱 장어구이,,,🍱 Grilled Eel
+,문어구이,,,Grilled Octopus
+,🍡 문어구이,,,🍡 Grilled Octopus
+,바닷가재구이,,,Grilled Lobster
+,🍤 바닷가재구이,,,🍤 Grilled Lobster
+,다랑어 스테이크,,,Tuna Steak
+,🍣 다랑어 스테이크,,,🍣 Tuna Steak
+,청새치 스테이크,,,Marlin Steak
+,🍢 청새치 스테이크,,,🍢 Marlin Steak
+,송어 수프,,,Trout Soup
+,🍜 송어 수프,,,🍜 Trout Soup
+,대구탕,,,Cod Stew
+,🫕 대구탕,,,🫕 Cod Stew
+,잉어 조림,,,Braised Carp
+,🍚 잉어 조림,,,🍚 Braised Carp
+,장어탕,,,Eel Stew
+,🍲 장어탕,,,🍲 Eel Stew
+,해초국,,,Seaweed Soup
+,🍵 해초국,,,🍵 Seaweed Soup
+,문어 해초무침,,,Octopus Seaweed Salad
+,🥡 문어 해초무침,,,🥡 Octopus Seaweed Salad
+,바닷가재 스튜,,,Lobster Stew
+,🍛 바닷가재 스튜,,,🍛 Lobster Stew
+,미끼,,,Bait
+,🪱 미끼,,,🪱 Bait
+,화려한 미끼,,,Fancy Bait
+,✨ 화려한 미끼,,,✨ Fancy Bait
+,민물새우,,,Freshwater Shrimp
+,🦐 민물새우,,,🦐 Freshwater Shrimp
+,가죽,,,Hide
+,🟫 가죽,,,🟫 Hide
+,깃털,,,Feather
+,🪶 깃털,,,🪶 Feather
+,성냥,,,Matches
+,🧨 성냥,,,🧨 Matches
+,천,,,Cloth
+,🧶 천,,,🧶 Cloth
+,붕대,,,Bandage
+,🩹 붕대,,,🩹 Bandage
+,부목,,,Splint
+,🥢 부목,,,🥢 Splint
+,소독약,,,Disinfectant
+,🧴 소독약,,,🧴 Disinfectant
+,소독이끼,,,Healing Moss
+,🌿 소독이끼,,,🌿 Healing Moss
+,항생제,,,Antibiotics
+,💊 항생제,,,💊 Antibiotics
+,항생버섯,,,Healing Mushroom
+,🍄 항생버섯,,,🍄 Healing Mushroom
+,고철,,,Scrap Metal
+,⚙️ 고철,,,⚙️ Scrap Metal
+,화살,,,Arrow
+,➵ 화살,,,➵ Arrow
+,총알,,,Bullet
+,🔸 총알,,,🔸 Bullet
+,창문,,,Window
+,🪟 창문,,,🪟 Window
+,테이블,,,Table
+,🍽️ 테이블,,,🍽️ Table
+,의자,,,Chair
+,🪑 의자,,,🪑 Chair
+,침대,,,Bed
+,🛏️ 침대,,,🛏️ Bed
+,솜 침대,,,Padded Bed
+,🛏️ 솜 침대,,,🛏️ Padded Bed
+,양털 침대,,,Wool Bed
+,🛏️ 양털 침대,,,🛏️ Wool Bed
+,모피 침대,,,Fur Bed
+,🛏️ 모피 침대,,,🛏️ Fur Bed
+,극지 침대,,,Polar Bed
+,🛏️ 극지 침대,,,🛏️ Polar Bed
+,캐비닛,,,Cabinet
+,🗄️ 캐비닛,,,🗄️ Cabinet
+,서랍장,,,Drawers
+,🗃️ 서랍장,,,🗃️ Drawers
+,상자,,,Chest
+,🧰 상자,,,🧰 Chest
+,소총,,,Rifle
+,🎯 소총,,,🎯 Rifle
+,사냥 소총,,,Hunting Rifle
+,🎯 사냥 소총,,,🎯 Hunting Rifle
+,정밀 소총,,,Precision Rifle
+,🎯 정밀 소총,,,🎯 Precision Rifle
+,상급 소총,,,Fine Rifle
+,🔭 상급 소총,,,🔭 Fine Rifle
+,극지 소총,,,Polar Rifle
+,🔭 극지 소총,,,🔭 Polar Rifle
+,권총,,,Pistol
+,🔫 권총,,,🔫 Pistol
+,군용 권총,,,Military Pistol
+,🔫 군용 권총,,,🔫 Military Pistol
+,강화 권총,,,Reinforced Pistol
+,🔫 강화 권총,,,🔫 Reinforced Pistol
+,상급 권총,,,Fine Pistol
+,🔫 상급 권총,,,🔫 Fine Pistol
+,극지 권총,,,Polar Pistol
+,🔫 극지 권총,,,🔫 Polar Pistol
+,활,,,Bow
+,🏹 활,,,🏹 Bow
+,사냥 활,,,Hunting Bow
+,🏹 사냥 활,,,🏹 Hunting Bow
+,강화 활,,,Reinforced Bow
+,🏹 강화 활,,,🏹 Reinforced Bow
+,상급 활,,,Fine Bow
+,🏹 상급 활,,,🏹 Fine Bow
+,극지 활,,,Polar Bow
+,🏹 극지 활,,,🏹 Polar Bow
+,도끼,,,Axe
+,🪓 도끼,,,🪓 Axe
+,벌목 도끼,,,Logging Axe
+,🪓 벌목 도끼,,,🪓 Logging Axe
+,강철 도끼,,,Steel Axe
+,🪓 강철 도끼,,,🪓 Steel Axe
+,상급 도끼,,,Fine Axe
+,🪓 상급 도끼,,,🪓 Fine Axe
+,극지 도끼,,,Polar Axe
+,🪓 극지 도끼,,,🪓 Polar Axe
+,서바이벌 나이프,,,Survival Knife
+,🔪 서바이벌 나이프,,,🔪 Survival Knife
+,사냥 나이프,,,Hunting Knife
+,🔪 사냥 나이프,,,🔪 Hunting Knife
+,강철 나이프,,,Steel Knife
+,🔪 강철 나이프,,,🔪 Steel Knife
+,상급 나이프,,,Fine Knife
+,🔪 상급 나이프,,,🔪 Fine Knife
+,극지 나이프,,,Polar Knife
+,🔪 극지 나이프,,,🔪 Polar Knife
+,망치,,,Hammer
+,🔨 망치,,,🔨 Hammer
+,작업 망치,,,Work Hammer
+,🔨 작업 망치,,,🔨 Work Hammer
+,강철 망치,,,Steel Hammer
+,🔨 강철 망치,,,🔨 Steel Hammer
+,상급 망치,,,Fine Hammer
+,🔨 상급 망치,,,🔨 Fine Hammer
+,극지 망치,,,Polar Hammer
+,🔨 극지 망치,,,🔨 Polar Hammer
+,횃불,,,Torch
+,🔥 횃불,,,🔥 Torch
+,기름 횃불,,,Oil Torch
+,🔥 기름 횃불,,,🔥 Oil Torch
+,송진 횃불,,,Resin Torch
+,🔥 송진 횃불,,,🔥 Resin Torch
+,상급 횃불,,,Fine Torch
+,🔥 상급 횃불,,,🔥 Fine Torch
+,극지 횃불,,,Polar Torch
+,🔥 극지 횃불,,,🔥 Polar Torch
+,낚싯대,,,Fishing Rod
+,🎣 낚싯대,,,🎣 Fishing Rod
+,대나무 낚싯대,,,Bamboo Fishing Rod
+,🎣 대나무 낚싯대,,,🎣 Bamboo Fishing Rod
+,강화 낚싯대,,,Reinforced Fishing Rod
+,🎣 강화 낚싯대,,,🎣 Reinforced Fishing Rod
+,상급 낚싯대,,,Fine Fishing Rod
+,🎣 상급 낚싯대,,,🎣 Fine Fishing Rod
+,극지 낚싯대,,,Polar Fishing Rod
+,🎣 극지 낚싯대,,,🎣 Polar Fishing Rod
+,"🟫
+바닥",,,"🟫
+Floor"
+,"🪵
+벽",,,"🪵
+Wall"
+,"🚪
+문 달린 벽",,,"🚪
+Door Wall"
+,"🪟
+창문 달린 벽",,,"🪟
+Window Wall"
+,"🏠
+지붕",,,"🏠
+Roof"
+,"🪜
+2층 계단",,,"🪜
+Stairs"
+,"🟧
+2층 바닥",,,"🟧
+Upper Floor"
+,"📦
+공용상자",,,"📦
+Shared Chest"
+,"🔥
+벽난로",,,"🔥
+Fireplace"
+,"🏭
+굴뚝",,,"🏭
+Chimney"
+,"🧱
+돌 벽",,,"🧱
+Stone Wall"
+,"🚪
+돌벽 문",,,"🚪
+Stone Door Wall"
+,"🪟
+돌벽 창문",,,"🪟
+Stone Window Wall"
+,모자,,,Hat
+,얼굴,,,Face
+,목,,,Neck
+,외투,,,Coat
+,점퍼,,,Jacket
+,셔츠,,,Shirt
+,장갑,,,Gloves
+,겉 바지,,,Overpants
+,바지,,,Pants
+,장비 1,,,Gear 1
+,장비 1 ✋,,,Gear 1 ✋
+,장비 2,,,Gear 2
+,장비 2 ✋,,,Gear 2 ✋
+,장비 3,,,Gear 3
+,장비 3 ✋,,,Gear 3 ✋
+,등,,,Back
+,허리 1,,,Waist 1
+,허리 2,,,Waist 2
+,양말 1,,,Socks 1
+,양말 2,,,Socks 2
+,신발,,,Shoes
+,화살   완성!,,,Arrow   Done!
+,화살   실패,,,Arrow   Failed
+,횃불   완성!,,,Torch   Done!
+,횃불   실패,,,Torch   Failed
+,붕대   완성!,,,Bandage   Done!
+,붕대   실패,,,Bandage   Failed
+,부목   완성!,,,Splint   Done!
+,부목   실패,,,Splint   Failed
+,낚싯대   완성!,,,Fishing Rod   Done!
+,낚싯대   실패,,,Fishing Rod   Failed
+,베리 미끼,,,Berry Bait
+,베리 미끼   완성!,,,Berry Bait   Done!
+,베리 미끼   실패,,,Berry Bait   Failed
+,고기 미끼,,,Meat Bait
+,고기 미끼   완성!,,,Meat Bait   Done!
+,고기 미끼   실패,,,Meat Bait   Failed
+,썰매,,,Sled
+,썰매   완성!,,,Sled   Done!
+,썰매   실패,,,Sled   Failed
+,활   완성!,,,Bow   Done!
+,활   실패,,,Bow   Failed
+,서바이벌 나이프   완성!,,,Survival Knife   Done!
+,서바이벌 나이프   실패,,,Survival Knife   Failed
+,망치   완성!,,,Hammer   Done!
+,망치   실패,,,Hammer   Failed
+,도끼   완성!,,,Axe   Done!
+,도끼   실패,,,Axe   Failed
+,베리 당근 샐러드   완성!,,,Berry Carrot Salad   Done!
+,베리 당근 샐러드   실패,,,Berry Carrot Salad   Failed
+,옥수수죽   완성!,,,Corn Porridge   Done!
+,옥수수죽   실패,,,Corn Porridge   Failed
+,채소 수프   완성!,,,Vegetable Soup   Done!
+,채소 수프   실패,,,Vegetable Soup   Failed
+,고기 스튜   완성!,,,Meat Stew   Done!
+,고기 스튜   실패,,,Meat Stew   Failed
+,송어 수프   완성!,,,Trout Soup   Done!
+,송어 수프   실패,,,Trout Soup   Failed
+,대구탕   완성!,,,Cod Stew   Done!
+,대구탕   실패,,,Cod Stew   Failed
+,잉어 조림   완성!,,,Braised Carp   Done!
+,잉어 조림   실패,,,Braised Carp   Failed
+,장어탕   완성!,,,Eel Stew   Done!
+,장어탕   실패,,,Eel Stew   Failed
+,해초국   완성!,,,Seaweed Soup   Done!
+,해초국   실패,,,Seaweed Soup   Failed
+,문어 해초무침   완성!,,,Octopus Seaweed Salad   Done!
+,문어 해초무침   실패,,,Octopus Seaweed Salad   Failed
+,바닷가재 스튜   완성!,,,Lobster Stew   Done!
+,바닷가재 스튜   실패,,,Lobster Stew   Failed
+,여행가방,,,Suitcase
+,건져 올린 상자,,,Salvaged Chest
+,화려한 상자,,,Fancy Chest
+,공용상자,,,Shared Chest
+,꿩,,,Pheasant
+,토끼,,,Rabbit
+,사슴,,,Deer
+,순록,,,Reindeer
+,늑대,,,Wolf
+,곰,,,Bear
+,심각한 상처,,,Severe Wound
+,☠️ 심각한 상처 치료,,,☠️ Treat Severe Wound
+,   🧴 소독약 · 없음,,,   🧴 Disinfectant · None
+,   🌿 소독이끼 · 없음,,,   🌿 Healing Moss · None
+,상처 감염,,,Wound Infection
+,🦠 상처 감염 치료,,,🦠 Treat Wound Infection
+,출혈,,,Bleeding
+,🩸 출혈 치료,,,🩸 Treat Bleeding
+,   🧶 천 · 없음,,,   🧶 Cloth · None
+,   🩹 붕대 · 없음,,,   🩹 Bandage · None
+,골절,,,Fracture
+,🦴 골절 치료,,,🦴 Treat Fracture
+,   🥢 부목 · 없음,,,   🥢 Splint · None
+,감염,,,Infection
+,🐛 감염 치료,,,🐛 Treat Infection
+,   💊 항생제 · 없음,,,   💊 Antibiotics · None
+,   🍄 항생버섯 · 없음,,,   🍄 Healing Mushroom · None
+,불 피우기,,,Light Fire
+,건축하기,,,Build
+,추적하기,,,Track
+,불 피우기 (Z),,,Light Fire (Z)
+,건축하기 (X),,,Build (X)
+,추적하기 (T),,,Track (T)

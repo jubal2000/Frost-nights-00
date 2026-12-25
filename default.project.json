@@ -11,6 +11,12 @@
       "$className": "ReplicatedStorage",
       "$path": "src/replicated"
     },
+    "LocalizationService": {
+      "$className": "LocalizationService",
+      "GameText": {
+        "$path": "src/localization/GameText.csv"
+      }
+    },
     "StarterPlayer": {
       "$className": "StarterPlayer",
       "StarterPlayerScripts": {

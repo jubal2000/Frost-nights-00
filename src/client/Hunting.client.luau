@@ -4,7 +4,8 @@
 -- 총과 활: 클릭(터치)한 곳을 서버로 보냄. 맞았는지는 서버가 판단
 --   왼쪽 버튼을 길게 누르면 조준: 십자선이 있는 조준경으로 확대해서 봄. 가운데 원이 초록색이면 가장 정확함
 --   조준 중에는 오른쪽 클릭으로 발사 (조준은 유지). 왼쪽 버튼을 떼면 쏘지 않고 조준만 풀림
---   가운데가 사정거리 밖이면 조준점이 빨간 X 로 바뀌고, 상급 소총은 거리도 보임
+--   가운데가 사정거리 밖이면 조준점이 빨간 X 로 바뀌고, 4등급 이상 소총은 거리도 보임
+--   1등급 총(NoAim)은 조준할 수 없고, 누르면 바로 쏨
 -- 동물추적: 서버가 알려 준 대략적인 위치에 잠깐 표시를 띄움
 
 local Players = game:GetService("Players")
@@ -20,7 +21,8 @@ local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local FireTarget = require(script.Parent:WaitForChild("FireTarget"))
 
 local HOLD_SECONDS = 0.25 -- 이보다 길게 누르면 조준
-local ZOOM = { FineRifle = 10, Rifle = 14, Bow = 26, Pistol = 32 } -- 조준경 안의 시야각 (작을수록 크게 확대. 평소에는 70)
+local RANGEFINDER_ZOOM = 10 -- 4등급 이상 소총
+local ZOOM = { Rifle = 14, Bow = 26, Pistol = 32 } -- 조준경 안의 시야각 (작을수록 크게 확대. 평소에는 70)
 local TURN_PER_PIXEL = math.rad(0.25) -- 마우스 1픽셀에 도는 각도 (확대한 만큼 느려짐)
 
 -- 조준경 화면: 가운데 동그라미만 보이고 바깥은 검은색
@@ -123,7 +125,7 @@ for _, degrees in { -45, 45 } do
 	table.insert(crossMarks, mark)
 end
 
--- 거리 표시 (상급 소총)
+-- 거리 표시 (4등급 이상 소총)
 local distanceLabel = Instance.new("TextLabel")
 distanceLabel.Position = UDim2.new(0.5, 24, 0.5, 12)
 distanceLabel.Size = UDim2.fromOffset(110, 26)
@@ -314,7 +316,8 @@ RunService:BindToRenderStep("Scope", Enum.RenderPriority.Camera.Value + 1, funct
 	pitch = math.clamp(pitch - delta.Y, math.rad(-80), math.rad(80))
 	camera.CFrame = CFrame.new(eye) * getLook()
 	camera.Focus = camera.CFrame
-	local goal = ZOOM[pressed.Name] or 30
+	local item = Inventory.Items[pressed.Name]
+	local goal = if item.Rangefinder then RANGEFINDER_ZOOM else ZOOM[item.Kind] or 30
 	camera.FieldOfView += (goal - camera.FieldOfView) * (1 - math.exp(-dt * 16))
 	for _, part in hidden do
 		part.LocalTransparencyModifier = 1
@@ -328,7 +331,6 @@ RunService:BindToRenderStep("Scope", Enum.RenderPriority.Camera.Value + 1, funct
 	steadyLine.Color, dot.BackgroundColor3 = color, color
 
 	-- 사정거리 밖이면 조준점 대신 빨간 X
-	local item = Inventory.Items[pressed.Name]
 	local distance = getAimDistance(eye, camera.CFrame.LookVector)
 	local isTooFar = distance == nil or distance > item.Range
 	dot.Visible, steadyRing.Visible = not isTooFar, not isTooFar
@@ -352,10 +354,11 @@ local function watchTool(tool: Instance)
 			if not tool:GetAttribute("Ranged") or FireTarget.GetUnderMouse() then
 				return -- 모닥불이나 난로를 누르면 쏘지 않고 메뉴(FireMenu)만 나옴
 			end
-			if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+			local item = Inventory.Items[tool.Name]
+			if not (item and item.NoAim) and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
 				pressed, pressedAt = tool, os.clock()
 			else
-				PlayerAction:FireServer("Shoot", mouse.Hit.Position) -- 터치와 게임패드는 바로 쏨
+				PlayerAction:FireServer("Shoot", mouse.Hit.Position) -- 터치와 게임패드, 조준할 수 없는 1등급 총은 바로 쏨
 			end
 		end)
 	end

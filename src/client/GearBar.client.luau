@@ -2,6 +2,7 @@
 -- 로컬 파일: src/client/GearBar.client.luau
 --
 -- 화면 중앙 아래의 장비 1·2·3 칸 (표시와 요청만)
+--   낚싯대는 고른 미끼(속성 BaitChoice)의 그림과 남은 개수를 보여 줌
 --   총과 활은 오른쪽 아래에 남은 총알·화살 수, 맨 아래에 내구도 막대. 손에 든 칸은 노란 테두리
 --   창문이나 가구를 두 손으로 들고 있으면 위에 안내가 나오고, G 를 다시 누르거나 칸을 누르면 바닥에 내려놓음
 --   칸을 누르면 그 장비를 들거나 내림 (숫자 키 1·2·3 은 EquipmentUI 가 처리)
@@ -13,6 +14,7 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
 
 local SLOT, GAP = 84, 8
@@ -35,7 +37,9 @@ bar.BackgroundTransparency = 1
 bar.Parent = gui
 local function fitScreen()
 	-- 화면이 좁으면 양옆 표시와 겹치지 않게 그 위로 올림 (터치 기기는 양옆 표시가 이미 위에 있음)
-	local isNarrow = gui.AbsoluteSize.X / 2 - BAR_WIDTH / 2 < SIDE_SPACE + 8
+	local held = Inventory.Items[(Inventory.GetEquipped(player, player:GetAttribute("HeldSlot") or ""))]
+	local baitSpace = if held and held.IsRod then GAP + SLOT else 0 -- 낚싯대를 들면 오른쪽에 미끼 버튼(BaitPicker)이 붙음
+	local isNarrow = gui.AbsoluteSize.X / 2 - BAR_WIDTH / 2 - baitSpace < SIDE_SPACE + 8
 	bar.Position = UDim2.new(0.5, 0, 1, if isNarrow and not isTouch then -200 else -16)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScreen)
@@ -126,18 +130,20 @@ local function addSlot(index: number, info: any): () -> ()
 		border.Color = if isHeld then Color3.fromRGB(253, 224, 71) else Color3.fromRGB(96, 104, 116)
 		border.Thickness = if isHeld then 3 else 1.5
 		-- 빈 칸은 색을 뺀 그림자 모양으로 (이모지에 검은색을 곱함)
-		icon.Text = if item then item.Icon else info.Icon
 		icon.TextTransparency = if item then 0 else 0.55
 		icon.TextColor3 = if item then WHITE else Color3.new(0, 0, 0)
+		ItemIcon.Set(icon, if item then id else info.Id, if item then item.Icon else info.Icon)
 		number.TextTransparency = if item then 0 else 0.5
 		name.Text = if item then item.Name else "비어 있음"
 		name.TextTransparency = if item then 0 else 0.5
+		name.TextColor3 = if item then Inventory.GetColor(item) else WHITE -- 등급 색
 
-		local hasAmmo = item ~= nil and item.Ammo ~= nil
+		local ammoId = if item and item.IsRod then player:GetAttribute("BaitChoice") or "" else item and item.Ammo -- 낚싯대는 고른 미끼
+		local hasAmmo = Inventory.Items[ammoId or ""] ~= nil
 		ammo.Visible = hasAmmo
 		if hasAmmo then
-			local count = Inventory.Count(player, item.Ammo)
-			ammo.Text = Inventory.Items[item.Ammo].Icon .. count
+			local count = if ammoId == "FancyBait" then player:GetAttribute("FancyBait") or 0 else Inventory.Count(player, ammoId) -- 화려한 미끼는 따로 셈
+			ammo.Text = Inventory.Items[ammoId].Icon .. count
 			ammo.TextColor3 = if count > 0 then WHITE else RED
 		end
 
@@ -161,11 +167,12 @@ local function refresh()
 	for _, update in updates do
 		update()
 	end
+	fitScreen()
 end
 -- 장비, 든 칸, 가방(총알·화살)이 바뀌면 다시 그림. 한꺼번에 여러 개 바뀌어도 한 번만
 local refreshQueued = false
 player.AttributeChanged:Connect(function(attribute)
-	local isRelated = attribute == "HeldSlot" or string.match(attribute, "^Equip_Gear") or string.match(attribute, "^Slot%d")
+	local isRelated = attribute == "HeldSlot" or attribute == "BaitChoice" or attribute == "FancyBait" or string.match(attribute, "^Equip_Gear") or string.match(attribute, "^Slot%d")
 	if refreshQueued or not isRelated then
 		return
 	end

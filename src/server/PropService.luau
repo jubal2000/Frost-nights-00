@@ -13,7 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BuildCatalog = require(ReplicatedStorage:WaitForChild("BuildCatalog"))
 local ContainerBuilder = require(script.Parent:WaitForChild("ContainerBuilder"))
-local FatigueService = require(script.Parent:WaitForChild("FatigueService"))
+local StaminaService = require(script.Parent:WaitForChild("StaminaService"))
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
 local LandscapeBuilder = require(script.Parent:WaitForChild("LandscapeBuilder"))
 local ShapeKit = require(script.Parent:WaitForChild("ShapeKit"))
@@ -26,6 +26,13 @@ local PropService = {}
 local WOOD, PLANKS, GLASS = Enum.Material.Wood, Enum.Material.WoodPlanks, Enum.Material.Glass
 local LIGHT_WOOD, DARK_WOOD = Color3.fromRGB(142, 106, 74), Color3.fromRGB(70, 50, 38)
 local CARRY_SCALE = { Window = 0.75, Table = 0.65, Chair = 0.85, Bed = 0.5, Cabinet = 0.55, Drawers = 0.65, Chest = 0.7 } -- 들었을 때의 크기
+local BED_LOOKS = { -- 침대 등급별 담요의 색과 두께, 매트의 색
+	{ Blanket = Color3.fromRGB(96, 62, 58), Thick = 0.2, Mattress = Color3.fromRGB(196, 188, 172) },
+	{ Blanket = Color3.fromRGB(78, 112, 84), Thick = 0.28, Mattress = Color3.fromRGB(206, 200, 186) },
+	{ Blanket = Color3.fromRGB(226, 220, 204), Thick = 0.36, Mattress = Color3.fromRGB(150, 168, 190) },
+	{ Blanket = Color3.fromRGB(112, 78, 52), Thick = 0.46, Mattress = Color3.fromRGB(168, 142, 176) },
+	{ Blanket = Color3.fromRGB(238, 242, 248), Thick = 0.56, Mattress = Color3.fromRGB(196, 158, 78) },
+}
 local BED_TOP = 1.7 -- 침대 매트 윗면의 높이
 local CHAIR_TOP = 1.8 -- 의자 앉는 판 윗면의 높이
 local CARRY_OFFSET = CFrame.new(0, -1, -2.4) * CFrame.Angles(0, math.pi, 0) -- 몸통에서 물건 바닥까지. 앞면이 나를 향함
@@ -38,7 +45,13 @@ local folder = Instance.new("Folder")
 folder.Name = "Props"
 folder.Parent = workspace
 
-local homes: { { Id: string, Frame: CFrame, Bonus: string? } } = {} -- 새 판마다 놓이는 원래 자리
+-- 새 판마다 놓이는 원래 자리
+--   Key: 맵 에디터에서 쓰는 번호, Owner: 속한 건물의 Id("H3", "C1") 또는 "Free"(맵 에디터로 따로 놓은 것). 공장이나 등대처럼 옮길 수 없는 시설의 것이면 nil
+--   Model: 이번 판에 놓은 모델 (누가 들고 갔으면 props 에 없음)
+export type Home = { Key: string, Id: string, Frame: CFrame, Bonus: string?, Owner: string?, Model: Model? }
+local homes: { Home } = {}
+local homeOf: { [Model]: Home } = {}
+local homeCount, currentOwner = 0, nil :: string?
 local props: { [Model]: string } = {} -- 놓여 있는 물건 → 아이템 Id
 local fixed: { [Model]: boolean } = {} -- 아직 집에 붙어 있어서 망치로 떼야 하는 것
 local carried: { [Player]: Carried } = {}
@@ -62,6 +75,34 @@ local function notify(player: Player, message: string, color: string)
 	GameEvent:FireClient(player, "Notify", { Message = message, Color = color })
 end
 
+-- 침대는 등급마다 아이템이 다르지만(Bed, Bed2 ~ Bed5) 가구의 종류는 모두 "Bed"
+local function getKind(id: string): string
+	return if Inventory.Items[id].BedTier then "Bed" else id
+end
+
+-- 새 판에 놓을 침대의 등급을 비중(GameConfig.Beds)대로 뽑음
+local bedIds: { string } = {} -- 등급 → 아이템 Id
+for id, item in Inventory.Items do
+	if item.BedTier then
+		bedIds[item.BedTier] = id
+	end
+end
+local function pickBed(): string
+	local weights = GameConfig.Beds.TierWeights
+	local total = 0
+	for _, weight in weights do
+		total += weight
+	end
+	local roll = math.random() * total
+	for tier, weight in weights do
+		roll -= weight
+		if roll < 0 then
+			return bedIds[tier]
+		end
+	end
+	return bedIds[1]
+end
+
 -- 모양 ----------------------------------------------------------------------
 -- frame 은 물건 바닥의 가운데, 앞쪽은 -Z
 local function solid(size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material, model: Model): Part
@@ -71,7 +112,7 @@ local function solid(size: Vector3, cframe: CFrame, color: Color3, material: Enu
 	return part
 end
 
-local SHAPES: { [string]: (CFrame, Model) -> BasePart } = {
+local SHAPES: { [string]: (CFrame, Model, string) -> BasePart } = {
 	Window = function(frame, model) -- 건축의 창문 구멍과 같은 4 x 4
 		local glass = solid(Vector3.new(4, 4, 0.2), frame * CFrame.new(0, 2, 0), Color3.fromRGB(150, 185, 215), GLASS, model)
 		glass.Transparency = 0.45
@@ -106,10 +147,11 @@ local SHAPES: { [string]: (CFrame, Model) -> BasePart } = {
 		end
 		return seat
 	end,
-	Bed = function(frame, model) -- 베개가 뒤쪽(+Z)
-		local mattress = solid(Vector3.new(3.3, 0.7, 6.8), frame * CFrame.new(0, BED_TOP - 0.35, 0), Color3.fromRGB(196, 188, 172), Enum.Material.Fabric, model)
+	Bed = function(frame, model, id) -- 베개가 뒤쪽(+Z)
+		local look = BED_LOOKS[Inventory.Items[id].BedTier]
+		local mattress = solid(Vector3.new(3.3, 0.7, 6.8), frame * CFrame.new(0, BED_TOP - 0.35, 0), look.Mattress, Enum.Material.Fabric, model)
 		solid(Vector3.new(3.6, 0.5, 7), frame * CFrame.new(0, BED_TOP - 0.95, 0), LIGHT_WOOD, PLANKS, model)
-		ShapeKit.Detail(Vector3.new(3.4, 0.2, 4.2), frame * CFrame.new(0, BED_TOP + 0.02, -1.3), Color3.fromRGB(96, 62, 58), Enum.Material.Fabric, model) -- 담요
+		ShapeKit.Detail(Vector3.new(3.4, look.Thick, 4.2), frame * CFrame.new(0, BED_TOP - 0.08 + look.Thick / 2, -1.3), look.Blanket, Enum.Material.Fabric, model) -- 담요
 		ShapeKit.Detail(Vector3.new(2.4, 0.45, 1.3), frame * CFrame.new(0, BED_TOP + 0.15, 2.5), Color3.fromRGB(222, 218, 206), Enum.Material.Fabric, model)
 		for _, side in { -1, 1 } do
 			for _, edge in { -1, 1 } do
@@ -130,7 +172,7 @@ local function build(id: string, frame: CFrame, parent: Instance?): (Model, Base
 	local model = Instance.new("Model")
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- 스트리밍: 부품이 따로 나타나지 않고 통째로
 	model.Name = id
-	local main = SHAPES[id](frame, model)
+	local main = SHAPES[getKind(id)](frame, model, id)
 	model.WorldPivot = frame
 	model.Parent = parent
 	return model, main
@@ -168,10 +210,10 @@ local function spawnProp(id: string, frame: CFrame, state: State?, isFixed: bool
 		handlers.Containers[model] = true
 	end
 	prompt.Parent = main
-	if id == "Bed" then
-		FatigueService.AddBed(main, frame * CFrame.new(0, BED_TOP, 0))
+	if getKind(id) == "Bed" then
+		StaminaService.AddBed(main, frame * CFrame.new(0, BED_TOP, 0), id)
 	elseif id == "Chair" then
-		FatigueService.AddChair(main, frame * CFrame.new(0, CHAIR_TOP, 0))
+		StaminaService.AddChair(main, frame * CFrame.new(0, CHAIR_TOP, 0))
 	end
 	return model
 end
@@ -190,6 +232,7 @@ end
 local function removeProp(model: Model)
 	props[model] = nil
 	fixed[model] = nil
+	homeOf[model] = nil
 	handlers.Containers[model] = nil
 	model:Destroy()
 end
@@ -276,7 +319,7 @@ function PropService.Carry(player: Player, id: string, state: State?): boolean
 		return false
 	end
 	handlers.EmptyHands(player)
-	local model = PropService.Attach(id, root, root.CFrame * CARRY_OFFSET, CARRY_SCALE[id], character)
+	local model = PropService.Attach(id, root, root.CFrame * CARRY_OFFSET, CARRY_SCALE[getKind(id)], character)
 	carried[player] = { Id = id, Model = model, State = state, From = root.CFrame }
 	player:SetAttribute("Carrying", id)
 	return true
@@ -396,16 +439,88 @@ function PropService.Settle(center: Vector3, width: number, top: number?)
 		end
 	end
 	for model, frame in moved do -- 문이 여닫히는 자리도 바뀌므로 새로 만듦
-		local id, state, isFixed = props[model], readState(model), fixed[model]
+		local id, state, isFixed, home = props[model], readState(model), fixed[model], homeOf[model]
 		removeProp(model)
-		spawnProp(id, frame, state, isFixed)
+		local new = spawnProp(id, frame, state, isFixed)
+		if home then
+			home.Model, homeOf[new] = new, home
+		end
 	end
 end
 
 -- 원래 자리 ----------------------------------------------------------------
 -- bonus: 이 보관함에 꼭 더 들어가는 아이템 Id (속성 Bonus 로 적어 두면 MainGameServer 가 채움)
-function PropService.AddHome(id: string, frame: CFrame, bonus: string?)
-	table.insert(homes, { Id = id, Frame = frame, Bonus = bonus })
+function PropService.AddHome(id: string, frame: CFrame, bonus: string?): Home
+	homeCount += 1
+	local home: Home = { Key = "P" .. homeCount, Id = id, Frame = frame, Bonus = bonus, Owner = currentOwner }
+	table.insert(homes, home)
+	return home
+end
+
+-- action 을 하는 동안 더한 자리는 모두 owner 의 것이 됨
+function PropService.WithOwner(owner: string, action: () -> ())
+	currentOwner = owner
+	action()
+	currentOwner = nil
+end
+
+-- 원래 자리에 놓음. id 를 생략하면 자리에 적힌 가구를 놓고, 침대는 등급을 새로 뽑음
+local function placeHome(home: Home, state: State?, isFixed: boolean?, id: string?)
+	local model = spawnProp(id or (if home.Id == "Bed" then pickBed() else home.Id), home.Frame, state or { Slots = {}, Checked = false, InRuin = true }, isFixed)
+	model:SetAttribute("Bonus", home.Bonus)
+	home.Model, homeOf[model] = model, home
+end
+
+-- 맵 에디터: 자리 목록, 자리 옮기기(안에 든 것은 그대로), 자리 없애기
+function PropService.GetHomes(): { Home }
+	return homes
+end
+
+function PropService.MoveHome(home: Home, frame: CFrame)
+	home.Frame = frame
+	local model, state, isFixed = home.Model, nil, home.Id == "Window"
+	local id: string? = nil -- 이미 놓인 침대는 등급을 그대로 둠
+	if model and props[model] then
+		state, isFixed, id = readState(model), fixed[model], props[model]
+		removeProp(model)
+	end
+	placeHome(home, state, isFixed, id)
+end
+
+function PropService.RemoveHome(home: Home)
+	local index = table.find(homes, home)
+	if index then
+		table.remove(homes, index)
+	end
+	if home.Model and props[home.Model] then
+		removeProp(home.Model)
+	end
+end
+
+-- 이 건물의 저장된 가구 자리는 불러오지 않음 (처음부터 딸린 가구를 씀). LoadSaved 보다 먼저 부를 것
+local skipped: { [string]: boolean } = {}
+function PropService.SkipSaved(owner: string)
+	skipped[owner] = true
+end
+
+-- 맵 에디터로 저장한 가구 자리를 불러옴
+function PropService.LoadSaved(saved: { any }?)
+	for _, prop in saved or {} do
+		if skipped[prop[6]] then
+			continue
+		end
+		local home = PropService.AddHome(prop[1], CFrame.new(prop[2], prop[3], prop[4]) * CFrame.Angles(0, math.rad(prop[5]), 0), if prop[7] ~= "" then prop[7] else nil)
+		home.Owner = prop[6]
+	end
+end
+
+-- 저장된 맵을 불러올 때: 건물에 처음부터 딸린 가구 자리를 비움 (창문은 벽에 맞춰져 있으므로 남김)
+function PropService.ClearFurniture(owner: string)
+	for index = #homes, 1, -1 do
+		if homes[index].Owner == owner and homes[index].Id ~= "Window" then
+			table.remove(homes, index)
+		end
+	end
 end
 
 -- 새 판: 들고 있거나 옮긴 것을 모두 치우고 원래 자리에 새로 놓음 (내용물은 MainGameServer 가 채움)
@@ -417,8 +532,7 @@ function PropService.Reset()
 		removeProp(model)
 	end
 	for _, home in homes do
-		local isFixed = home.Id == "Window" -- 창문만 망치로 떼어야 함. 가구는 바로 들 수 있음
-		spawnProp(home.Id, home.Frame, { Slots = {}, Checked = false, InRuin = true }, isFixed):SetAttribute("Bonus", home.Bonus)
+		placeHome(home, nil, home.Id == "Window") -- 창문만 망치로 떼어야 함. 가구는 바로 들 수 있음
 	end
 end
 

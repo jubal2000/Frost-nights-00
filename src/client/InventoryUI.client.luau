@@ -4,9 +4,11 @@
 -- 내 가방(5x4칸)과 수납 가구 창 (표시와 요청만. 판단은 서버)
 --   가방: B 키 또는 오른쪽 아래 "가방" 버튼으로 열고 닫음
 --   가구를 열면 왼쪽에 가구 칸, 오른쪽에 가방이 함께 나옴. 칸을 누르면 그 칸의 아이템이 반대쪽으로 옮겨짐
---   장비 창(EquipmentUI)을 열면 그 오른쪽에 가방이 함께 나옴
+--   창은 화면 오른쪽에 나오고, 장비 창(EquipmentUI)을 열면 장비는 왼쪽, 가방은 오른쪽에 함께 나옴
 --   가구를 열지 않았을 때 옷을 누르면 입음. 아이템에 마우스를 올리면 정보 패널이 나옴
 --   가방의 아이템을 오른쪽 클릭하면 메뉴가 나옴: 먹기·사용하기·장착하기, 굽기, 분해하기, 버리기 (할 수 있는 것만)
+--   미끼는 메뉴의 "미끼 사용"으로 고름. 화려한 미끼는 가방 칸을 차지하지 않고 맨 앞에 따로 나옴 (버리거나 옮길 수 없음)
+--   낚시로 건진 상자(속성 VanishAt)는 칸 아래에 곧 사라진다는 경고와 남은 시간이 나옴
 --   가구 창은 멀어지거나 기절하거나 판이 끝나면 저절로 닫힘
 
 local Players = game:GetService("Players")
@@ -18,6 +20,7 @@ local player = Players.LocalPlayer
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
 
@@ -77,8 +80,7 @@ openButton.BackgroundTransparency = 0.3
 addCorner(openButton, 8)
 
 local panel = Instance.new("Frame")
-panel.AnchorPoint = Vector2.new(0.5, 0.5)
-panel.Position = UDim2.fromScale(0.5, 0.5)
+WindowLayout.Dock(panel, false) -- 화면 오른쪽
 panel.BackgroundColor3 = BACKGROUND
 panel.BackgroundTransparency = 0.1
 panel.Active = true
@@ -89,12 +91,9 @@ local scale = Instance.new("UIScale")
 scale.Parent = panel
 local function fitScreen()
 	if besideEquipment then
-		local both, _, x = WindowLayout.SideBySide(gui.AbsoluteSize, WindowLayout.EquipmentSize, WindowLayout.BagSize)
-		scale.Scale = both
-		panel.Position = UDim2.new(0.5, x, 0.5, 0)
+		scale.Scale = WindowLayout.GetSharedScale(gui.AbsoluteSize)
 		return
 	end
-	panel.Position = UDim2.fromScale(0.5, 0.5)
 	local size = panel.Size
 	scale.Scale = math.clamp(math.min(gui.AbsoluteSize.X / (size.X.Offset + 24), gui.AbsoluteSize.Y / (size.Y.Offset + 24)), 0.3, 1)
 end
@@ -140,16 +139,30 @@ takeAllButton.Activated:Connect(function()
 		PlayerAction:FireServer("TakeAll", container)
 	end
 end)
+-- 낚시로 건진 상자의 경고: 첫 줄(4칸) 바로 아래
+local vanishWarning = addText("TextLabel", UDim2.fromOffset(0, 58 + gridLength(1) + 14), UDim2.fromOffset(gridLength(4), 40), 14, "⚠️ 곧 사라지는 상자예요!\n안에 남은 물건도 함께 없어져요.", boxArea.Frame)
+vanishWarning.TextColor3 = Color3.fromRGB(253, 186, 116)
+local vanishTime = addText("TextLabel", UDim2.fromOffset(0, 58 + gridLength(1) + 58), UDim2.fromOffset(gridLength(4), 24), 18, "", boxArea.Frame)
 local bagArea = addArea(BAG_WIDTH)
 local hovered: { Holder: Instance, Slot: number }? = nil -- 마우스를 올린 칸
 local closeButton = addText("TextButton", UDim2.new(1, -44, 0, 8), UDim2.fromOffset(34, 34), 20, "X", panel)
 
 local menuCover = Instance.new("TextButton") -- 메뉴 바깥을 누르면 닫히게 화면 전체를 덮는 투명한 버튼
 
+-- 화려한 미끼는 가방이 아니라 속성 FancyBait 로 세므로, 0번 칸인 것처럼 다룸
+local FANCY_SLOT = 0
+local function readSlot(holder: Instance, slot: number): (string, number, number)
+	if holder == player and slot == FANCY_SLOT then
+		local count = player:GetAttribute("FancyBait") or 0
+		return if count > 0 then "FancyBait" else "", count, 0
+	end
+	return Inventory.Read(holder, slot)
+end
+
 -- 마우스를 올린 칸의 아이템 정보 패널
 local function updateTooltip()
 	if hovered and panel.Visible and not menuCover.Visible then -- 메뉴를 가리지 않게
-		local id, _, durability = Inventory.Read(hovered.Holder, hovered.Slot)
+		local id, _, durability = readSlot(hovered.Holder, hovered.Slot)
 		ItemTooltip.Show("Inventory", id, durability)
 	else
 		ItemTooltip.Hide("Inventory")
@@ -157,7 +170,7 @@ local function updateTooltip()
 end
 
 -- 오른쪽 클릭 메뉴
-local MENU_WIDTH, MENU_ROW = 190, 36
+local MENU_WIDTH, MENU_ROW = 230, 36
 local menuItemId, menuSlot = "", 0 -- 메뉴를 연 아이템과 가방 칸
 menuCover.Text = ""
 menuCover.AutoButtonColor = false
@@ -184,7 +197,7 @@ menuCover.MouseButton2Click:Connect(closeMenu)
 
 -- 가방 slot 번째 칸의 메뉴를 cell 옆에 띄움
 local function openMenu(slot: number, cell: GuiObject)
-	local id = Inventory.Read(player, slot)
+	local id = readSlot(player, slot)
 	local item = Inventory.Items[id]
 	if not item then
 		return -- 빈칸
@@ -195,7 +208,7 @@ local function openMenu(slot: number, cell: GuiObject)
 		end
 	end
 	local rows = 0
-	local function addRow(text: string, action: string, color: Color3)
+	local function addRow(text: string, action: string, color: Color3, value: string?)
 		local button = addText("TextButton", UDim2.fromOffset(4, 4 + rows * MENU_ROW), UDim2.new(1, -8, 0, MENU_ROW - 2), 15, "  " .. text, menu)
 		button.TextXAlignment = Enum.TextXAlignment.Left
 		button.TextColor3 = color
@@ -205,17 +218,28 @@ local function openMenu(slot: number, cell: GuiObject)
 		addCorner(button, 6)
 		button.Activated:Connect(function()
 			closeMenu()
-			PlayerAction:FireServer(action, slot, id) -- 할 수 있는지는 서버가 다시 확인
+			PlayerAction:FireServer(action, slot, value or id) -- 할 수 있는지는 서버가 다시 확인
 		end)
 		rows += 1
 	end
 	local white = Color3.new(1, 1, 1)
 	if item.Hunger then
-		addRow("🍴 먹기", "EatSlot", white)
+		if item.IsRaw then -- 날고기와 날생선
+			addRow("🍴 먹기 · ⚠️ 감염 주의", "EatSlot", Color3.fromRGB(253, 186, 116))
+		else
+			addRow("🍴 먹기", "EatSlot", white)
+		end
 	elseif item.UseText then
 		addRow("✋ 사용하기 · " .. item.UseText, "UseSlot", white)
 	elseif item.Slots then
 		addRow("👕 장착하기", "Equip", white)
+	end
+	if item.IsBait then
+		if player:GetAttribute("BaitChoice") == id then
+			addRow("🎣 미끼 사용 그만하기", "ChooseBait", white, "")
+		else
+			addRow("🎣 미끼 사용", "ChooseBait", white)
+		end
 	end
 	if item.CooksTo then
 		addRow("🔥 굽기 · 불 옆에서", "Cook", white)
@@ -224,7 +248,9 @@ local function openMenu(slot: number, cell: GuiObject)
 		local material = Inventory.Items[item.Salvage.Id]
 		addRow(string.format("✂️ 분해하기 · %s %s %d", material.Icon, material.Name, item.Salvage.Count), "Salvage", white)
 	end
-	addRow("🗑️ 버리기", "Drop", Color3.fromRGB(252, 165, 165))
+	if slot ~= FANCY_SLOT then
+		addRow("🗑️ 버리기", "Drop", Color3.fromRGB(252, 165, 165))
+	end
 
 	menuItemId, menuSlot = id, slot
 	local height = rows * MENU_ROW + 6
@@ -238,6 +264,34 @@ local function openMenu(slot: number, cell: GuiObject)
 	menuCover.Visible = true
 	updateTooltip()
 end
+
+-- 화려한 미끼 칸: 가지고 있을 때만 가방 맨 앞에 나옴
+local fancyCell = addText("TextButton", UDim2.new(), UDim2.new(), 14, "", bagArea.Grid)
+fancyCell.LayoutOrder = FANCY_SLOT
+fancyCell.BackgroundColor3 = Color3.fromRGB(72, 66, 34)
+fancyCell.BackgroundTransparency = 0
+fancyCell.Visible = false
+addCorner(fancyCell, 8)
+ItemIcon.Set(addText("TextLabel", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 38), 30, "", fancyCell), "FancyBait", Inventory.Items.FancyBait.Icon)
+local fancyCount = addText("TextLabel", UDim2.new(0, 6, 0, 3), UDim2.new(1, -12, 0, 16), 14, "", fancyCell)
+fancyCount.TextXAlignment = Enum.TextXAlignment.Right
+local fancyName = addText("TextLabel", UDim2.new(0, 2, 1, -22), UDim2.new(1, -4, 0, 18), 12, Inventory.Items.FancyBait.Name, fancyCell)
+fancyName.TextTruncate = Enum.TextTruncate.AtEnd
+local function openFancyMenu()
+	openMenu(FANCY_SLOT, fancyCell)
+end
+fancyCell.Activated:Connect(openFancyMenu)
+fancyCell.MouseButton2Click:Connect(openFancyMenu)
+fancyCell.MouseEnter:Connect(function()
+	hovered = { Holder = player, Slot = FANCY_SLOT }
+	updateTooltip()
+end)
+fancyCell.MouseLeave:Connect(function()
+	if hovered and hovered.Slot == FANCY_SLOT then
+		hovered = nil
+		updateTooltip()
+	end
+end)
 
 -- holder(가구 또는 플레이어)의 칸을 그대로 그림. 돌려주는 값: 사용 중인 칸 수
 local function drawCells(area: Area, holder: Instance, action: string): number
@@ -301,7 +355,7 @@ local function drawCells(area: Area, holder: Instance, action: string): number
 	for index, cell in cells do
 		local id, count, durability = Inventory.Read(holder, index)
 		local item = Inventory.Items[id]
-		cell.Icon.Text = if item then item.Icon else ""
+		ItemIcon.Set(cell.Icon, id, if item then item.Icon else "")
 		cell.Name.Text = if item then item.Name else ""
 		cell.Count.Text = if item and item.Tier then item.Tier .. "등급" elseif item and item.Uses then durability .. "회" elseif count > 1 then "x" .. count else ""
 		-- 등급은 왼쪽 위, 겹친 개수는 오른쪽 위
@@ -317,11 +371,26 @@ local function drawCells(area: Area, holder: Instance, action: string): number
 	return used
 end
 
+-- 사라지는 상자를 열었을 때만 경고와 남은 시간을 보여 줌
+local function updateVanish()
+	local vanishAt = container and container:GetAttribute("VanishAt")
+	vanishWarning.Visible = vanishAt ~= nil
+	vanishTime.Visible = vanishAt ~= nil
+	if vanishAt then
+		local left = math.max(0, math.ceil(vanishAt - workspace:GetServerTimeNow()))
+		vanishTime.Text = string.format("⏳ %d:%02d", left // 60, left % 60)
+		vanishTime.TextColor3 = if left <= 30 then Color3.fromRGB(248, 113, 113) else Color3.new(1, 1, 1)
+	end
+end
+
 local function refresh()
-	if menuCover.Visible and Inventory.Read(player, menuSlot) ~= menuItemId then
+	if menuCover.Visible and readSlot(player, menuSlot) ~= menuItemId then
 		closeMenu() -- 메뉴를 연 아이템이 없어짐
 	end
 	local used = drawCells(bagArea, player, "PutItem")
+	local fancy = player:GetAttribute("FancyBait") or 0
+	fancyCell.Visible = fancy > 0
+	fancyCount.Text = "x" .. fancy
 	local capacity = Inventory.GetCapacity(player)
 	bagArea.Title.Text = string.format("🎒 내 가방  %d / %d칸", used, capacity)
 	openButton.Text = string.format("🎒 가방%s  %d / %d칸", if isTouch then "" else " (B)", used, capacity)
@@ -333,13 +402,14 @@ local function refresh()
 		takeAllButton.TextTransparency = if used > 0 then 0 else 0.6
 		takeAllButton.AutoButtonColor = used > 0
 	end
+	updateVanish()
 	updateTooltip()
 end
 
 -- 속성이 한꺼번에 여러 개 바뀌어도 한 번만 다시 그림
 local refreshQueued = false
 local function queueRefresh(attribute: string)
-	if refreshQueued or not (attribute == "Capacity" or string.match(attribute, "^Slot%d") or string.match(attribute, "^Equip_")) then
+	if refreshQueued or not (attribute == "Capacity" or attribute == "FancyBait" or string.match(attribute, "^Slot%d") or string.match(attribute, "^Equip_")) then
 		return
 	end
 	refreshQueued = true
@@ -449,5 +519,6 @@ while true do
 		if not isNear or player:GetAttribute("Downed") or workspace:GetAttribute("Phase") == "Over" then
 			close()
 		end
+		updateVanish()
 	end
 end

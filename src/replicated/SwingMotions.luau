@@ -5,7 +5,8 @@
 --   시간(초): Raise 까지 들어 올림 → Strike 에 내려침 → Follow 까지 이어짐 → Length 에 원래 자세로
 --   Poses: { 들어 올린 자세, 내려친 자세, 이어진 자세 }. 여러 벌이면 번갈아 사용
 --   자세 각도(도): Arm = 팔을 앞으로 올림(90이면 앞으로 뻗음), Side = 팔을 옆으로(+왼쪽, -오른쪽), Elbow = 팔꿈치, Wrist = 손목(-면 날이 앞으로),
---                 Lean = 허리(-면 앞으로 숙임), Twist = 허리 돌리기(+왼쪽, -오른쪽)
+--                 Lean = 허리(-면 앞으로 숙임), Twist = 허리 돌리기(+왼쪽, -오른쪽),
+--                 LeftArm·LeftSide·LeftElbow = 왼팔 (생략하면 왼팔은 움직이지 않음)
 
 return {
 	-- 도끼: 오른쪽 위에서 왼쪽 아래로 크게 비스듬히 내려찍음
@@ -54,6 +55,54 @@ return {
 				{ Arm = 88, Side = -58, Elbow = 30, Wrist = -20, Lean = 0, Twist = -26 },
 				{ Arm = 78, Side = 12, Elbow = 6, Wrist = -40, Lean = -8, Twist = 10 },
 				{ Arm = 80, Side = 48, Elbow = 12, Wrist = -34, Lean = -6, Twist = 26 },
+			},
+		},
+	},
+	-- 낚싯대: 뒤로 젖혔다가 앞으로 던짐. FromServer: 클릭할 때가 아니라 서버가 던졌다고 알려 줄 때만 움직임
+	FishingRod = {
+		FromServer = true,
+		Raise = 0.28, Strike = 0.44, Follow = 0.6, Length = 0.9,
+		Poses = {
+			{
+				{ Arm = 150, Side = -12, Elbow = 35, Wrist = 12, Lean = 8, Twist = -14 },
+				{ Arm = 78, Side = 4, Elbow = 4, Wrist = -28, Lean = -12, Twist = 8 },
+				{ Arm = 86, Side = 4, Elbow = 6, Wrist = -12, Lean = -8, Twist = 6 },
+			},
+		},
+	},
+	-- 낚싯대를 채서 당김 (도구 이름이 아니라 서버가 Motion 으로 알려 줌)
+	FishingReel = {
+		FromServer = true,
+		Raise = 0.1, Strike = 0.26, Follow = 0.5, Length = 0.8,
+		Poses = {
+			{
+				{ Arm = 74, Side = 0, Elbow = 4, Wrist = -20, Lean = -10, Twist = 0 },
+				{ Arm = 135, Side = -8, Elbow = 40, Wrist = 14, Lean = 14, Twist = -10 },
+				{ Arm = 128, Side = -8, Elbow = 44, Wrist = 12, Lean = 12, Twist = -8 },
+			},
+		},
+	},
+	-- 소총의 장전: 총구를 들고, 왼손으로 노리쇠를 당겼다가 밀어 넣음. 노리쇠를 다 당기는 순간(Strike)에 탄피가 나옴
+	BoltReload = {
+		FromServer = true,
+		Raise = 0.28, Strike = 0.46, Follow = 0.66, Length = 0.95,
+		Poses = {
+			{
+				{ Arm = 74, Side = 6, Elbow = 34, Wrist = 0, Lean = -2, Twist = -12, LeftArm = 66, LeftSide = -34, LeftElbow = 42 },
+				{ Arm = 78, Side = 6, Elbow = 38, Wrist = 4, Lean = 3, Twist = -18, LeftArm = 48, LeftSide = -30, LeftElbow = 84 },
+				{ Arm = 76, Side = 6, Elbow = 32, Wrist = 0, Lean = -3, Twist = -10, LeftArm = 68, LeftSide = -34, LeftElbow = 40 },
+			},
+		},
+	},
+	-- 권총의 장전: 반동으로 튀어 오르고, 왼손으로 슬라이드를 짧게 당김. 탄피는 쏘자마자 나옴
+	SlideReload = {
+		FromServer = true,
+		Raise = 0.12, Strike = 0.22, Follow = 0.32, Length = 0.46,
+		Poses = {
+			{
+				{ Arm = 100, Side = 10, Elbow = 26, Wrist = 0, Lean = 2, Twist = -6, LeftArm = 82, LeftSide = -34, LeftElbow = 28 },
+				{ Arm = 92, Side = 10, Elbow = 32, Wrist = 0, Lean = 2, Twist = -10, LeftArm = 68, LeftSide = -32, LeftElbow = 62 },
+				{ Arm = 90, Side = 6, Elbow = 18, Wrist = 0, Lean = 0, Twist = -4, LeftArm = 76, LeftSide = -30, LeftElbow = 40 },
 			},
 		},
 	},

@@ -28,14 +28,7 @@ function SkillService.Use(player: Player, id: string)
 		uses = 0
 		level += 1
 		player:SetAttribute("Skill_" .. id, level)
-		for _, skill in SkillCatalog.List do
-			if skill.Id == id then
-				GameEvent:FireClient(player, "Notify", {
-					Message = string.format("⭐ %s %s 레벨 %d!", skill.Icon, skill.Name, level),
-					Color = "#FDE047",
-				})
-			end
-		end
+		GameEvent:FireClient(player, "SkillUp", { Id = id, Level = level }) -- 화면 아래 중앙의 알림 (클라이언트의 SkillNotice)
 	end
 	player:SetAttribute("SkillUses_" .. id, uses)
 end

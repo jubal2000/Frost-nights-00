@@ -10,14 +10,16 @@ GameConfig.GameName = "Frost Nights"
 GameConfig.Time = {
 	DaySeconds = 600,          -- 낮 길이 (초)
 	NightSeconds = 180,        -- 밤 길이 (초)
+	NightWarnings = { 120, 30 }, -- 밤이 되기 이만큼 전에 불을 준비하라는 경고 알림 (초, 큰 수부터)
 	RestartDelay = 10,         -- 전원이 기절한 뒤 새 판까지 (초)
 }
 
 -- 날씨와 바람 (온도 단위: 도, 바람 단위: m/s)
 GameConfig.Weather = {
 	NormalZoom = 64,           -- 평소에 카메라를 멀리 뺄 수 있는 최대 거리 (스터드. Roblox 기본값은 128). 눈보라 때는 날씨의 MaxZoom
-	DayTemperature = -5,
-	NightTemperature = -20,
+	DayTemperature = -5,       -- 낮 기온
+	NightTemperature = -20,    -- 밤에 가장 추울 때(해 뜨기 직전)의 기온. 해가 지면 낮 기온에서 여기까지 서서히 내려감
+	MorningWarmSeconds = 90,   -- 해가 뜬 뒤 낮 기온까지 서서히 오르는 시간 (초)
 	ColderPerNight = 5,        -- 하루가 지날 때마다 낮·밤 모두 이만큼 더 추워짐
 	FireSafeWind = 8,          -- 이보다 센 바람이 가려지지 않은 불에 닿으면 점점 약해지다가 꺼짐
 	LightWind = 4,             -- 화면의 바람 아이콘: 이 이하면 1개, FireSafeWind 이하면 2개, 넘으면 3개(불이 꺼질 수 있음)
@@ -28,7 +30,7 @@ GameConfig.Weather = {
 	TestOrder = { "Clear", "Cloudy", "Snow", "Windy", "Blizzard", "Whiteout", "Extreme" },
 	-- Cold: 더 추워지는 온도 (음수면 따뜻해짐. 바람의 추위는 Clothing.ChillPerWind 로 따로 더함), Wind: 바람 세기 { 최소, 최대 }, Snow: 내리는 눈의 양 (0~1)
 	-- Seconds: 이어지는 시간 { 최소, 최대 }, DayWeight·NightWeight: 낮과 밤에 나올 비중, MinNights: 이만큼 밤을 버틴 뒤부터 나옴
-	-- IsStorm: 옷이 빨리 닳음, Speed: 이동 속도 배율, Fog: 안개 짙기 (0~1, 클수록 가까운 곳까지 뿌옇게), Cloud: 구름 (0~1)
+	-- IsStorm: 옷이 빨리 닳고 낚시를 할 수 없음, Speed: 이동 속도 배율, Fog: 안개 짙기 (0~1, 클수록 가까운 곳까지 뿌옇게), Cloud: 구름 (0~1)
 	-- Sight: 캐릭터에서 이 거리까지만 보이는 아주 짙은 안개 (스터드, 생략하면 없음)
 	-- WindSound: 바람 소리 크기 (0~1, 생략하면 소리 없음), MaxZoom: 카메라를 멀리 뺄 수 있는 거리 (스터드, 생략하면 제한 없음)
 	Kinds = {
@@ -47,7 +49,7 @@ GameConfig.Weather = {
 	},
 }
 
--- 체온과 허기 (0 ~ 100)
+-- 체온과 포만감 (0 ~ 100)
 GameConfig.Survival = {
 	Max = 100,
 	-- 체감온도(기온 + 집의 온기 - 바람)를 옷의 방한 온도와 비교
@@ -59,8 +61,8 @@ GameConfig.Survival = {
 	BodyHeatRange = 8,         -- 이 거리 안의 동료끼리 체온을 나눔 (스터드)
 	BodyHeatPerFriend = 0.2,   -- 동료 1명마다 체온 손실 -20%
 	BodyHeatMax = 0.6,         -- 최대 -60%
-	HungerLoss = 0.125,        -- 초당 줄어드는 허기
-	StarvingScale = 2,         -- 허기가 0이면 체온이 이만큼 빨리 줄어듦
+	HungerLoss = 0.125,        -- 초당 줄어드는 포만감
+	StarvingScale = 2,         -- 포만감이 0이면 체온이 이만큼 빨리 줄어듦
 	WalkSpeed = 16,
 }
 
@@ -68,25 +70,33 @@ GameConfig.Survival = {
 GameConfig.Health = {
 	Max = 100,
 	ColdBelow = 30,            -- 체온이 이 값 이하면 HP 감소
-	HungryBelow = 10,          -- 허기가 이 값 이하면 HP 감소
+	StarvingBelow = 20,        -- 포만감이 이 값 이하면 배고픔 상태 (아이콘이 뜨고 기력이 불리해짐. Stamina 의 StarvingCost, StarvingRecover)
+	HungryBelow = 10,          -- 포만감이 이 값 이하면 HP 도 감소
 	ColdLoss = 1,              -- 추울 때 초당 감소
 	HungryLoss = 1,            -- 배고플 때 초당 감소 (둘 다면 합쳐서 감소)
 	Recover = 0.5,             -- 둘 다 괜찮을 때 초당 회복 (0이면 회복 안 함)
 }
 
--- 피로도 (0 ~ 100). 걷고 일할수록 쌓이고, 침대나 불 앞에서 쉬면 줄어듦
-GameConfig.Fatigue = {
+-- 기력 (100 ~ 0). 가득 찬 채로 시작해 걷고 일할수록 줄고, 침대나 불 앞에서 쉬면 다시 참
+GameConfig.Stamina = {
 	Max = 100,
-	MovePerSecond = 0.12,      -- 걷는 동안 초당 쌓이는 양 (계속 걸으면 약 14분에 가득 참)
+	MovePerSecond = 0.12,      -- 걷는 동안 초당 줄어드는 양 (계속 걸으면 약 14분에 바닥남)
 	HaulScale = 1.5,           -- 가구를 들거나 썰매를 끌며 걸을 때의 배율
-	WorkPerSecond = 0.2,       -- 짓거나 만드는 동안 초당 쌓이는 양
-	Swing = 0.3,               -- 도구를 한 번 휘두를 때
-	Gather = 0.2,              -- 자원을 하나 주울 때
-	BedRecover = 2,            -- 침대에서 쉴 때 초당 줄어드는 양
+	WorkPerSecond = 0.2,       -- 짓거나 만드는 동안 초당 줄어드는 양
+	Swing = 0.3,               -- 도구를 한 번 휘두를 때 줄어드는 양
+	Gather = 0.2,              -- 자원을 하나 주울 때 줄어드는 양
+	BedRecover = 2,            -- 침대에서 쉴 때 초당 차는 양
 	FireScale = 0.5,           -- 불 앞에서 쉴 때는 침대의 이만큼
 	ChairScale = 0.25,         -- 의자에 앉아 쉴 때는 침대의 이만큼
-	SlowFrom = 80,             -- 피로도가 이 값을 넘으면 점점 느려짐
-	SlowestScale = 0.6,        -- 피로도가 가득 찼을 때의 이동 속도 배율
+	StarvingCost = 2,          -- 배고픔 상태(포만감이 Health.StarvingBelow 이하)에서 기력이 줄어드는 양의 배율. 아래 값과 함께 바꾸면 SurvivalHUD 의 배고픔 설명(Effects)도 고칠 것
+	StarvingRecover = 0.5,     -- 배고픔 상태에서 쉴 때 기력이 차는 양의 배율
+	SlowBelow = 20,            -- 기력이 이 값 아래로 내려가면 점점 느려짐
+	SlowestScale = 0.6,        -- 기력이 바닥났을 때의 이동 속도 배율
+}
+
+-- 침대. 등급마다 오르는 체감온도는 ReplicatedStorage 의 ItemCatalog 에 있음 (BedWarmth)
+GameConfig.Beds = {
+	TierWeights = { 40, 28, 18, 10, 4 }, -- 새 판마다 침대 자리에 1~5등급이 놓일 비중
 }
 
 -- 부상: 동물에게 공격당할 때마다 종류별로 확률을 따로 굴림. 방어력이 높으면 덜 다침. 치료 도구는 ItemCatalog 의 Cures
@@ -97,17 +107,17 @@ GameConfig.Injuries = {
 	},
 	BleedingLoss = 0.5,        -- 출혈: 초당 줄어드는 HP
 	FractureSpeed = 0.55,      -- 골절: 이동 속도 배율
-	InfectionSeconds = 60,     -- 감염을 치료하지 않으면 심각한 상처가 되기까지 (초. 게임 속 한 시간으로 침. 실제 한 시간은 3600)
+	InfectionSeconds = 60,     -- 상처 감염을 치료하지 않으면 심각한 상처가 되기까지 (초. 게임 속 한 시간으로 침. 실제 한 시간은 3600)
 	SevereLoss = 1.5,          -- 심각한 상처: 초당 줄어드는 HP
 }
 
--- 기생충: 날고기를 먹으면 확률로 감염. 항생제나 항생버섯으로 치료할 때까지 이어짐
+-- 감염(코드 이름은 Parasite): 날고기나 날생선을 먹으면 확률로 걸림. 항생제나 항생버섯으로 치료할 때까지 이어짐
 GameConfig.Parasite = {
 	Chance = 0.35,             -- 한 번 먹을 때의 확률
-	HungerScale = 2,           -- 감염된 동안 허기가 이만큼 빨리 줄어듦
+	HungerScale = 2,           -- 감염된 동안 포만감이 이만큼 빨리 줄어듦
 }
 
--- 굽기: 타고 있는 모닥불이나 난로 옆에서 날고기를 익힘
+-- 굽기: 타고 있는 모닥불이나 난로 옆에서 날고기, 물고기, 옥수수, 감자를 익힘
 GameConfig.Cooking = { Seconds = 4 } -- 한 칸에 든 것을 한꺼번에 굽는 데 걸리는 시간 (초)
 
 -- 모닥불(코드 이름은 Boiler): 모두가 함께 지키는 열원
@@ -140,16 +150,16 @@ GameConfig.Pickup = {
 	DefaultWeight = 1,         -- 무게가 없는 것 (베리 덤불)
 }
 
--- 설원과 보관함에서 식량이 나올 때 어떤 음식인지의 비중. 채워지는 허기는 ItemCatalog 의 Hunger
+-- 설원과 보관함에서 식량이 나올 때 어떤 음식인지의 비중. 채워지는 포만감은 ItemCatalog 의 Hunger
 GameConfig.FoodWeights = { Snack = 20, Cracker = 20, EnergyBar = 18, Soda = 16, Cheese = 13, CannedFood = 13 }
 
 -- 베리 덤불: 나무숲에서만 매일 아침 새로 생김. 찾을 확률은 자연지식 스킬
 -- Base 와 PerPlayer 는 가까운 숲 전체의 수, PerValley 는 골짜기 숲 한 곳마다 따로 나는 수
 GameConfig.Berries = { Base = 8, PerPlayer = 3, PerValley = 2, Amount = { 1, 3 } }
 
--- 소독이끼: 감염을 치료. 동굴 안에서만 매일 아침 새로 생김 (동굴마다 고르게)
+-- 소독이끼: 상처 감염을 치료. 동굴 안에서만 매일 아침 새로 생김 (동굴마다 고르게)
 GameConfig.Moss = { Base = 9, PerPlayer = 2 } -- 동굴이 9개라서 Base 가 9면 동굴마다 적어도 하나
--- 항생버섯: 기생충을 치료. 나무숲에서만 매일 아침 새로 생김. 따서 얻을 확률은 자연지식 스킬
+-- 항생버섯: 날것을 먹고 걸린 감염을 치료. 나무숲에서만 매일 아침 새로 생김. 따서 얻을 확률은 자연지식 스킬
 GameConfig.Mushroom = { Base = 6, PerPlayer = 2, PerValley = 1 } -- 뜻은 Berries 와 같음
 
 -- 나뭇가지: 부목, 화살, 활의 재료. 새 판을 시작할 때 나무마다 Chance 확률로 아래에 하나 놓임
@@ -161,11 +171,18 @@ GameConfig.Stones = { Base = 20, PerPlayer = 6 }
 
 -- 동물. 행동은 AnimalService, 모양은 ReplicatedStorage 의 AnimalShapes
 GameConfig.Animals = {
-	Count = 22,                -- 함께 돌아다니는 수. 매일 아침 모자란 만큼 다시 생김
+	Count = 150,               -- 섬 전체에서 함께 돌아다니는 수. 매일 아침 모자란 만큼 다시 생김
 	PlaneRadius = 60,          -- 비행기에서 이 거리 안으로는 오지 못함 (안전한 곳)
 	WanderRadius = 220,        -- 비행기에서 이 거리 안으로는 배회하지 않음. NearPlane 인 동물(토끼)은 예외 (쫓거나 도망칠 때는 들어올 수 있음)
-	MinDistance = 100,         -- 생기는 곳의 비행기에서 떨어진 거리
-	MaxDistance = 450,
+	MinDistance = 100,         -- 생기는 곳이 비행기에서 떨어지는 최소 거리
+	Spawn = {                  -- 생기는 곳 (스터드). 곰은 동굴 근처, 늑대는 숲 근처, 초식동물은 섬 안쪽에 많고 해변 근처에는 적게
+		Cave = { 55, 140 },    -- 곰: 동굴 입구에서 떨어진 거리 { 최소, 최대 }
+		Forest = { 5, 40 },    -- 늑대: 숲의 나무에서 떨어진 거리 { 최소, 최대 }
+		Inland = 450,          -- 초식동물: 해안에서 이만큼 안쪽부터 많이 생김
+		Beach = { Inland = 90, Chance = 0.4 }, -- 초식동물: 위의 Inland 보다 해변 쪽. 해안에서 Inland 만큼 안쪽부터, 섬 안쪽의 Chance 배로 드물게 생김 (0 이면 안 생김)
+		PredatorDistance = 250, -- 초식동물: 늑대와 곰에게서 이만큼은 떨어진 곳
+		PlayerDistance = 80,   -- 모든 동물: 사람 바로 옆에는 생기지 않음
+	},
 	WarnSeconds = 10,          -- 늑대와 곰이 위협하다가 공격하기까지 (초)
 	TrackSpacing = 7,          -- 발자국 간격 (스터드)
 	TrackCount = 12,           -- 한 마리가 남기는 발자국 수 (오래된 것부터 지워짐)
@@ -173,6 +190,7 @@ GameConfig.Animals = {
 	CarcassSlots = 8,
 	MeleeRange = 8,            -- 손에 든 도구로 때릴 수 있는 거리
 	WearPerHit = 1,            -- 쏘거나 때릴 때 닳는 내구도
+	Gunshot = { Range = 260, Seconds = 6 }, -- 총소리: 쏜 사람에게서 이 거리 안의 동물이 이 시간(초) 동안 반대쪽으로 달아남. 활은 조용함
 	Hunt = {                   -- 늑대와 곰이 초식동물을 사냥
 		Range = 70,            -- 이 거리 안의 초식동물을 노림
 		ChaseSeconds = 14,     -- 이 시간 안에 못 잡으면 포기 (Kinds 에 ChaseSeconds 가 있으면 그 값을 씀)
@@ -182,7 +200,7 @@ GameConfig.Animals = {
 	},
 	-- HuntSpeed, HuntDamage: 초식동물을 쫓는 속도와 한 번에 주는 피해
 	-- Weight: 생길 비중, Range: 도망형은 사람과 육식동물을 알아채고 달아나는 거리 (돌아다니기만 하는 육식동물은 절반) / 늑대와 곰은 위협하는 거리, Loot: { 최소, 최대 }
-	-- MinDistance, MaxDistance: 이 동물이 생기는 거리 (시작 지점인 비행기에서. 생략하면 위의 값)
+	-- MinDistance: 비행기에서 이만큼은 떨어진 곳에 생김 (생략하면 위의 값), Near: 생기는 곳 ("Cave" 동굴, "Forest" 숲. 생략하면 섬 전체. 해변 근처에는 적게)
 	-- Damage 가 있으면 사람을 공격함. Reach: 닿는 거리, AttackCooldown: 공격 간격 (초)
 	Kinds = {
 		Pheasant = { Name = "꿩", Weight = 24, MinDistance = 220, HP = 12, WalkSpeed = 4, RunSpeed = 17, Range = 84, TrackSize = 0.6, Loot = { Meat = { 1, 1 }, Feather = { 2, 4 } } },
@@ -190,12 +208,12 @@ GameConfig.Animals = {
 		Deer = { Name = "사슴", Weight = 20, MinDistance = 220, HP = 70, WalkSpeed = 5, RunSpeed = 20, Range = 120, TrackSize = 1.4, Loot = { Meat = { 2, 4 }, Hide = { 1, 2 } } },
 		Reindeer = { Name = "순록", Weight = 14, MinDistance = 220, HP = 100, WalkSpeed = 5, RunSpeed = 19, Range = 105, TrackSize = 1.6, Loot = { Meat = { 3, 5 }, Hide = { 2, 3 } } },
 		Wolf = {
-			Name = "늑대", Weight = 9, HP = 60, WalkSpeed = 6, RunSpeed = 18, Range = 40, TrackSize = 1.2, Loot = { Meat = { 1, 2 }, Hide = { 1, 2 } },
-			MinDistance = 300, MaxDistance = 600, Pack = { 2, 3 }, CallRange = 130, WarnDistance = 18, HuntSpeed = 25, HuntDamage = 20, ChaseSeconds = 30, Damage = 10, Reach = 5, AttackCooldown = 1.5,
+			Name = "늑대", Weight = 5, HP = 60, WalkSpeed = 6, RunSpeed = 18, Range = 40, TrackSize = 1.2, Loot = { Meat = { 1, 2 }, Hide = { 1, 2 } },
+			Near = "Forest", MinDistance = 300, Pack = { 2, 3 }, CallRange = 130, WarnDistance = 18, HuntSpeed = 25, HuntDamage = 20, ChaseSeconds = 30, Damage = 10, Reach = 5, AttackCooldown = 1.5,
 		},
 		Bear = {
-			Name = "곰", Weight = 7, HP = 220, WalkSpeed = 4, RunSpeed = 27, Range = 35, TrackSize = 2, Loot = { Meat = { 4, 6 }, Hide = { 3, 4 } },
-			MinDistance = 300, MaxDistance = 600, WarnDistance = 22, HuntSpeed = 27, HuntDamage = 70, ChaseSeconds = 30, Damage = 35, Reach = 6, AttackCooldown = 1,
+			Name = "곰", Weight = 4, HP = 220, WalkSpeed = 4, RunSpeed = 27, Range = 35, TrackSize = 2, Loot = { Meat = { 4, 6 }, Hide = { 3, 4 } },
+			Near = "Cave", MinDistance = 300, WarnDistance = 22, HuntSpeed = 27, HuntDamage = 70, ChaseSeconds = 30, Damage = 35, Reach = 6, AttackCooldown = 1,
 			Charge = { Overrun = 14, Rest = 2.5 }, -- 돌진할 때 사람을 지나쳐 가는 거리, 돌진 뒤 쉬는 시간 (초)
 		},
 	},
@@ -231,8 +249,18 @@ GameConfig.Camp = {
 GameConfig.Inventory = {
 	Slots = 20,                -- 5 x 4 칸
 	UseDistance = 12,          -- 가방에서 땔감이나 성냥을 사용할 때 불이 이 안에 있어야 함
-	Start = { Match = 1, Bullet = 20 }, -- 판을 시작할 때 들어 있는 아이템 (성냥 1갑은 8회 사용)
+	Start = { Match = 1, Bullet = 20, FishingRod = 1, Bait = 10 }, -- 판을 시작할 때 가방에 들어 있는 아이템 (성냥 1갑은 8회 사용, 낚싯대는 장비 칸 3개가 차 있어 가방에)
 	StartBundles = { { "Wood", 200 }, { "Stone", 200 }, { "Branch", 20 }, { "Cloth", 20 } }, -- 시작할 때 주는 건축·제작 재료. 한 칸 최대 개수를 넘어도 한 칸에 모두 담음
+}
+
+-- 플레이어의 몸매 (BodyService). 이보다 굵은 부위만 이 굵기로 줄이고, 이미 가는 부위는 그대로 둠. 길이는 바뀌지 않음
+GameConfig.Body = {
+	IsSlim = true,             -- false 면 모두 아바타의 원래 몸매
+	MaxThickness = {           -- 부위마다의 가장 굵은 { 좌우 폭, 앞뒤 두께 } (스터드). 네모난 기본 아바타는 팔다리가 1, 몸통이 2 x 1
+		UpperArm = { 0.74, 0.74 }, LowerArm = { 0.7, 0.7 }, Hand = { 0.75, 0.78 },
+		UpperLeg = { 0.78, 0.8 }, LowerLeg = { 0.74, 0.76 }, Foot = { 0.8, 0.95 },
+		UpperTorso = { 1.8, 0.94 }, LowerTorso = { 1.8, 0.94 },
+	},
 }
 
 -- 옷의 효과 (옷마다의 능력치는 ReplicatedStorage 의 ClothingCatalog 에 있음)
@@ -261,7 +289,8 @@ GameConfig.Aiming = {
 GameConfig.Gear = {
 	Start = { Gear1 = "Axe", Gear2 = "Rifle", Gear3 = "Hammer" }, -- 판을 시작할 때 장착하고 있는 장비 (장착 칸 = 아이템 Id)
 	StartHeld = "Gear1",       -- 시작할 때 손에 들고 있는 칸 ("" 이면 빈손)
-	Weights = { Torch = 30, Knife = 22, Hammer = 18, Axe = 16, Pistol = 9, Rifle = 5, FineRifle = 2 }, -- 보관함에서 장비가 나올 때 어떤 것인지의 비중
+	Weights = { Torch = 30, Knife = 22, Hammer = 18, Axe = 16, Pistol = 9, Rifle = 7, Bow = 8, FishingRod = 14 }, -- 보관함에서 장비가 나올 때 어떤 종류인지의 비중
+	TierWeights = { 50, 28, 14, 6, 2 }, -- 보관함에서 나온 장비가 1~5등급일 비중
 }
 
 -- 나무 베기: 도끼를 손에 들고 나무 앞에서 클릭
@@ -274,6 +303,71 @@ GameConfig.Chopping = {
 	WearPerHit = 1,            -- 나무를 한 번 칠 때 닳는 도끼 내구도
 }
 
+-- 낚시: 낚싯대를 손에 들고 바닷물이나 얼어붙은 호수·강의 얼음 구멍을 클릭. 구멍은 도끼나 망치로 얼음을 쳐서 뚫음. 레벨별 효과는 ReplicatedStorage 의 SkillCatalog
+GameConfig.Fishing = {
+	MinRange = 5,              -- 찌를 던지는 가장 가까운 거리 (스터드)
+	SeaRange = 34,             -- 바다에서 찌를 던질 수 있는 거리
+	IceRange = 13,             -- 얼음 구멍에 찌를 넣을 수 있는 거리
+	SeaDrop = 32,              -- 물보다 이만큼 높은 곳까지 (부두와 낮은 바위)
+	IceDrop = 9,               -- 얼음은 바로 옆에 서야 함
+	HoleHits = 5,              -- 구멍 하나를 뚫으려고 도끼나 망치로 치는 횟수
+	HoleWear = 1,              -- 얼음을 한 번 칠 때 닳는 도끼·망치 내구도
+	HoleReach = { 4.5, 3.2, 6 }, -- 캐릭터 앞의 이 거리에 있는 얼음을 침 (앞의 값부터 찾음)
+	HoleSeconds = 360,         -- 뚫은 구멍이 다시 얼어 막히는 시간. 그 전에는 누구나 쓸 수 있음 (초. 60초를 게임 속 한 시간으로 쳐서 여섯 시간)
+	HoleCrackSeconds = 5,      -- 다 뚫지 않고 치다 만 자국이 사라지는 시간. 마지막으로 친 때부터 (초)
+	HoleShrinkSeconds = 60,    -- 막히기 전 이 시간 동안 구멍이 서서히 작아짐 (초. 다섯 시간째부터 여섯 시간째까지)
+	HoleEndScale = 0.5,        -- 막혀서 사라지기 직전의 크기 (0.5 = 처음의 절반)
+	HoleSpacing = 4,           -- 구멍끼리 떨어지는 가장 가까운 거리. 이보다 가까운 곳을 치면 치던 자리를 이어서 침
+	BiteSeconds = { 7, 16 },   -- 미끼가 있을 때 입질까지 기다리는 시간 { 최소, 최대 } (레벨이 오르면 짧아짐)
+	NoBaitScale = 2,           -- 미끼가 없으면 이만큼 오래 걸림
+	Baits = { Sea = { "Shrimp", "Bait", "FancyBait" }, Ice = { "Bait", "FancyBait" } }, -- 물의 종류마다 쓸 수 있는 미끼. 플레이어가 고른 것만 씀
+	FancyShrimpChance = 0.01,  -- 민물에서 챌 때마다 고급 새우가 낚일 확률. 가방에 들어가지 않고 화려한 미끼(FancyBait)가 1개 늘어남
+	Shrimp = { BigBonus = 0.25, GiantScale = 3 }, -- 민물새우 미끼: 큰 것이 낚일 확률에 더하는 값, 아주 큰 것(IsGiant)의 비중 배율
+	Chest = {                  -- 낚시로 건지는 상자 (뽑는 규칙은 ChestLoot). 건질 확률은 SkillCatalog 의 GetFishingChestChance (낚시기술 9레벨부터)
+		TestAlways = false,    -- 테스트용: true 면 레벨과 상관없이 챌 때마다 상자가 나옴 (Studio 에서만)
+		Items = { 0, 1 },      -- 들어 있는 물건 수 { 최소, 최대 }
+		EmptySeaweed = { 1, 3 }, -- 물건이 0개면 대신 들어 있는 해초 수 { 최소, 최대 }
+		Tier4Chance = 0.01,    -- 첫 번째 물건이 4등급일 확률
+		ToolChance = 0.1,      -- 첫 번째 물건이 도구(종류는 Gear.Weights 의 비중)일 확률. 아니면 옷. 화려한 상자도 같음
+		Tiers = { 40, 30, 20 }, -- 4등급이 아닐 때의 1~3등급 비중
+		OtherTiers = { 60, 40 }, -- 두 번째 물건부터(옷)의 1~2등급 비중. Items 의 최대가 1이면 쓰이지 않음
+		-- 화려한 상자: 화려한 미끼로만 건짐 (FancyBait)
+		-- 언제나 2등급 이상의 옷이나 도구 1개 + 음식이나 요리 1개
+		FancyTier5Chance = 0.01, -- 그 옷이나 도구가 5등급일 확률
+		FancyTier4Chance = 0.1, -- 그 옷이나 도구가 4등급일 확률
+		FancyTiers = { [2] = 30, [3] = 20 }, -- 4등급도 5등급도 아닐 때의 등급 비중
+		FancyDishChance = 0.5, -- 먹을 것이 요리(제작법의 요리 전부, 똑같은 확률)일 확률. 아니면 음식(FoodWeights 의 비중)
+		VanishSeconds = 120,   -- 두 상자 모두 안에 물건이 남아 있어도 이 시간이 지나면 사라짐 (초. 60초를 게임 속 한 시간으로 쳐서 두 시간)
+	},
+	HookSeconds = 1.6,         -- 입질이 온 뒤 이 안에 클릭해야 함 (초)
+	MoveLimit = 3,             -- 던진 자리에서 이만큼 움직이면 줄을 거둠
+	WearPerHook = 1,           -- 물고기를 챌 때마다 닳는 낚싯대 내구도
+	-- 물의 종류마다 낚이는 것. 한 번에 하나씩. 먼저 작은 것(Small)과 큰 것(Big) 중에서 정하고(낚시기술 레벨), 그 안에서 Weight 비중으로 고름
+	-- Unit: 세는 말 (생략하면 "마리"), IsGiant: 민물새우를 미끼로 쓰면 더 잘 낚이는 아주 큰 물고기
+	Fish = {
+		Sea = { -- 바다
+			Small = { { Id = "Herring", Weight = 65 }, { Id = "Seaweed", Weight = 35, Unit = "줄기" } },
+			Big = {
+				{ Id = "Cod", Weight = 35 }, { Id = "Octopus", Weight = 22 }, { Id = "Lobster", Weight = 18 }, { Id = "Yellowtail", Weight = 15 },
+				{ Id = "Tuna", Weight = 6, IsGiant = true }, { Id = "Marlin", Weight = 4, IsGiant = true },
+			},
+		},
+		Ice = { -- 언 호수와 강 (민물)
+			Small = { { Id = "Smelt", Weight = 40 }, { Id = "Crucian", Weight = 25 }, { Id = "Shrimp", Weight = 35 } },
+			Big = { { Id = "Trout", Weight = 45 }, { Id = "Carp", Weight = 30 }, { Id = "Eel", Weight = 25 } },
+		},
+	},
+}
+-- 맵 에디터로 만든 물(Pond)도 민물이라 언 호수와 똑같음. 얼지 않아서 구멍은 필요 없음
+GameConfig.Fishing.Baits.Pond = GameConfig.Fishing.Baits.Ice
+GameConfig.Fishing.Fish.Pond = GameConfig.Fishing.Fish.Ice
+
+-- 화려한 미끼: Robux 로 사는 개발자 상품. 달고 낚으면 반드시 화려한 상자가 나옴 (BaitService)
+GameConfig.FancyBait = {
+	ProductId = 0,             -- Creator Hub 에서 만든 개발자 상품의 번호. 0 이면 실제 게임에서는 팔지 않고, Studio 에서는 테스트용으로 공짜로 받음
+	Amount = 5,                -- 한 번 살 때 받는 개수
+}
+
 -- 손에 드는 장비는 맞히거나 쏠 때마다 닳고, 내구도가 0이 되면 부서져 없어짐. 이 비율 이하로 남으면 한 번 알려 줌
 GameConfig.GearLowRatio = 0.1
 
@@ -284,7 +378,7 @@ GameConfig.Knockout = {
 	CprRange = 8,              -- 심폐소생술을 할 수 있는 거리 (스터드)
 	Health = 20,               -- 깨어난 뒤 HP
 	MinWarmth = 40,            -- 깨어난 뒤 최소 체온 (Health.ColdBelow 보다 커야 바로 HP가 줄지 않음)
-	MinHunger = 20,            -- 깨어난 뒤 최소 허기 (Health.HungryBelow 보다 커야 함)
+	MinHunger = 20,            -- 깨어난 뒤 최소 포만감 (Health.HungryBelow 보다 커야 함)
 }
 
 GameConfig.World = {
@@ -301,9 +395,10 @@ GameConfig.World = {
 		Count = 26,
 		Near = 3,              -- 이 가운데 비행기 근처(NearDistance 안)에 생기는 숲의 수. 나머지는 섬 전체에 고르게
 		NearDistance = 450,
-		Trees = { 18, 34 },    -- 숲 하나의 나무 수 { 최소, 최대 }
+		Trees = { 14, 27 },    -- 숲 하나의 나무 수 { 최소, 최대 }
 		Radius = { 35, 65 },   -- 숲의 반지름
 		Spacing = 7,           -- 나무 사이의 최소 거리
+		ConiferChance = 0.35,  -- 자동 배치에서 숲이 눈 덮인 침엽수 숲이 될 확률 (맵 에디터로 저장한 맵에서는 쓰지 않음)
 		MinDistance = 180,     -- 가장 가까운 숲의 가운데가 비행기에서 떨어진 거리
 		Valley = 16,           -- 높은 언덕(Landscape.TallHills) 사이의 골짜기에 더 생기는 숲의 수 (Count 와 별도)
 		ValleyDepth = 14,      -- 둘레의 언덕보다 평균 이만큼 낮은 곳을 골짜기로 봄
@@ -314,7 +409,7 @@ GameConfig.World = {
 	},
 	-- 임시: 캐릭터가 시작하는 자리 (섬 가운데 분지, 호수와 온천 사이). 비행기 옆에서 시작하게 되돌리려면 이 줄을 지우거나 nil 로
 	TemporarySpawn = { X = -60, Z = -1650 },
-	LoneTrees = 35,            -- 숲 밖에 1~2그루씩 따로 서 있는 자리 수
+	LoneTrees = 28,            -- 숲 밖에 1~2그루씩 따로 서 있는 자리 수
 }
 
 -- 지형: 산·언덕·강·호수·분지·동굴 (비행기가 (0, 0). 단위: 스터드)
@@ -386,7 +481,7 @@ GameConfig.Springs = {
 	DrySeconds = 180,          -- 다 젖은 옷이 온천 밖에서 마르는 시간 (초)
 	FireDryScale = 3,          -- 모닥불·난로 곁에서는 이만큼 빨리 마름
 	DizzyFrom = 50,            -- 젖은 정도가 이 값을 넘도록 머물면 어지러워짐 (SoakSeconds 가 120 이면 60초)
-	DizzyHungerScale = 3,      -- 어지러운 동안 허기가 줄어드는 배율
+	DizzyHungerScale = 3,      -- 어지러운 동안 포만감이 줄어드는 배율
 }
 
 -- 마을: 부서진 집(Houses 채)이 가운데를 바라보며 둥글게 모여 있음. 한 채뿐이면 외딴집
@@ -417,10 +512,11 @@ GameConfig.Tower = {
 	Height = 120,              -- 송신탑의 높이
 }
 
--- 부서진 집: 걸어서 바로 들어감. 난로와 떼어 낼 수 있는 창문·가구가 있음
+-- 집: 걸어서 바로 들어감. 온전한 집은 맵 에디터로만 놓음. 난로와 떼어 낼 수 있는 창문·가구가 있음
 GameConfig.Houses = {
 	Scale = 1.3,               -- 집 크기 배율 (1 = 가로 18, 벽 높이 9, 세로 16 스터드). 가구와 창문 크기는 그대로. 1.5 까지 권장
-	WarmthBonus = 5,           -- 불을 안 피워도 안쪽은 바깥보다 이만큼 따뜻함 (도)
+	WarmthBonus = 5,           -- 부서진 집은 불을 안 피워도 안쪽이 바깥보다 이만큼 따뜻함 (도)
+	WholeWarmthBonus = 10,     -- 부서지지 않은 온전한 집은 이만큼
 	StoveHeatGain = 3,         -- 불 켜진 난로가 초당 올려 주는 체온 (모닥불은 Survival.HeatGain)
 	StoveSecondsPerWood = 30,  -- 땔감 하나로 타는 시간 (초). 처음에는 모두 꺼져 있음
 	StoveMaxSeconds = 120,     -- 난로에 채울 수 있는 최대 시간 (초)
@@ -432,13 +528,22 @@ GameConfig.Coast = {
 	OfficeWarmth = 5,          -- 등대 밑 사무실 안은 바깥보다 이만큼 따뜻함 (부서진 집과 같음)
 	Radius = 66,               -- 평평하게 고르는 땅의 반지름
 	Inland = 85,               -- 시설 가운데가 해안선에서 안쪽으로 들어온 거리
-	BonusAmount = { 2, 4 },    -- 공장 보관함에 더 들어가는 아이템 수 (통조림 공장은 통조림, 고래공장은 고철)
+	BonusAmount = { 2, 4 },    -- 공장 보관함에 더 들어가는 아이템 수 (통조림 공장은 통조림, 생선 공장은 고철)
 	Sites = {                  -- Angle: 섬 가운데에서 본 방향 (도, 0 = +X, 90 = +Z). 산과 강을 피해 고른 자리
 		{ Kind = "Cannery", Angle = 18 },
 		{ Kind = "Lighthouse", Angle = 99, Height = 26 }, -- Height: 땅을 이만큼 높여 언덕 위에 세움. 바다 쪽은 바위 절벽이 됨
 		{ Kind = "Homes", Angle = 124 }, -- 등대지기 집과 컨테이너만 모여 있는 자리
-		{ Kind = "Whale", Angle = 243 },
+		{ Kind = "Fish", Angle = 243 },
 	},
+}
+
+-- 통조림 공장에 남은 통조림과 도끼로 부수는 나무 궤짝. 새 판마다 다시 채워짐
+GameConfig.Cannery = {
+	BeltCans = 7,              -- 벨트 위에 놓이는 통조림 수
+	FloorCans = 13,            -- 바닥에 흩어진 통조림 수
+	CrateHits = 3,             -- 궤짝 하나를 부수는 도끼질 횟수
+	CrateRange = 7,            -- 이 거리 안의 궤짝만 칠 수 있음 (스터드)
+	CansPerCrate = { 3, 5 },   -- 궤짝 하나에서 떨어지는 통조림 { 최소, 최대 }
 }
 
 -- 집에서 떼어 옮기는 창문과 가구
@@ -481,11 +586,79 @@ GameConfig.Containers = {
 	Kinds = {                  -- Capacity: 격자 칸 수, Clothes: Loot 와 별도로 반드시 들어가는 옷 수 { 최소, 최대 }
 		Cabinet = { Name = "캐비닛", Capacity = 12 },
 		Drawers = { Name = "서랍장", Capacity = 8 },
-		Suitcase = { Name = "여행가방", Capacity = 8, Clothes = { 1, 2 } },
+		Suitcase = { Name = "여행가방", Capacity = 8, Scale = 1.5, --[[ 모양의 크기 배율 ]] Clothes = { 1, 2 } },
 		Chest = { Name = "상자", Capacity = 16 },
+		FishedChest = { Name = "건져 올린 상자", Capacity = 4 }, -- 낚시로 건짐 (Fishing.Chest). 다 꺼내거나 시간이 지나면 사라짐
+		FancyChest = { Name = "화려한 상자", Capacity = 4 }, -- 화려한 미끼로 건짐. 다 꺼내거나 시간이 지나면 사라짐
 		Sled = { Name = "썰매", Capacity = 4, StackScale = 1 }, -- 제작으로 만듦. 아이템과 떼어 온 창문·가구를 실음 (가구는 한 칸에 하나)
 		SharedChest = { Name = "공용상자", Capacity = 20, StackScale = 10 }, -- 건축으로 만듦. 건축 재료와 떼어 온 창문·가구만 들어가고, StackScale: 한 칸에 가방의 몇 배까지 겹치는지 (땔감 50, 돌 100, 창문과 가구 10)
 	},
+}
+
+-- 맵 에디터로 놓는 밭과 풀밭
+GameConfig.Fields = {
+	MaxRadius = 150, -- 가운데에서 꼭짓점까지의 가장 먼 거리 (스터드)
+	MinArea = 60,    -- 가장 작은 넓이 (제곱 스터드)
+	-- 작물마다의 간격 (스터드). Spacing: 이랑을 따라 포기 사이, Row: 이랑 사이. 줄이면 포기가 많아지고 느려짐
+	-- Yield: 익은 한 포기에 달리는 개수 { 최소, 최대 }. 거두면 그만큼 얻음
+	Crops = {
+		Corn = { Spacing = 7.5, Row = 9, Yield = { 1, 2 } },
+		Potato = { Spacing = 6.5, Row = 9, Yield = { 1, 3 } },
+		Carrot = { Spacing = 4.75, Row = 9, Yield = { 1, 1 } },
+	},
+	EmptyChance = 0.07,   -- 드문드문 비어 있는 자리의 비율
+	MaxCrops = 500,       -- 밭 하나의 최대 포기 수. 넓은 밭은 이 수에 맞춰 포기 사이를 넓힘
+	RipeEvery = 5,        -- 이만큼의 포기 가운데 하나만 익어서 거둘 수 있음 (1 이면 모두). 나머지는 시든 풍경
+	HarvestSeconds = 0.8, -- 한 포기를 거두는 데 걸리는 시간 (초)
+	RegrowDays = 3,       -- 거둔 자리에 이만큼의 아침이 지나면 다시 자람. 새 판에는 모두 다시 자람
+}
+
+-- 맵 에디터의 "지형" 탭으로 바꾸는 땅. 종류를 더하면 클라이언트 MapEditor 의 KINDS 에도 한 줄 더할 것
+GameConfig.Terrain = {
+	-- 바닥 재질만 바꾸는 종류. Color: 그 재질의 색 (섬 전체의 같은 재질에 함께 적용됨. 없으면 LandscapeBuilder 가 정한 색 그대로)
+	Floors = {
+		FloorStone = { Material = Enum.Material.Cobblestone, Color = Color3.fromRGB(122, 126, 134) }, -- 돌바닥
+		FloorConcrete = { Material = Enum.Material.Concrete, Color = Color3.fromRGB(142, 145, 148) },
+		FloorAsphalt = { Material = Enum.Material.Asphalt, Color = Color3.fromRGB(62, 65, 72) },
+		FloorBrick = { Material = Enum.Material.Brick, Color = Color3.fromRGB(128, 74, 62) },
+		FloorWood = { Material = Enum.Material.WoodPlanks, Color = Color3.fromRGB(122, 92, 66) },
+		FloorSand = { Material = Enum.Material.Sand, Color = Color3.fromRGB(186, 170, 138) },
+		FloorSoil = { Material = Enum.Material.Ground },
+		FloorRock = { Material = Enum.Material.Rock },
+		FloorSnow = { Material = Enum.Material.Snow }, -- 바위가 드러난 곳이나 다른 바닥 위를 다시 눈으로 덮을 때
+	},
+	Water = {
+		Depth = 8,             -- 물의 깊이 (스터드)
+		Edge = 12,             -- 물가에서 바닥까지 내려가는 비탈의 너비 (좁은 영역은 더 좁아짐)
+		MinInner = 8,          -- 영역 안에 들어가는 원의 반지름이 이보다 작으면 놓을 수 없음
+		MaxSlope = 20,         -- 물가의 높이 차이가 이보다 크면 놓을 수 없음 (수면은 가장 낮은 물가에 맞춰 평평함)
+	},
+	Cliff = {
+		-- 섬 가운데 쪽 테두리가 절벽 위, 바깥쪽 테두리가 절벽 아래
+		Height = 24,           -- 절벽의 가장 낮은 높이. 비탈이 이보다 가파르면 높은 쪽 땅을 그대로 잇고, 모자라면 위쪽 땅이 이만큼 되도록 올라옴
+		BackSlope = 5,         -- 올라온 땅이 절벽 뒤로 완만하게 이어지는 너비 (올라온 높이의 몇 배. 클수록 완만하지만 넓은 땅이 바뀜)
+		Fade = 80,             -- 올라온 절벽이 양 끝에서 서서히 낮아지는 길이
+		Edge = 6,              -- 절벽 면의 너비 (작을수록 가파름)
+		MinInner = 6,
+	},
+	RockMountain = {           -- 바위산: 그린 모양 전체가 원래 땅보다 솟음. 둘레는 모두 바위 면
+		Height = 24,           -- 솟는 높이. 바위산끼리 겹쳐 그리면 그만큼 더 높아짐
+		Edge = 6,              -- 둘레의 바위 면의 너비 (작을수록 가파름)
+		MinInner = 6,
+	},
+}
+
+-- 지금 스테이지의 이름. 맵 에디터로 저장한 배치를 스테이지마다 따로 둠 (MapLayouts 폴더의 파일 이름, 영어로)
+GameConfig.Stage = "Island"
+
+-- 맵 에디터 (Studio 에서만. M 키). 저장한 배치는 MapLayout
+GameConfig.MapEditor = {
+	MapCells = 460,            -- 지도 그림의 한 변 칸 수 (클수록 자세하지만 처음 열 때 오래 걸림. 1024 까지)
+	PadRadius = { House = 17, WholeHouse = 17, Home = 13 }, -- 건물을 옮긴 자리에서 평평하게 고르는 땅의 반지름 (부서진 집, 온전한 집, 주거용 컨테이너)
+	PadEdge = 22,              -- 그 둘레에서 원래 땅과 완만하게 이어지는 너비
+	AreaPerTree = 200,         -- 영역으로 심을 때 나무 한 그루가 차지하는 넓이 (제곱 스터드. 작을수록 빽빽함. 나무 사이의 최소 거리는 World.Forests.Spacing)
+	WatcherPort = 34874,       -- tools/save_map.py --watch 가 켜져 있는지 물어보는 포트 (그 파일의 PORT 와 같아야 함)
+	ForestTrees = 8,           -- 영역에 이만큼 넘게 심으면 새 숲으로 침 (베리와 버섯이 날 수 있음)
 }
 
 return GameConfig

@@ -2,7 +2,7 @@
 -- 로컬 파일: src/client/SurvivalHUD.client.luau
 --
 -- 생존 화면 표시 (표시만. 계산은 모두 서버)
---   위: 버틴 밤·낮밤 남은 시간·기온·날씨·바람을 한 줄로 (화살표는 지금 보는 방향 기준으로 바람이 불어 가는 쪽) / 왼쪽 아래: HP·체온·허기·피로도, 그 위에 디버프 아이콘(부상, 오른쪽 클릭하면 치료 아이템 목록)
+--   위: 버틴 밤·낮밤 남은 시간·기온·날씨·바람을 한 줄로 (화살표는 지금 보는 방향 기준으로 바람이 불어 가는 쪽) / 왼쪽 아래: HP·체온·포만감·기력, 그 위에 디버프 아이콘(부상과 배고픔, 오른쪽 클릭하면 치료 아이템이나 음식 목록)
 --   F 키: 가방의 음식 먹기 (버튼 없음). 오른쪽 아래의 버튼들은 SkillUI, EquipmentUI, InventoryUI 가 만듦
 --   추울수록 화면 가장자리에 서리, 가운데 위에 알림
 
@@ -76,15 +76,18 @@ debuffLayout.SortOrder = Enum.SortOrder.LayoutOrder
 debuffLayout.Padding = UDim.new(0, 7)
 debuffLayout.Parent = debuffRow
 
+local EFFECT_WIDTH = 112 -- 효과 설명이 있는 아이콘이 더 넓어지는 너비
 local debuffs = {}
 for index, info in {
 	{ Id = "SevereWound", Name = "심각한 상처", Icon = "☠️", Color = Color3.fromRGB(239, 68, 68), Cures = { "Disinfectant", "Moss" } },
-	{ Id = "Infection", Name = "감염", Icon = "🦠", Color = Color3.fromRGB(163, 230, 53), Cures = { "Disinfectant", "Moss" } },
+	{ Id = "Infection", Name = "상처 감염", Icon = "🦠", Color = Color3.fromRGB(163, 230, 53), Cures = { "Disinfectant", "Moss" } },
 	{ Id = "Bleeding", Name = "출혈", Icon = "🩸", Color = Color3.fromRGB(248, 113, 113), Cures = { "Cloth", "Bandage" } },
 	{ Id = "Fracture", Name = "골절", Icon = "🦴", Color = Color3.fromRGB(251, 191, 36), Cures = { "Splint" } },
-	{ Id = "Parasite", Name = "기생충", Icon = "🐛", Color = Color3.fromRGB(216, 160, 255), Cures = { "Antibiotic", "Mushroom" } },
+	{ Id = "Parasite", Name = "감염", Icon = "🐛", Color = Color3.fromRGB(216, 160, 255), Cures = { "Antibiotic", "Mushroom" } },
+	{ Id = "Starving", Name = "배고픔", Icon = "🍗", Color = Color3.fromRGB(251, 146, 60), IsHunger = true, -- 치료 아이템 대신 가방의 음식 목록이 나옴
+		Effects = { "⚡ 기력 소모 2배", "⚡ 기력 회복 절반" } }, -- 아이콘 오른쪽에 보이는 효과 설명. 배율은 GameConfig.Stamina 의 StarvingCost, StarvingRecover
 } do
-	local tile = makeLabel("Frame", Vector2.zero, UDim2.new(), UDim2.fromOffset(82, 80), nil, debuffRow)
+	local tile = makeLabel("Frame", Vector2.zero, UDim2.new(), UDim2.fromOffset(if info.Effects then 82 + EFFECT_WIDTH else 82, 80), nil, debuffRow)
 	tile.LayoutOrder = index
 	tile.Visible = false
 	local border = Instance.new("UIStroke")
@@ -92,7 +95,7 @@ for index, info in {
 	border.Color = info.Color
 	border.Parent = tile
 	local function addText(y: number, height: number, textSize: number, text: string): TextLabel
-		local label = makeLabel("TextLabel", Vector2.zero, UDim2.fromOffset(0, y), UDim2.new(1, 0, 0, height), textSize, tile)
+		local label = makeLabel("TextLabel", Vector2.zero, UDim2.fromOffset(0, y), UDim2.fromOffset(82, height), textSize, tile)
 		label.BackgroundTransparency = 1
 		label.Text = text
 		return label
@@ -101,10 +104,39 @@ for index, info in {
 	local nameText = addText(38, 18, 13, info.Name)
 	nameText.TextColor3 = info.Color
 	local cures = {}
-	for _, id in info.Cures do
+	for _, id in info.Cures or {} do
 		table.insert(cures, Inventory.Items[id].Icon)
 	end
-	addText(57, 18, 13, "치료 " .. table.concat(cures, " "))
+	addText(57, 18, if info.IsHunger then 11 else 13, if not info.IsHunger then "치료 " .. table.concat(cures, " ") elseif isTouch then "눌러서 먹기" else "오른클릭: 먹기")
+	local lossText: TextLabel? = nil
+	if info.Effects then
+		-- 효과 설명: 보이는 줄만 위아래 가운데에 모임
+		local effectList = Instance.new("Frame")
+		effectList.Position = UDim2.fromOffset(82, 0)
+		effectList.Size = UDim2.new(0, EFFECT_WIDTH - 6, 1, 0)
+		effectList.BackgroundTransparency = 1
+		effectList.Parent = tile
+		local effectLayout = Instance.new("UIListLayout")
+		effectLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		effectLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+		effectLayout.Padding = UDim.new(0, 3)
+		effectLayout.Parent = effectList
+		local function addEffect(order: number, text: string): TextLabel
+			local label = addText(0, 20, 13, text)
+			label.Size = UDim2.new(1, 0, 0, 20)
+			label.TextXAlignment = Enum.TextXAlignment.Left
+			label.LayoutOrder = order
+			label.Parent = effectList
+			return label
+		end
+		for line, effect in info.Effects do
+			addEffect(line, effect)
+		end
+		local label = addEffect(#info.Effects + 1, "") -- HP가 줄 때만 보임
+		label.TextColor3 = Color3.fromRGB(248, 113, 113)
+		label.Visible = false
+		lossText = label
+	end
 	-- 오른쪽 클릭(터치 기기는 누르기): 쓸 수 있는 치료 아이템 목록
 	local button = Instance.new("TextButton")
 	button.Size = UDim2.fromScale(1, 1)
@@ -119,7 +151,7 @@ for index, info in {
 	if isTouch then
 		button.Activated:Connect(openMenu)
 	end
-	debuffs[info.Id] = { Tile = tile, Border = border, NameText = nameText }
+	debuffs[info.Id] = { Tile = tile, Border = border, NameText = nameText, LossText = lossText }
 end
 
 -- isUrgent 이면 테두리가 깜박임
@@ -132,7 +164,7 @@ local function setDebuff(id: string, isActive: boolean, isUrgent: boolean)
 	debuff.Border.Transparency = if isUrgent and os.clock() % 1 < 0.5 then 0.8 else 0
 end
 
--- 막대 (HP·체온·허기·피로도). index 가 작을수록 위
+-- 막대 (HP·체온·포만감·기력). index 가 작을수록 위
 local function makeBar(index: number, icon: string, name: string, color: Color3)
 	local back = Instance.new("Frame")
 	back.AnchorPoint = Vector2.new(0, 1)
@@ -171,8 +203,8 @@ local function makeBar(index: number, icon: string, name: string, color: Color3)
 end
 local setHP = makeBar(0, "❤️", "HP", Color3.fromRGB(74, 222, 128))
 local setWarmth = makeBar(1, "🌡️", "체온", Color3.fromRGB(248, 113, 113))
-local setHunger = makeBar(2, "🍖", "허기", Color3.fromRGB(251, 191, 36))
-local setFatigue = makeBar(3, "😪", "피로도", Color3.fromRGB(167, 139, 250)) -- 다른 막대와 반대로 가득 찰수록 나쁨
+local setHunger = makeBar(2, "🍖", "포만감", Color3.fromRGB(251, 191, 36))
+local setStamina = makeBar(3, "⚡", "기력", Color3.fromRGB(167, 139, 250))
 
 -- 서리: 네 가장자리에서 안쪽으로 옅어지는 푸른빛
 local frostGui = Instance.new("ScreenGui")
@@ -308,8 +340,8 @@ while true do
 		math.floor(player:GetAttribute("FeelsLike") or 0)))
 	setHunger(player:GetAttribute("Hunger") or 100, 100)
 	local resting = player:GetAttribute("Resting") or ""
-	local fatigue = player:GetAttribute("Fatigue") or 0
-	setFatigue(fatigue, 100, if resting ~= "" and fatigue > 0 then "  ▼" else "")
+	local stamina = player:GetAttribute("Stamina") or 100
+	setStamina(stamina, 100, if resting ~= "" and stamina < 100 then "  ▲" else "") -- ▲: 쉬면서 차는 중
 
 	local status = {}
 	if player:GetAttribute("Downed") then
@@ -319,13 +351,13 @@ while true do
 			else "🕯️ 이번 판이 끝날 때까지 깨어날 수 없음")
 	else
 		if resting ~= "" then
-			table.insert(status, if resting == "Bed" then "🛏️ 쉬는 중" else "😌 앉아서 쉬는 중")
+			table.insert(status, if resting == "Bed" then string.format("🛏️ 쉬는 중 +%d°C", player:GetAttribute("BedWarmth") or 0) else "😌 앉아서 쉬는 중")
 		end
-		if (player:GetAttribute("FatigueSlow") or 0) > 0 and resting == "" then
-			table.insert(status, string.format("🥱 지침 · 속도 -%d%%", player:GetAttribute("FatigueSlow")))
+		if (player:GetAttribute("StaminaSlow") or 0) > 0 and resting == "" then
+			table.insert(status, string.format("🥱 지침 · 속도 -%d%%", player:GetAttribute("StaminaSlow")))
 		end
 		if player:GetAttribute("SpringDizzy") then
-			table.insert(status, "😵‍💫 어지러움 · 허기가 빨리 줄어듦")
+			table.insert(status, "😵‍💫 어지러움 · 포만감이 빨리 줄어듦")
 		end
 		if (player:GetAttribute("Damp") or 0) >= 5 then
 			table.insert(status, string.format("💧 옷이 젖음 %d%%", player:GetAttribute("Damp")))
@@ -349,12 +381,17 @@ while true do
 	ProximityPromptService.Enabled = isAwake -- 기절하면 안내를 쓸 수 없음 (내 몸의 심폐소생술 안내도 숨김)
 	local infectedUntil = player:GetAttribute("InfectedUntil") or 0
 	local infectionLeft = math.max(0, math.ceil(infectedUntil - workspace:GetServerTimeNow()))
-	debuffs.Infection.NameText.Text = string.format("감염 %d:%02d", infectionLeft // 60, infectionLeft % 60) -- 심각한 상처가 되기까지
+	debuffs.Infection.NameText.TextSize = 11 -- 남은 시간까지 한 줄에 들어가게
+	debuffs.Infection.NameText.Text = string.format("상처 감염 %d:%02d", infectionLeft // 60, infectionLeft % 60) -- 심각한 상처가 되기까지
 	setDebuff("Infection", isAwake and infectedUntil > 0, infectionLeft <= 20)
 	setDebuff("SevereWound", isAwake and player:GetAttribute("SevereWound") == true, true)
 	setDebuff("Bleeding", isAwake and player:GetAttribute("Bleeding") == true, false)
 	setDebuff("Fracture", isAwake and player:GetAttribute("Fracture") == true, false)
 	setDebuff("Parasite", isAwake and player:GetAttribute("Parasite") == true, false)
+	local hungerLoss = player:GetAttribute("HungerLoss") or 0
+	debuffs.Starving.LossText.Visible = hungerLoss > 0
+	debuffs.Starving.LossText.Text = string.format("❤️ HP 초당 -%g", hungerLoss)
+	setDebuff("Starving", isAwake and player:GetAttribute("Starving") == true, hungerLoss > 0) -- HP가 줄 만큼 굶으면 깜박임
 
 	-- 체온 50부터 서리가 끼기 시작해 0에서 가장 진함
 	local frost = math.clamp(1 - warmth / 50, 0, 1) * 0.8

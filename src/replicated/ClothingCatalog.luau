@@ -3,22 +3,26 @@
 --
 -- 입을 수 있는 옷 목록을 만듦: 종류마다 1~5등급, 등급마다 3종
 --   Names 는 [등급][종] 순서. 1번째는 방한형, 2번째는 방풍형, 3번째는 튼튼형
---   능력치 = 종류의 기본값 x 등급 x 종의 배율 (방한은 어떤 종이든 높은 등급이 항상 더 높음)
+--   능력치 = 종류의 기본값 x 등급 x 종의 배율
+--   방한만 등급 대신 WARMTH_PER_TIER 를 곱하고 소수 첫째 자리까지 씀 (어떤 종이든 높은 등급이 항상 더 높음)
+--   모든 옷 칸(양말은 두 칸)을 같은 등급으로 입으면 방한 합계가 약 20 / 30 / 40 / 50 / 75
 --   Slots: 입을 수 있는 장착 칸 (양말은 두 칸 모두 가능)
 --   Salvage: 분해하면 나오는 재료. 이름에 가죽이나 모피가 들어가면 가죽, 나머지는 천
 --   Volume: 옷의 부피. 분해하면 나오는 재료의 개수이고, 재봉에 드는 천도 부피만큼 늘어남 (RecipeCatalog)
 -- 능력치가 게임에 주는 효과의 크기는 GameConfig.Clothing 에 있음
 
 local VARIANTS = {
-	{ Warmth = 1.08, Windproof = 0.85, Defense = 0.9, Durability = 0.95 }, -- 방한형
+	{ Warmth = 1.06, Windproof = 0.85, Defense = 0.9, Durability = 0.95 }, -- 방한형
 	{ Warmth = 1, Windproof = 1.25, Defense = 0.95, Durability = 1 }, -- 방풍형
-	{ Warmth = 0.92, Windproof = 1, Defense = 1.3, Durability = 1.25 }, -- 튼튼형
+	{ Warmth = 0.94, Windproof = 1, Defense = 1.3, Durability = 1.25 }, -- 튼튼형
 }
+local WARMTH_PER_TIER = { 1, 1.5, 2, 2.5, 3.75 } -- 1등급의 몇 배인지 (5등급 방한형을 다 입으면 최대인 약 80)
+local MIN_WARMTH = 1
 local BASE_DURABILITY, DURABILITY_PER_TIER = 60, 40
 
 local TYPES = {
 	{
-		Id = "Hat", Volume = 2, Slots = { "Hat" }, Icon = "🧢", Warmth = 5, Windproof = 4, Defense = 3,
+		Id = "Hat", Volume = 2, Slots = { "Hat" }, Icon = "🧢", Warmth = 1.1, Windproof = 4, Defense = 3,
 		Names = {
 			{ "낡은 털실 모자", "얇은 후드캡", "빛바랜 작업모" },
 			{ "두꺼운 비니", "귀덮개 모자", "캔버스 모자" },
@@ -28,7 +32,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Face", Volume = 1, Slots = { "Face" }, Icon = "🥽", Warmth = 3, Windproof = 6, Defense = 2,
+		Id = "Face", Volume = 1, Slots = { "Face" }, Icon = "🥽", Warmth = 1, Windproof = 6, Defense = 2,
 		Names = {
 			{ "천 마스크", "낡은 고글", "작업용 마스크" },
 			{ "털실 마스크", "스키 고글", "가죽 마스크" },
@@ -38,7 +42,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Neck", Volume = 1, Slots = { "Neck" }, Icon = "🧣", Warmth = 3, Windproof = 4, Defense = 1,
+		Id = "Neck", Volume = 1, Slots = { "Neck" }, Icon = "🧣", Warmth = 1, Windproof = 4, Defense = 1,
 		Names = {
 			{ "해진 목도리", "얇은 스카프", "면 손수건" },
 			{ "털실 목도리", "넥게이터", "캔버스 목가리개" },
@@ -48,7 +52,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Coat", Volume = 5, Slots = { "Coat" }, Icon = "🧥", Warmth = 10, Windproof = 12, Defense = 6,
+		Id = "Coat", Volume = 5, Slots = { "Coat" }, Icon = "🧥", Warmth = 8, Windproof = 12, Defense = 6,
 		Names = {
 			{ "낡은 모직 코트", "얇은 바람막이", "작업용 겉옷" },
 			{ "누빔 코트", "방수 바람막이", "캔버스 코트" },
@@ -58,7 +62,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Jumper", Volume = 4, Slots = { "Jumper" }, Icon = "🦺", Warmth = 7, Windproof = 4, Defense = 3,
+		Id = "Jumper", Volume = 4, Slots = { "Jumper" }, Icon = "🦺", Warmth = 1.5, Windproof = 4, Defense = 3,
 		Names = {
 			{ "보풀 난 점퍼", "얇은 집업", "작업용 점퍼" },
 			{ "플리스 점퍼", "방풍 집업", "데님 점퍼" },
@@ -68,7 +72,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Shirt", Volume = 2, Slots = { "Shirt" }, Icon = "👔", Warmth = 4, Windproof = 1, Defense = 1,
+		Id = "Shirt", Volume = 2, Slots = { "Shirt" }, Icon = "👔", Warmth = 1, Windproof = 1, Defense = 1,
 		Names = {
 			{ "해진 면 셔츠", "얇은 긴팔", "작업 셔츠" },
 			{ "플란넬 셔츠", "촘촘한 긴팔", "데님 셔츠" },
@@ -78,7 +82,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Gloves", Volume = 1, Slots = { "Gloves" }, Icon = "🧤", Warmth = 4, Windproof = 4, Defense = 3,
+		Id = "Gloves", Volume = 1, Slots = { "Gloves" }, Icon = "🧤", Warmth = 1, Windproof = 4, Defense = 3,
 		Names = {
 			{ "구멍 난 털장갑", "얇은 장갑", "목장갑" },
 			{ "털실 장갑", "스키 장갑", "작업용 장갑" },
@@ -88,7 +92,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "OuterPants", Volume = 4, Slots = { "OuterPants" }, Icon = "👖", Warmth = 6, Windproof = 8, Defense = 4,
+		Id = "OuterPants", Volume = 4, Slots = { "OuterPants" }, Icon = "👖", Warmth = 1.3, Windproof = 8, Defense = 4,
 		Names = {
 			{ "낡은 누빔 바지", "얇은 방수 바지", "작업용 덧바지" },
 			{ "솜 덧바지", "스키 바지", "캔버스 덧바지" },
@@ -98,7 +102,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Pants", Volume = 3, Slots = { "Pants" }, Icon = "👖", Warmth = 4, Windproof = 2, Defense = 2,
+		Id = "Pants", Volume = 3, Slots = { "Pants" }, Icon = "👖", Warmth = 1, Windproof = 2, Defense = 2,
 		Names = {
 			{ "해진 면바지", "얇은 운동복 바지", "낡은 청바지" },
 			{ "코듀로이 바지", "촘촘한 면바지", "두꺼운 청바지" },
@@ -108,7 +112,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Socks", Volume = 1, Slots = { "Socks1", "Socks2" }, Icon = "🧦", Warmth = 3, Windproof = 1, Defense = 1,
+		Id = "Socks", Volume = 1, Slots = { "Socks1", "Socks2" }, Icon = "🧦", Warmth = 1, Windproof = 1, Defense = 1,
 		Names = {
 			{ "구멍 난 양말", "얇은 양말", "면 양말" },
 			{ "털실 양말", "긴 양말", "작업용 양말" },
@@ -118,7 +122,7 @@ local TYPES = {
 		},
 	},
 	{
-		Id = "Shoes", Volume = 2, Slots = { "Shoes" }, Icon = "🥾", Warmth = 5, Windproof = 5, Defense = 4,
+		Id = "Shoes", Volume = 2, Slots = { "Shoes" }, Icon = "🥾", Warmth = 1.1, Windproof = 5, Defense = 4,
 		Names = {
 			{ "낡은 털신", "해진 운동화", "작업화" },
 			{ "누빔 부츠", "방수 장화", "가죽 부츠" },
@@ -147,7 +151,7 @@ for _, kind in TYPES do
 					Count = kind.Volume, -- 만들 때 드는 재료보다 항상 적음
 				},
 				MainStat = "Warmth", -- 장착한 것과 비교할 주 스탯
-				Warmth = math.round(kind.Warmth * tier * scale.Warmth),
+				Warmth = math.max(MIN_WARMTH, math.round(kind.Warmth * WARMTH_PER_TIER[tier] * scale.Warmth * 10) / 10),
 				Windproof = math.round(kind.Windproof * tier * scale.Windproof),
 				Defense = math.round(kind.Defense * tier * scale.Defense),
 				Durability = math.round((BASE_DURABILITY + DURABILITY_PER_TIER * tier) * scale.Durability),

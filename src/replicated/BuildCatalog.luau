@@ -98,7 +98,13 @@ end
 BuildCatalog.Tool = "Hammer"
 function BuildCatalog.IsHoldingTool(player: Player): boolean
 	local id, durability = Inventory.GetEquipped(player, player:GetAttribute("HeldSlot") or "")
-	return id == BuildCatalog.Tool and durability > 0
+	return Inventory.GetKind(id) == BuildCatalog.Tool and durability > 0
+end
+
+-- 손에 든 망치의 효율 (등급이 높을수록 빨리 지음)
+function BuildCatalog.GetToolWork(player: Player): number
+	local item = Inventory.Items[(Inventory.GetEquipped(player, player:GetAttribute("HeldSlot") or ""))]
+	return if item and item.Kind == BuildCatalog.Tool then item.Work else 1
 end
 
 -- 재료와 시간 (레벨이 오르면 줄어듦. 재료는 최소 1개) -------------------------
