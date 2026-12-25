@@ -833,14 +833,14 @@ local function rollInjuries(player: Player, kind: string, blocked: number): stri
 	return added
 end
 
--- 동물에게 다침. 방어력만큼 덜 다치고, HP가 0이 되면 기절함
+-- 동물에게 다침. 방어력만큼 퍼센트로 덜 다치고, HP가 0이 되면 기절함
 local function onAnimalAttack(player: Player, name: string, damage: number, kind: string)
 	if phase == "Over" or player:GetAttribute("Downed") then
 		return
 	end
 	StaminaService.Stop(player) -- 쉬다가 공격당하면 일어남
 	local Clothing = GameConfig.Clothing
-	local blocked = math.min(Clothing.DefenseMax, Inventory.GetStats(player).Defense / Clothing.DefenseFull)
+	local blocked = math.min(Clothing.DefenseMax, Inventory.GetStats(player).Defense) / 100 -- 막는 비율 (방어력 90 이면 0.9)
 	local lost = math.max(1, math.round(damage * (1 - blocked)))
 	local hp = math.max(0, (player:GetAttribute("HP") or 0) - lost)
 	player:SetAttribute("HP", hp)
@@ -850,6 +850,27 @@ local function onAnimalAttack(player: Player, name: string, damage: number, kind
 		notify(nil, string.format("💔 %s님이 %s에게 당해 기절했어요! 빨리 심폐소생술을 해 주세요.", player.DisplayName, name), "#7DD3FC")
 	else
 		notify(player, string.format("💥 %s의 공격! HP -%d", name, lost) .. rollInjuries(player, kind, blocked), "#FCA5A5")
+	end
+end
+
+-- 높은 곳에서 떨어져 다침 (FallService 가 높이로 계산한 피해). 방어력으로는 막지 못함
+local function onFall(player: Player, damage: number)
+	if phase == "Over" or player:GetAttribute("Downed") then
+		return
+	end
+	local hp = math.max(0, (player:GetAttribute("HP") or 0) - damage)
+	player:SetAttribute("HP", hp)
+	GameEvent:FireClient(player, "Hurt", { Damage = damage })
+	if hp <= 0 then
+		setDowned(player, true)
+		notify(nil, string.format("💔 %s님이 높은 곳에서 떨어져 기절했어요! 빨리 심폐소생술을 해 주세요.", player.DisplayName), "#7DD3FC")
+	else
+		local added = ""
+		if not player:GetAttribute("Fracture") and math.random() < damage * GameConfig.Fall.FracturePerDamage then
+			player:SetAttribute("Fracture", true)
+			added = " 🦴 골절!"
+		end
+		notify(player, string.format("💥 높은 곳에서 떨어졌어요! HP -%d", damage) .. added, "#FCA5A5")
 	end
 end
 
@@ -1883,6 +1904,12 @@ require(ServerScriptService:WaitForChild("MapEditService")).Setup({ -- 맵 에�
 	end,
 })
 
+-- 날씨 가운데 가장 센 바람 (m/s). 이 바람을 그대로 맞으면 체감온도가 Clothing.MaxWindChill 만큼 내려감
+local STRONGEST_WIND = 0
+for _, kind in GameConfig.Weather.Kinds do
+	STRONGEST_WIND = math.max(STRONGEST_WIND, kind.Wind[2])
+end
+
 -- 한 플레이어의 체온·포만감 계산
 local function updatePlayer(player: Player, dt: number, temperature: number, radius: number)
 	local root, humanoid = getBody(player)
@@ -1944,15 +1971,15 @@ local function updatePlayer(player: Player, dt: number, temperature: number, rad
 	local inCave = WorldBuilder.IsInShelter(root.Position)
 	local sheltered = inCave or houseIndex ~= nil or room.IsSheltered or homeWarmth ~= nil
 
-	-- 옷: 방한은 버틸 수 있는 온도(coldLimit), 방풍은 막을 수 있는 바람 세기. 막지 못한 바람만큼 체감온도(feels)가 내려감
+	-- 옷: 방한은 버틸 수 있는 온도(coldLimit), 방풍은 바람의 영향을 막는 비율(windBlocked). 막지 못한 바람만큼 체감온도(feels)가 내려감
 	local Clothing = GameConfig.Clothing
 	burnHeldItem(player, dt)
 	local stats = Inventory.GetStats(player) -- 손에 든 횃불의 방한도 포함
-	local windBlocked = math.min(Clothing.WindproofMax, stats.Windproof / Clothing.WindproofFull)
+	local windBlocked = math.min(1, stats.Windproof / Clothing.WindproofFull)
 	local coldLimit = -stats.Warmth * Clothing.DegreesPerWarmth * dampScale -- 젖은 옷은 덜 따뜻함
 	local wind = if sheltered then 0 else (workspace:GetAttribute("Wind") or Vector3.zero).Magnitude -- 집과 동굴 안에는 바람이 없음
 	local bedWarmth = StaminaService.GetBedWarmth(player) -- 침대에 누워 있으면 등급만큼 덜 추움
-	local feels = temperature + houseWarmth + bedWarmth - math.max(0, wind - stats.Windproof * Clothing.WindPerWindproof) * Clothing.ChillPerWind
+	local feels = temperature + houseWarmth + bedWarmth - math.min(1, wind / STRONGEST_WIND) * Clothing.MaxWindChill * (1 - windBlocked)
 	local weather = WeatherService.Get()
 	if not sheltered then
 		wearClothes(player, Clothing.WearPerSecond * (if weather.IsStorm then Clothing.BlizzardWearScale else 1) * dt)
@@ -2125,6 +2152,7 @@ print(string.format("[MainGameServer] %s 서버 시작", GameConfig.GameName))
 while #Players:GetPlayers() == 0 do
 	task.wait(0.5)
 end
+require(ServerScriptService:WaitForChild("FallService")).Start(onFall) -- 추락 피해
 AnimalService.Start(onAnimalWarn, onAnimalAttack, function(animal)
 	makeCarcass(nil, animal) -- 늑대나 곰이 잡은 먹이도 사람이 가로챌 수 있음
 end)
@@ -2155,7 +2183,7 @@ while true do
 		end
 	else
 		local before = WeatherService.Get()
-		local newWeather = WeatherService.Step(nights, phase == "Night")
+		local newWeather = WeatherService.Step(nights)
 		if newWeather then
 			announceWeather(newWeather, before)
 		end

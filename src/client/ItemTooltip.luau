@@ -156,7 +156,7 @@ function ItemTooltip.Show(owner: string, id: string, durability: number?)
 			row.Name.Visible, row.Value.Visible = value ~= nil, value ~= nil
 			if value then
 				row.Name.Position, row.Value.Position = UDim2.fromOffset(12, y), UDim2.fromOffset(12, y)
-				row.Value.Text = if stat.Id == "Work" then string.format("%d%%", math.round(value * 100)) else tostring(value)
+				row.Value.Text = if stat.Id == "Work" then string.format("%d%%", math.round(value * 100)) elseif stat.Id == "Defense" then tostring(value) .. "%" else tostring(value)
 				row.Value.TextColor3 = if isWornOut then GRAY else Color3.new(1, 1, 1)
 				y += ROW
 			end

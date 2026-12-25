@@ -5,7 +5,9 @@
 --   Names 는 [등급][종] 순서. 1번째는 방한형, 2번째는 방풍형, 3번째는 튼튼형
 --   능력치 = 종류의 기본값 x 등급 x 종의 배율
 --   방한만 등급 대신 WARMTH_PER_TIER 를 곱하고 소수 첫째 자리까지 씀 (어떤 종이든 높은 등급이 항상 더 높음)
---   모든 옷 칸(양말은 두 칸)을 같은 등급으로 입으면 방한 합계가 약 20 / 30 / 40 / 50 / 75
+--   모든 옷 칸(양말은 두 칸)을 같은 등급으로 입으면 방한 합계가 약 20 / 32 / 46 / 62 / 85 (방한형만 입으면 22 / 34 / 49 / 66 / 90)
+--   방풍도 WINDPROOF_SCALE 을 곱하고 소수 첫째 자리까지 씀. 같은 등급의 방풍형을 모두 입으면 합계가 약 20 / 40 / 60 / 80 / 100 (방한형은 68, 튼튼형은 80 까지)
+--   방어력도 DEFENSE_SCALE 을 곱함. 같은 등급의 튼튼형을 모두 입으면 합계가 약 18 / 36 / 54 / 72 / 90 (방한형은 62, 방풍형은 66 까지)
 --   Slots: 입을 수 있는 장착 칸 (양말은 두 칸 모두 가능)
 --   Salvage: 분해하면 나오는 재료. 이름에 가죽이나 모피가 들어가면 가죽, 나머지는 천
 --   Volume: 옷의 부피. 분해하면 나오는 재료의 개수이고, 재봉에 드는 천도 부피만큼 늘어남 (RecipeCatalog)
@@ -16,7 +18,13 @@ local VARIANTS = {
 	{ Warmth = 1, Windproof = 1.25, Defense = 0.95, Durability = 1 }, -- 방풍형
 	{ Warmth = 0.94, Windproof = 1, Defense = 1.3, Durability = 1.25 }, -- 튼튼형
 }
-local WARMTH_PER_TIER = { 1, 1.5, 2, 2.5, 3.75 } -- 1등급의 몇 배인지 (5등급 방한형을 다 입으면 최대인 약 80)
+-- 1등급의 몇 배인지. 기준: 5등급 방한형을 모두 입으면 방한 90 = 14일 밤을 버틴 뒤의 가장 추운 새벽(-20 - 5 x 14 = -90도)에 바람이 없으면 체감 0도
+--   GameConfig.Weather 의 NightTemperature 나 ColderPerNight 를 바꾸면 여기도 다시 맞출 것
+local WARMTH_PER_TIER = { 1, 1.6, 2.3, 3.1, 4.25 }
+-- 종류마다 적은 방풍(Windproof)에 곱하는 값. 기준: 5등급 방풍형을 모두 입으면 방풍 100 = 바람의 영향을 모두 막음 (GameConfig.Clothing.WindproofFull)
+local WINDPROOF_SCALE = 0.309
+-- 종류마다 적은 방어력(Defense)에 곱하는 값. 기준: 5등급 튼튼형을 모두 입으면 방어력 90 = 동물에게 받는 피해를 90% 막음
+local DEFENSE_SCALE = 0.448
 local MIN_WARMTH = 1
 local BASE_DURABILITY, DURABILITY_PER_TIER = 60, 40
 
@@ -152,8 +160,8 @@ for _, kind in TYPES do
 				},
 				MainStat = "Warmth", -- 장착한 것과 비교할 주 스탯
 				Warmth = math.max(MIN_WARMTH, math.round(kind.Warmth * WARMTH_PER_TIER[tier] * scale.Warmth * 10) / 10),
-				Windproof = math.round(kind.Windproof * tier * scale.Windproof),
-				Defense = math.round(kind.Defense * tier * scale.Defense),
+				Windproof = math.round(kind.Windproof * WINDPROOF_SCALE * tier * scale.Windproof * 10) / 10,
+				Defense = math.round(kind.Defense * DEFENSE_SCALE * tier * scale.Defense * 10) / 10,
 				Durability = math.round((BASE_DURABILITY + DURABILITY_PER_TIER * tier) * scale.Durability),
 			})
 		end

@@ -841,17 +841,38 @@ function CoastBuilder.GetHomes(): { HomeRecord }
 	return homeRecords
 end
 
--- 부두 목록 (맵 에디터로 놓음). 생선 공장 뒤에서 바다로 내려가는 널빤지 길과 같은 모양이고, 땅의 높이에 맞춰 기울어짐. Id 는 "D번호"
+-- 부두 목록 (맵 에디터로 놓음). 생선 공장 뒤에서 바다로 내려가는 널빤지 길과 같은 모양이고, 바다에서는 땅의 높이에 맞춰 기울어짐. 호수·강·에디터로 그린 물에 걸치면 물가의 땅 높이로 평평함. Id 는 "D번호"
 --   앞쪽(-Z)이 땅, 뒤쪽(+Z)이 바다. 높이는 놓을 때마다 땅을 보고 정하므로 Frame 의 Y 는 0
 export type PierRecord = { Frame: CFrame, Model: Model, IsRemoved: boolean }
 local pierRecords: { PierRecord } = {}
 local PIER = V(12, 0.5, 65)
 local PIER_KNEE = -0.5 -- 땅 위의 길과 바다로 내려가는 비탈이 만나는 z
 local PIER_STEEP = 0.5 -- 이보다 가파르면(1 스터드마다 오르내리는 높이) 놓지 않음
+local PIER_TALL = 16 -- 호수의 평평한 부두가 얼음이나 물에서 이보다 높아지면 놓지 않음
 CoastBuilder.PierFootprint = PIER
+
+-- 호수나 강에 걸친 부두: 바닥이 가장 높은 곳에 맞춘 평평한 높이와 가장 낮은 수면. 얼음이나 민물에 닿지 않으면 nil
+local function getLakePier(frame: CFrame): (number?, number)
+	local top, low = -math.huge, math.huge
+	for step = 0, 16 do
+		for _, x in { -PIER.X / 2, 0, PIER.X / 2 } do
+			local spot = frame * V(x, 0, (step / 16 - 0.5) * PIER.Z)
+			local level = LandscapeBuilder.GetLakeLevel(spot.X, spot.Z)
+			if level then
+				top, low = math.max(top, level + 0.9), math.min(low, level) -- 온통 물 위여도 수면보다 조금 위
+			end
+			top = math.max(top, LandscapeBuilder.GetHeight(spot.X, spot.Z))
+		end
+	end
+	return if low < math.huge then top + 0.3 else nil, low
+end
 
 -- 부두의 땅 쪽 끝, 꺾이는 곳, 바다 쪽 끝의 높이
 local function getPierHeights(frame: CFrame): (number, number, number)
+	local flat = getLakePier(frame)
+	if flat then
+		return flat, flat, flat
+	end
 	local sea = LandscapeBuilder.SeaLevel
 	local function getGround(z: number): number
 		local ground = -math.huge
@@ -905,6 +926,10 @@ end
 
 -- 놓을 수 없는 까닭. 놓을 수 있으면 nil
 function CoastBuilder.GetPierProblem(frame: CFrame): string?
+	local flat, level = getLakePier(frame)
+	if flat and flat - level > PIER_TALL then
+		return "물가의 땅이 너무 높아서 부두를 놓을 수 없어요."
+	end
 	local y0, y1, y2 = getPierHeights(frame)
 	if math.abs(y1 - y0) / (PIER_KNEE + PIER.Z / 2) > PIER_STEEP or math.abs(y2 - y1) / (PIER.Z / 2 - PIER_KNEE) > PIER_STEEP then
 		return "땅이 너무 가팔라서 부두를 놓을 수 없어요."

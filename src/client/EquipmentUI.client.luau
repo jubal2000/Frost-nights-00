@@ -95,8 +95,8 @@ fitScreen()
 local totals = addText("TextLabel", UDim2.new(0, 18, 1, -42), UDim2.new(1, -36, 0, 32), 15, "", panel)
 local function updateTotals()
 	local stats = Inventory.GetStats(player)
-	totals.Text = string.format("합계   방한 %d (%d°C까지) · 방풍 %d · 방어력 %d · 공격력 %d%s",
-		math.round(stats.Warmth), math.round(player:GetAttribute("ColdLimit") or 0), stats.Windproof, stats.Defense, stats.Attack,
+	totals.Text = string.format("합계   방한 %d (%d°C까지) · 방풍 %d · 방어력 %d%% · 공격력 %d%s",
+		math.round(stats.Warmth), math.round(player:GetAttribute("ColdLimit") or 0), math.round(stats.Windproof), math.round(stats.Defense), stats.Attack,
 		if isTouch then "" else "    (1·2·3 키: 장비 들기)")
 end
 

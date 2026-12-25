@@ -125,7 +125,7 @@ def move(key, save):
     MARK.write_text(str(key[0]))
     trees = len(layout["Trees"].split(";")) if layout["Trees"] else 0
     print(f"옮겼습니다: {path}")
-    print(f"  집 {len(layout['Houses'])}, 컨테이너 {len(layout['Homes'])}, 가구 {len(layout['Props'])}, 부두 {len(layout.get('Piers', []))}, 여행가방 {len(layout['Suitcases'])}, 밭 {len(layout.get('Fields', []))}, 지형 {len(layout.get('Terrains', []))}, 나무 {trees}", flush=True)
+    print(f"  집 {len(layout['Houses'])}, 컨테이너 {len(layout['Homes'])}, 가구 {len(layout['Props'])}, 부두 {len(layout.get('Piers', []))}, 여행가방 {len(layout['Suitcases'])}, 밭 {len(layout.get('Fields', []))}, 지형 {len(layout.get('Terrains', []))}, 동굴 {len(layout.get('Caves', []))}, 동굴 입구 {len(layout.get('CaveMouths', []))}, 나무 {trees}", flush=True)
 
 
 def watch(folder):

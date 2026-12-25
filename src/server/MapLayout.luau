@@ -9,6 +9,7 @@
 --   Props: { 아이템 Id, x, y, z, 각도, 속한 건물("H3", "C1", 없으면 "Free"), 꼭 들어가는 아이템 Id 또는 "" }
 --   Start(시작 지점): { x, z, 각도 } / Fields: { 종류(Corn, Potato, Carrot, Grass, Reed), x, z, 각도, { 꼭짓점들의 x, z (3개부터 AreaShape.MaxPoints 개까지) } }
 --   Terrains(바닥 재질·물·절벽): { 종류(GameConfig.Terrain 의 Floors 의 이름, Water, Cliff, RockMountain), x, z, 각도, { 꼭짓점들의 x, z (3개부터 AreaShape.MaxPoints 개까지) }, 수면 높이(물만) }. 겹치면 뒤의 것이 위
+--   CaveMouths(동굴 입구): { x, y, z, 각도 } / Caves(동굴): { x, z, 각도, { 꼭짓점들의 x, z } }. 가까운 것끼리는 불러올 때 다시 이음
 --   Piers(부두): { x, z, 각도 }
 --   Suitcases: { x, z, 각도 } / Forests: { 비행기까지 거리, 골짜기 숲인지(1/0) } / Trees: "x,z,숲 번호;..." (숲 밖이면 0, 침엽수는 뒤에 ",C" 가 더 붙음)
 

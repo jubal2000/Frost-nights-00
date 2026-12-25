@@ -26,25 +26,30 @@ GameConfig.Weather = {
 	FireLossPerWind = 1 / 120, -- 위 값보다 1 셀 때마다 초당 약해지는 정도 (12 m/s 면 30초, 15 m/s 면 약 17초 만에 꺼짐)
 	ShelterDistance = 40,      -- 바람이 불어오는 쪽으로 이 거리 안에 막아 주는 것이 있으면 가려진 불
 	First = "Clear",           -- 판을 시작할 때의 날씨
-	-- 테스트용: Studio 에서 화면 위의 날씨 표시를 누를 때마다 이 순서로 바뀜 (실제 게임에서는 작동하지 않음)
-	TestOrder = { "Clear", "Cloudy", "Snow", "Windy", "Blizzard", "Whiteout", "Extreme" },
-	-- Cold: 더 추워지는 온도 (음수면 따뜻해짐. 바람의 추위는 Clothing.ChillPerWind 로 따로 더함), Wind: 바람 세기 { 최소, 최대 }, Snow: 내리는 눈의 양 (0~1)
-	-- Seconds: 이어지는 시간 { 최소, 최대 }, DayWeight·NightWeight: 낮과 밤에 나올 비중, MinNights: 이만큼 밤을 버틴 뒤부터 나옴
+	CheckSeconds = 60,         -- 이 시간마다 날씨가 바뀔지 정함 (초. 게임 속 한 시간으로 침)
+	ChangeChance = 0.25,       -- 그때마다 날씨가 바뀔 확률
+	-- 바뀔 때 한 단계 험해질 확률 { 버틴 밤 수, 확률 }. 아니면 한 단계 누그러짐. 사이의 날은 고르게 이어지고, 마지막 날부터는 그대로
+	--   30밤쯤에는 극한 눈보라가 전체 시간의 절반, 60밤부터는 항상 극한 눈보라가 되게 계산한 값
+	Worsen = { { 0, 0.35 }, { 30, 0.68 }, { 60, 1 } },
+	-- 날씨의 단계 (약한 것부터). 날씨는 이 순서에서 바로 옆으로만 바뀜. Studio 에서는 화면 위의 날씨 표시를 누르면 이 순서로 바뀜 (테스트용)
+	Order = { "Clear", "Cloudy", "Snow", "Windy", "Blizzard", "Whiteout", "Extreme" },
+	-- Cold: 더 추워지는 온도 (음수면 따뜻해짐. 바람의 추위는 Clothing.MaxWindChill 로 따로 더함), Wind: 바람 세기 { 최소, 최대 }, Snow: 내리는 눈의 양 (0~1)
+	-- MinNights: 이만큼 밤을 버틴 뒤부터 나옴
 	-- IsStorm: 옷이 빨리 닳고 낚시를 할 수 없음, Speed: 이동 속도 배율, Fog: 안개 짙기 (0~1, 클수록 가까운 곳까지 뿌옇게), Cloud: 구름 (0~1)
 	-- Sight: 캐릭터에서 이 거리까지만 보이는 아주 짙은 안개 (스터드, 생략하면 없음)
 	-- WindSound: 바람 소리 크기 (0~1, 생략하면 소리 없음), MaxZoom: 카메라를 멀리 뺄 수 있는 거리 (스터드, 생략하면 제한 없음)
 	Kinds = {
-		Clear = { Id = "Clear", Name = "맑음", Icon = "☀️", Cold = -3, Wind = { 1, 3 }, Snow = 0, Seconds = { 45, 80 }, DayWeight = 40, NightWeight = 25, Speed = 1, Fog = 0.42, Cloud = 0.3 },
-		Cloudy = { Id = "Cloudy", Name = "흐림", Icon = "☁️", Cold = 0, Wind = { 2, 6 }, Snow = 0.05, Seconds = { 45, 80 }, DayWeight = 30, NightWeight = 25, Speed = 1, Fog = 0.46, Cloud = 0.85 },
-		Snow = { Id = "Snow", Name = "눈", Icon = "❄️", Cold = 1, Wind = { 3, 7 }, Snow = 0.25, Seconds = { 45, 80 }, DayWeight = 20, NightWeight = 20, Speed = 1, Fog = 0.52, Cloud = 0.9 },
-		Windy = { Id = "Windy", Name = "강풍", Icon = "🍃", Cold = 0, Wind = { 10, 13 }, Snow = 0.15, Seconds = { 40, 65 }, DayWeight = 10, NightWeight = 12, MinNights = 1, Speed = 0.95, Fog = 0.47, Cloud = 0.6,
+		Clear = { Id = "Clear", Name = "맑음", Icon = "☀️", Cold = -3, Wind = { 1, 3 }, Snow = 0, Speed = 1, Fog = 0.42, Cloud = 0.3 },
+		Cloudy = { Id = "Cloudy", Name = "흐림", Icon = "☁️", Cold = 0, Wind = { 2, 6 }, Snow = 0.05, Speed = 1, Fog = 0.46, Cloud = 0.85 },
+		Snow = { Id = "Snow", Name = "눈", Icon = "❄️", Cold = 1, Wind = { 3, 7 }, Snow = 0.25, Speed = 1, Fog = 0.52, Cloud = 0.9 },
+		Windy = { Id = "Windy", Name = "강풍", Icon = "🍃", Cold = 0, Wind = { 10, 13 }, Snow = 0.15, MinNights = 1, Speed = 0.95, Fog = 0.47, Cloud = 0.6,
 			Notice = "💨 강풍이 불기 시작했어요! 바람이 불어오는 쪽을 막지 않으면 불이 꺼져요." },
-		Blizzard = { Id = "Blizzard", Name = "눈보라", Icon = "🌨️", Cold = 4, Wind = { 13, 17 }, Snow = 0.7, Seconds = { 40, 65 }, DayWeight = 6, NightWeight = 18, MinNights = 1, IsStorm = true, Speed = 0.8, Fog = 0.68, Cloud = 1, WindSound = 0.45, MaxZoom = 45,
+		Blizzard = { Id = "Blizzard", Name = "눈보라", Icon = "🌨️", Cold = 4, Wind = { 13, 17 }, Snow = 0.7, MinNights = 1, IsStorm = true, Speed = 0.8, Fog = 0.68, Cloud = 1, WindSound = 0.45, MaxZoom = 45,
 			Notice = "🌨️ 눈보라가 몰려옵니다! 바람이 불어오는 쪽을 막아 불을 지키세요!" },
-		Whiteout = { Id = "Whiteout", Name = "완전 눈보라", Icon = "🌪️", Cold = 8, Wind = { 19, 23 }, Snow = 1, Seconds = { 30, 45 }, DayWeight = 2, NightWeight = 7, MinNights = 2, IsStorm = true, Speed = 0.65, Fog = 0.85, Cloud = 1, WindSound = 0.7, MaxZoom = 25,
+		Whiteout = { Id = "Whiteout", Name = "완전 눈보라", Icon = "🌪️", Cold = 8, Wind = { 19, 23 }, Snow = 1, MinNights = 2, IsStorm = true, Speed = 0.65, Fog = 0.85, Cloud = 1, WindSound = 0.7, MaxZoom = 25,
 			Notice = "🌪️ 완전 눈보라! 앞이 잘 보이지 않아요. 당장 불 곁이나 집으로 피하세요!" },
 		-- 가장 센 눈보라. Sight 가 있으면 캐릭터에서 그 거리(스터드)까지만 보임
-		Extreme = { Id = "Extreme", Name = "극한 눈보라", Icon = "🌫️", Cold = 11, Wind = { 24, 28 }, Snow = 1, Seconds = { 30, 45 }, DayWeight = 1, NightWeight = 5, MinNights = 3, IsStorm = true, Speed = 0.55, Fog = 0.85, Cloud = 1, Sight = 14, WindSound = 1, MaxZoom = 11,
+		Extreme = { Id = "Extreme", Name = "극한 눈보라", Icon = "🌫️", Cold = 11, Wind = { 24, 28 }, Snow = 1, MinNights = 3, IsStorm = true, Speed = 0.55, Fog = 0.85, Cloud = 1, Sight = 14, WindSound = 1, MaxZoom = 11,
 			Notice = "🌫️ 극한 눈보라! 바로 앞도 보이지 않아요. 움직이지 말고 동료와 붙어 있거나 가까운 곳으로 피하세요!" },
 	},
 }
@@ -75,6 +80,13 @@ GameConfig.Health = {
 	ColdLoss = 1,              -- 추울 때 초당 감소
 	HungryLoss = 1,            -- 배고플 때 초당 감소 (둘 다면 합쳐서 감소)
 	Recover = 0.5,             -- 둘 다 괜찮을 때 초당 회복 (0이면 회복 안 함)
+}
+
+-- 추락 피해: 떨어진 높이를 캐릭터의 키와 비교함 (FallService). 옷의 방어력으로는 막지 못함
+GameConfig.Fall = {
+	SafeHeights = 3,           -- 키의 이 배수까지는 다치지 않음 (키가 5.5 스터드면 16.5 스터드)
+	DamagePerHeight = 25,      -- 그보다 키만큼 더 높을 때마다 늘어나는 피해 (키의 4배 25, 5배 50, 7배면 HP 가 가득해도 기절)
+	FracturePerDamage = 0.01,  -- 피해 1마다 늘어나는 골절 확률 (0.01 = 1%. 피해 25 면 25%, 50 이면 50%)
 }
 
 -- 기력 (100 ~ 0). 가득 찬 채로 시작해 걷고 일할수록 줄고, 침대나 불 앞에서 쉬면 다시 참
@@ -158,7 +170,7 @@ GameConfig.FoodWeights = { Snack = 20, Cracker = 20, EnergyBar = 18, Soda = 16, 
 GameConfig.Berries = { Base = 8, PerPlayer = 3, PerValley = 2, Amount = { 1, 3 } }
 
 -- 소독이끼: 상처 감염을 치료. 동굴 안에서만 매일 아침 새로 생김 (동굴마다 고르게)
-GameConfig.Moss = { Base = 9, PerPlayer = 2 } -- 동굴이 9개라서 Base 가 9면 동굴마다 적어도 하나
+GameConfig.Moss = { Base = 9, PerPlayer = 2 } -- 모든 동굴에 나눠서 생기는 수. 맵 에디터로 놓은 동굴이 없으면 이끼도 없음
 -- 항생버섯: 날것을 먹고 걸린 감염을 치료. 나무숲에서만 매일 아침 새로 생김. 따서 얻을 확률은 자연지식 스킬
 GameConfig.Mushroom = { Base = 6, PerPlayer = 2, PerValley = 1 } -- 뜻은 Berries 와 같음
 
@@ -176,7 +188,7 @@ GameConfig.Animals = {
 	WanderRadius = 220,        -- 비행기에서 이 거리 안으로는 배회하지 않음. NearPlane 인 동물(토끼)은 예외 (쫓거나 도망칠 때는 들어올 수 있음)
 	MinDistance = 100,         -- 생기는 곳이 비행기에서 떨어지는 최소 거리
 	Spawn = {                  -- 생기는 곳 (스터드). 곰은 동굴 근처, 늑대는 숲 근처, 초식동물은 섬 안쪽에 많고 해변 근처에는 적게
-		Cave = { 55, 140 },    -- 곰: 동굴 입구에서 떨어진 거리 { 최소, 최대 }
+		Cave = { 55, 140 },    -- 곰: 동굴 입구에서 떨어진 거리 { 최소, 최대 }. 입구가 하나도 없으면 섬 전체에서 생김
 		Forest = { 5, 40 },    -- 늑대: 숲의 나무에서 떨어진 거리 { 최소, 최대 }
 		Inland = 450,          -- 초식동물: 해안에서 이만큼 안쪽부터 많이 생김
 		Beach = { Inland = 90, Chance = 0.4 }, -- 초식동물: 위의 Inland 보다 해변 쪽. 해안에서 Inland 만큼 안쪽부터, 섬 안쪽의 Chance 배로 드물게 생김 (0 이면 안 생김)
@@ -266,13 +278,10 @@ GameConfig.Body = {
 -- 옷의 효과 (옷마다의 능력치는 ReplicatedStorage 의 ClothingCatalog 에 있음)
 GameConfig.Clothing = {
 	StartTier = 1,             -- 판을 시작할 때 모든 옷 칸에 입고 있는 옷의 등급 (1~5, 0이면 맨몸). 칸마다 3종 중 무작위
-	DegreesPerWarmth = 0.2,    -- 방한 1마다 버틸 수 있는 온도 (방한 50 이면 영하 10도까지 체온이 줄지 않음)
-	WindPerWindproof = 0.1,    -- 방풍 1마다 막는 바람 세기 (방풍 50 이면 5 m/s 까지 막음)
-	ChillPerWind = 0.6,        -- 막지 못한 바람 1 m/s 마다 내려가는 체감온도 (도)
-	WindproofFull = 300,       -- 방풍이 이만큼이면 눈보라 속에서 느려지는 것을 100% 막음
-	WindproofMax = 0.9,        -- 하지만 최대 이 비율까지만 막음
-	DefenseFull = 300,         -- 방어력이 이만큼이면 동물에게 받는 피해를 100% 막음
-	DefenseMax = 0.6,          -- 하지만 최대 이 비율까지만 막음
+	DegreesPerWarmth = 1,      -- 방한 1마다 버틸 수 있는 온도 (방한 50 이면 영하 50도까지 체온이 줄지 않음)
+	WindproofFull = 100,       -- 방풍이 이만큼이면 바람의 영향(추위와 눈보라 속에서 느려지는 것)을 100% 막음. 50 이면 절반
+	MaxWindChill = 20,         -- 가장 센 바람(Weather.Kinds 의 Wind 가운데 가장 큰 값)을 하나도 막지 못했을 때 내려가는 체감온도 (도). 바람이 절반이면 추위도 절반
+	DefenseMax = 95,           -- 방어력 1마다 동물에게 받는 피해와 다칠 확률을 1% 막음. 방어력은 최대 여기까지만 셈 (95 = 95%)
 	WearPerSecond = 0.05,      -- 밖에 있을 때 초당 닳는 내구도 (집과 동굴 안에서는 닳지 않음)
 	BlizzardWearScale = 2,     -- 눈보라 때는 이만큼 빨리 닳음
 	TierWeights = { 50, 28, 14, 6, 2 }, -- 보관함에서 1~5등급이 나올 비중
@@ -412,7 +421,7 @@ GameConfig.World = {
 	LoneTrees = 28,            -- 숲 밖에 1~2그루씩 따로 서 있는 자리 수
 }
 
--- 지형: 산·언덕·강·호수·분지·동굴 (비행기가 (0, 0). 단위: 스터드)
+-- 지형: 산·언덕·강·호수·분지 (동굴은 맵 에디터로 놓음. GameConfig.Terrain.Cave). (비행기가 (0, 0). 단위: 스터드)
 GameConfig.Landscape = {
 	PlaneFlat = { 90, 330 },   -- 비행기에서 첫째 거리까지는 평평하고, 둘째 거리까지 서서히 섬의 비탈과 이어짐
 	FlatRadius = 210,          -- 이 안에는 산·언덕이 없고 완만한 굴곡만 있음
@@ -425,7 +434,7 @@ GameConfig.Landscape = {
 		BasinRadius = 330,     -- 분지의 평평한 바닥
 		BasinDepth = 45,       -- 분지 바닥이 테두리보다 낮은 정도
 	},
-	Mountains = {              -- 비탈 위의 낮고 둥근 산. 산마다 해안 쪽(내리막 쪽) 기슭에 동굴이 하나씩 생김 (Height 는 땅에서 잰 높이. 50 보다 낮으면 동굴 천장이 뚫릴 수 있음)
+	Mountains = {              -- 비탈 위의 낮고 둥근 산. Height 는 땅에서 잰 높이
 		{ X = -600, Z = -1180, Radius = 330, Height = 60 },
 		{ X = -950, Z = -2230, Radius = 380, Height = 65 },
 		{ X = 180, Z = -2920, Radius = 380, Height = 65 },
@@ -448,6 +457,13 @@ GameConfig.Landscape = {
 	River = { X = 740, Bend = 110, BendLength = 300, Width = 52, TurnLength = 900 }, -- 호수에서 흘러나와 분지 테두리를 깎고 남쪽(+Z) 바다로 내려감. TurnLength: 호수에서 X 자리까지 옮겨 가는 거리
 	-- 두 번째 강: 분지 테두리 안에서 첫째 강과 갈라져(From) 비행기 동쪽 X 자리로 옮겨 온(To) 뒤 남쪽 바다로 내려감
 	Branch = { X = 190, Bend = 25, BendLength = 180, Width = 36, From = -1580, To = -900 },
+	ShoreAngle = 40,           -- 물이나 얼음과 땅이 만나는 곳의 비탈 각도 (도). 강과 호수, 맵 에디터로 그리는 물에 모두 쓰임
+	Bank = {                   -- 얼어붙은 강과 호수의 물가 (저장된 맵이 있을 때 바꾸면 물가의 집이나 가구가 뜨거나 묻힐 수 있음)
+		Drop = 3,              -- 얼음은 물가의 땅보다 적어도 이만큼 낮음 (스터드)
+		Lip = 5,               -- 얼음에서 이 높이까지는 ShoreAngle 각도로 올라가고, 그 위부터 완만해짐
+		Slope = 5,             -- 완만한 비탈의 너비가 땅과 얼음의 높이 차이의 몇 배인지. 클수록 완만함
+		MaxWidth = 240,        -- 비탈의 가장 넓은 너비
+	},
 	-- 강이 한꺼번에 뚝 떨어지는 곳. River: 1 = 첫째 강, 2 = 두 번째 강. Dam 은 수력 발전소, Fall 은 얼어붙은 폭포 (RiverBuilder 가 만듦)
 	-- 같은 강에서는 300 스터드 넘게 떨어뜨리기
 	RiverSteps = {
@@ -460,7 +476,6 @@ GameConfig.Landscape = {
 		{ River = 1, Z = -150 }, -- 외딴집과 그 동쪽 마을 사이
 		{ River = 2, Z = -780 },
 	},
-	Cave = { TunnelRadius = 11, RoomRadius = 26 },
 }
 
 -- 온천: 분지 서쪽의 따뜻한 웅덩이들. 불이 없어도 체온이 오르지만, 오래 머물면 옷이 젖고 어지러워짐 (SpringService)
@@ -485,7 +500,7 @@ GameConfig.Springs = {
 }
 
 -- 마을: 부서진 집(Houses 채)이 가운데를 바라보며 둥글게 모여 있음. 한 채뿐이면 외딴집
--- 자리를 바꿀 때는 두 강·동굴 입구와 100 스터드 넘게 떨어뜨리기
+-- 자리를 바꿀 때는 두 강과 100 스터드 넘게 떨어뜨리기
 GameConfig.Villages = {
 	-- 해안에서 170 스터드쯤 안쪽. 섬을 빙 둘러 흩어져 있음
 	{ X = 450, Z = 0, Houses = 1 },
@@ -628,8 +643,9 @@ GameConfig.Terrain = {
 		FloorSnow = { Material = Enum.Material.Snow }, -- 바위가 드러난 곳이나 다른 바닥 위를 다시 눈으로 덮을 때
 	},
 	Water = {
-		Depth = 8,             -- 물의 깊이 (스터드)
-		Edge = 12,             -- 물가에서 바닥까지 내려가는 비탈의 너비 (좁은 영역은 더 좁아짐)
+		Drop = 2,              -- 수면이 둘레의 가장 낮은 땅보다 적어도 이만큼 낮음 (수면은 지형 칸 4 스터드의 경계에 맞춰지므로 실제로는 여기서 4 까지 더 낮을 수 있음)
+		Depth = 8,             -- 물의 깊이 (스터드. 좁은 영역은 더 얕아짐). 물가의 각도는 Landscape.ShoreAngle
+		Edge = 36,             -- 물가의 비탈이 차지할 수 있는 가장 넓은 너비. 이보다 좁은 영역은 각도가 더 가팔라질 수 있음
 		MinInner = 8,          -- 영역 안에 들어가는 원의 반지름이 이보다 작으면 놓을 수 없음
 		MaxSlope = 20,         -- 물가의 높이 차이가 이보다 크면 놓을 수 없음 (수면은 가장 낮은 물가에 맞춰 평평함)
 	},
@@ -645,6 +661,22 @@ GameConfig.Terrain = {
 		Height = 24,           -- 솟는 높이. 바위산끼리 겹쳐 그리면 그만큼 더 높아짐
 		Edge = 6,              -- 둘레의 바위 면의 너비 (작을수록 가파름)
 		MinInner = 6,
+	},
+	Cave = {                   -- 동굴: 입구와 다각형 동굴을 따로 놓으면 가까운 것끼리 길로 이어짐. 바닥은 입구의 높이와 같음
+		RoomHeight = 26,       -- 동굴 가운데의 천장 높이. 위를 덮은 땅이 모자라면 그만큼 낮아짐
+		TunnelHeight = 15,     -- 입구와 길의 천장 높이
+		TunnelRadius = 9,      -- 입구와 길의 너비의 절반
+		Edge = 10,             -- 동굴의 벽에서 천장이 다 높아지기까지의 너비
+		MinInner = 8,          -- 영역 안에 들어가는 원의 반지름이 이보다 작으면 놓을 수 없음
+		Roof = 6,              -- 천장 위에 남겨 두는 땅의 두께
+		MinHeight = 8,         -- 천장이 이보다 낮아지는 곳으로는 길을 잇지 않음 (Roof 와 더한 만큼의 땅이 동굴 바닥 위에 있어야 함)
+		MouthDepth = 14,       -- 입구만 놓았을 때 비탈이나 절벽을 파낸 깊이
+		MouthReach = 60,       -- 입구에서 안쪽으로 이 거리 안에 땅이 충분히 높아져야 놓을 수 있음 (평지에는 놓을 수 없음)
+		MouthSpacing = 26,     -- 입구 사이의 최소 거리
+		LinkDistance = 200,    -- 입구와 동굴이 저절로 이어지는 가장 먼 거리
+		MaxSlope = 0.5,        -- 입구와 동굴의 높이가 다를 때 잇는 길의 가장 가파른 경사
+		CrystalSpacing = 45,   -- 길에 놓인 빛나는 수정 사이의 거리 (동굴 안은 이것의 0.6배)
+		MaxCrystals = 24,      -- 동굴 하나에 놓이는 수정의 최대 개수
 	},
 }
 

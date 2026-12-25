@@ -43,6 +43,7 @@ end
 local function buildFall(step: any, parent: Instance)
 	local half = step.Width / 2
 	iceCurtain(step.Frame, -half + 1, half - 1, 0.6, step.Drop + 1.5, -5.5, parent)
+	Kit.solid(V(step.Width + 2, 6, 7), step.Frame * C(0, -3.2, -2), ICE_COLOR, ICE, parent) -- 강의 얼음과 얼음 기둥 사이의 틈을 메우는 턱
 	for _ = 1, 9 do -- 아래에 얼어붙은 물보라 덩어리
 		local size = V(5 + math.random() * 6, 3 + math.random() * 3, 4 + math.random() * 4)
 		ShapeKit.Blob(size, step.Frame * C((math.random() * 2 - 1) * (half - 3), -step.Drop + size.Y * 0.15, -10 - math.random() * 4), ShapeKit.Vary(ICE_COLOR, 0.06), ICE, parent)

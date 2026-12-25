@@ -8,7 +8,8 @@
 --   종류가 "TreeArea", "ConiferArea" 면 꼭짓점 안에 나무를 여러 그루 심고, 심은 나무의 Id 를 Area 로 돌려줌. ("RemoveAll", Id 들)은 한꺼번에 지우기
 --   지형 종류(바닥 재질 Floor..., Water, Cliff, RockMountain)도 밭처럼 다각형으로 놓음. 물과 절벽, 바위산은 땅의 높이가 바뀌므로 그 위의 나무·가구·밭도 새 땅에 맞춤
 --   바꾸는 요청에 돌려주는 값: { Error = 안 된 까닭 } 또는 { Set = { 바뀐 것들 }, Removed = { 없어진 Id }, Id = 다룬 것의 Id }
--- 물건의 Id: 집 "H번호", 주거용 컨테이너 "C번호", 부두 "D번호", 가구 "P번호", 나무 "T번호", 여행가방 "S번호", 밭 "F번호", 지형 "G번호", 시작 지점 "Start"
+--   동굴(Cave)은 다각형, 동굴 입구(CaveMouth)는 한 점으로 놓음. 입구의 방향은 저절로 정하고(각도 0), 가까운 입구와 동굴은 LandscapeBuilder 가 이음. Notice: 아직 이어지지 않은 까닭 등, Links: 지도에 그릴 이어진 길들
+-- 물건의 Id: 집 "H번호", 주거용 컨테이너 "C번호", 부두 "D번호", 가구 "P번호", 나무 "T번호", 여행가방 "S번호", 밭 "F번호", 지형 "G번호", 동굴 "V번호", 동굴 입구 "E번호", 시작 지점 "Start"
 -- 고친 맵은 Play 를 멈추면 사라짐. 저장하면 전체 배치를 출력 창에 남기고, tools/save_map.py 가 MapLayouts 의 파일로 옮김
 --   에디터를 닫을 때와 Play 를 멈출 때는 고친 것이 있으면 자동으로 저장함
 
@@ -326,6 +327,9 @@ local function setTerrain(id: string?, kind: string, x: number, z: number, turn:
 		return { Error = "위나 바로 옆에 있는 건물을 먼저 옮겨 주세요." }
 	end
 	local planned = LandscapeBuilder.PlanTerrain(kind, x, z, turn, corners)
+	if LandscapeBuilder.HasMouthOn(planned) or (old and LandscapeBuilder.HasMouthOn(old)) then
+		return { Error = "여기에 동굴 입구가 있어요. 입구를 먼저 지우거나 옮겨 주세요." }
+	end
 	if hasBuildingOn(planned) then
 		return { Error = if kind == "Cliff" then "절벽이나 그 뒤에서 함께 올라오는 땅에 건물이 있어요. 건물을 옮기거나 절벽을 더 떨어뜨려 그려 주세요." else "건물과 너무 가까워요. 바닥 재질만 건물 밑에 칠할 수 있어요." }
 	end
@@ -335,7 +339,106 @@ local function setTerrain(id: string?, kind: string, x: number, z: number, turn:
 	end
 	local area = LandscapeBuilder.SetTerrain(id, kind, x, z, turn, corners)
 	local removed = settleItems(if old then { old, area } else { area })
-	return { Set = { describeTerrain(area) }, Removed = removed, Id = area.Id }
+	return { Set = { describeTerrain(area) }, Removed = removed, Id = area.Id, Links = LandscapeBuilder.GetCaveLinks() }
+end
+
+-- 동굴과 동굴 입구 -----------------------------------------------------------------
+local function describeCave(cave: LandscapeBuilder.Cave): Item
+	return { Id = cave.Id, Kind = "Cave", X = cave.X, Z = cave.Z, Turn = cave.Turn, Corners = cave.Values }
+end
+local function describeMouth(mouth: LandscapeBuilder.CaveMouth): Item
+	return { Id = mouth.Id, Kind = "CaveMouth", X = mouth.X, Z = mouth.Z, Turn = mouth.Turn }
+end
+
+-- 땅속을 파거나 메우는 일(action)을 하는 동안 동굴 안에 있던 사람이 땅에 묻히면 위로 올림
+local function digSafely(action: () -> ())
+	local inside: { [BasePart]: boolean } = {}
+	for _, player in Players:GetPlayers() do
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		if root and LandscapeBuilder.IsInCave(root.Position) then
+			inside[root] = true
+		end
+	end
+	action()
+	for root in inside do
+		if root.Parent and not LandscapeBuilder.IsInCave(root.Position) then
+			root.CFrame = root.CFrame.Rotation + Vector3.new(root.Position.X, LandscapeBuilder.GetHeight(root.Position.X, root.Position.Z) + 4, root.Position.Z)
+		end
+	end
+end
+
+local function setCave(id: string?, x: number, z: number, turn: number, corners: any): any
+	local problem = FieldService.GetProblem(corners, true) or LandscapeBuilder.GetCaveProblem(id, x, z, turn, corners)
+	if problem then
+		return { Error = problem }
+	end
+	local cave: any
+	digSafely(function()
+		cave = LandscapeBuilder.SetCave(id, x, z, turn, corners)
+	end)
+	return { Set = { describeCave(cave) }, Removed = {}, Id = cave.Id, Notice = cave.Problem, Links = LandscapeBuilder.GetCaveLinks() }
+end
+
+-- 입구로 파낼 길(from → to)에 이미 놓인 것이 있으면 까닭을 돌려줌
+local function getMouthObstacle(from: Vector3, to: Vector3): string?
+	local radius, flat = GameConfig.Terrain.Cave.TunnelRadius, Vector3.new(1, 0, 1)
+	local function isOnPath(position: Vector3, margin: number): boolean
+		local path, offset = (to - from) * flat, (position - from) * flat
+		local t = math.clamp(offset:Dot(path) / path:Dot(path), 0, 1)
+		return (offset - path * t).Magnitude < radius + margin
+	end
+	local problem: string? = nil
+	eachBuilding(function(_, building)
+		if isOnPath(building.Frame.Position, GameConfig.MapEditor.PadRadius[building.Kind]) then
+			problem = "건물과 너무 가까워요."
+		end
+	end)
+	for _, home in PropService.GetHomes() do
+		if home.Owner == "Free" and isOnPath(home.Frame.Position, 3) then
+			problem = "입구를 팔 자리에 가구가 있어요. 먼저 옮겨 주세요."
+		end
+	end
+	for _, model in suitcases do
+		if isOnPath(model:GetPivot().Position, 3) then
+			problem = "입구를 팔 자리에 여행가방이 있어요. 먼저 옮겨 주세요."
+		end
+	end
+	for _, field in FieldService.GetAll() do
+		local area = LandscapeBuilder.PlanTerrain("FloorSoil", field.X, field.Z, field.Turn, field.Corners)
+		for i = 0, 8 do
+			local point = from:Lerp(to, i / 8)
+			if LandscapeBuilder.GetTerrainDepth(area, point.X, point.Z) > -radius then
+				problem = "밭과 너무 가까워요."
+			end
+		end
+	end
+	if isOnPath(WorldBuilder.GetStart().Position, 6) then
+		problem = "시작 지점과 너무 가까워요."
+	end
+	return problem
+end
+
+-- turn 이 nil 이면 땅이 높아지는 쪽을 뒤로 해서 방향을 저절로 정함
+local function setCaveMouth(id: string?, x: number, z: number, turn: number?): any
+	local plan, problem = LandscapeBuilder.PlanCaveMouth(id, x, z, turn)
+	if plan then
+		problem = getMouthObstacle(plan.From, plan.To)
+	end
+	if not plan or problem then
+		return { Error = problem }
+	end
+	local mouth: any
+	digSafely(function()
+		mouth = LandscapeBuilder.SetCaveMouth(id, x, plan.Y, z, plan.Turn)
+	end)
+	local removed = {}
+	for _, tree in table.clone((WorldBuilder.GetTrees())) do -- 파낸 자리의 나무는 없앰
+		if LandscapeBuilder.IsCaveOpening(tree.Home.X, tree.Home.Z) then
+			table.insert(removed, tree.Id)
+			WorldBuilder.RemoveTree(tree)
+		end
+	end
+	return { Set = { describeMouth(mouth) }, Removed = removed, Id = mouth.Id, Notice = mouth.Problem, Links = LandscapeBuilder.GetCaveLinks() }
 end
 
 -- 영역으로 심는 종류 → 나무의 종류
@@ -447,13 +550,18 @@ local function add(kind: string, x: number, z: number, turn: number, corners: an
 		end
 		local field = FieldService.Add(kind, x, z, turn, rounded)
 		return { Set = { describeField(field) }, Removed = {}, Id = field.Id }
-	elseif LandscapeBuilder.IsTerrainKind(kind) then
+	elseif kind == "CaveMouth" then
+		return setCaveMouth(nil, x, z, if turn == 0 then nil else turn)
+	elseif kind == "Cave" or LandscapeBuilder.IsTerrainKind(kind) then
 		local rounded = {}
 		if typeof(corners) == "table" then
 			for i = 1, math.min(#corners, AreaShape.MaxPoints * 2 + 1) do -- 하나 더 옮겨서, 너무 많으면 setTerrain 이 거절하게
 				local value = corners[i]
 				rounded[i] = if typeof(value) == "number" then math.round(value * 10) / 10 else value
 			end
+		end
+		if kind == "Cave" then
+			return setCave(nil, x, z, turn, rounded)
 		end
 		return setTerrain(nil, kind, x, z, turn, rounded)
 	elseif AREA_KINDS[kind] then
@@ -528,6 +636,13 @@ local function move(id: string, x: number, z: number, turn: number): any
 	if terrain then
 		return setTerrain(id, terrain.Kind, x, z, turn, terrain.Values)
 	end
+	local cave, mouth = LandscapeBuilder.GetCave(id), LandscapeBuilder.GetCaveMouth(id)
+	if cave then
+		return setCave(id, x, z, turn, cave.Values)
+	elseif mouth then
+		local isMoved = math.abs(mouth.X - x) > 0.05 or math.abs(mouth.Z - z) > 0.05
+		return setCaveMouth(id, x, z, if isMoved then nil else turn) -- 자리를 옮기면 방향을 새로 정함
+	end
 
 	local pierIndex = getPier(id)
 	if pierIndex then
@@ -577,10 +692,16 @@ local function remove(id: string): any
 	elseif terrain then
 		if hasBuildingOn(terrain) then
 			return { Error = "위나 바로 옆에 있는 건물을 먼저 옮겨 주세요." }
+		elseif LandscapeBuilder.HasMouthOn(terrain) then
+			return { Error = "여기에 동굴 입구가 있어요. 입구를 먼저 지워 주세요." }
 		end
 		LandscapeBuilder.RemoveTerrain(id)
 		local gone = settleItems({ terrain })
 		table.move(gone, 1, #gone, 2, removed)
+	elseif LandscapeBuilder.GetCave(id) or LandscapeBuilder.GetCaveMouth(id) then
+		digSafely(function()
+			LandscapeBuilder.RemoveCave(id)
+		end)
 	elseif pierIndex then
 		CoastBuilder.RemovePier(pierIndex)
 	elseif building then
@@ -609,19 +730,20 @@ local function remove(id: string): any
 		suitcases[id]:Destroy()
 		suitcases[id] = nil
 	end
-	return { Set = {}, Removed = removed }
+	return { Set = {}, Removed = removed, Links = LandscapeBuilder.GetCaveLinks() }
 end
 
--- 여러 개를 한꺼번에 지움. 나무를 먼저 지워서, 건물을 지울 때 곧 없어질 나무를 옮기지 않게 함. 시작 지점은 남김
+-- 여러 개를 한꺼번에 지움. 나무를 먼저 지워서, 건물을 지울 때 곧 없어질 나무를 옮기지 않게 함. 그다음은 동굴 입구(입구가 있으면 절벽을 지울 수 없음). 시작 지점은 남김
 local function removeAll(ids: { any }): any
-	local trees, others, removed = {}, {}, {}
+	local trees, entrances, others, removed = {}, {}, {}, {}
 	local problem: string? = nil
 	for _, id in ids do
 		if typeof(id) == "string" and id ~= "Start" then
-			table.insert(if string.sub(id, 1, 1) == "T" then trees else others, id)
+			local prefix = string.sub(id, 1, 1)
+			table.insert(if prefix == "T" then trees elseif prefix == "E" then entrances else others, id)
 		end
 	end
-	for _, list in { trees, others } do
+	for _, list in { trees, entrances, others } do
 		for _, id in list do
 			local ok, result = pcall(remove, id) -- 하나가 잘못되어도 나머지는 지움. 건물과 함께 이미 없어진 가구는 그냥 넘어감
 			if ok and result.Error then -- 위에 건물이 있는 절벽 등
@@ -636,7 +758,7 @@ local function removeAll(ids: { any }): any
 	if #removed == 0 and problem then
 		return { Error = problem }
 	end
-	return { Set = {}, Removed = removed }
+	return { Set = {}, Removed = removed, Links = LandscapeBuilder.GetCaveLinks() }
 end
 
 -- 지도에 이름만 표시하는, 옮길 수 없는 곳
@@ -658,13 +780,10 @@ local function getLandmarks(): { any }
 	for _, bridge in LandscapeBuilder.GetBridges() do
 		mark("🌉 다리", (bridge.From + bridge.To) / 2)
 	end
-	for _, entrance in LandscapeBuilder.GetCaveEntrances() do
-		mark("🕳️ 동굴", entrance)
-	end
 	return list
 end
 
--- 옮길 수 없는 시설(비행기, 다리, 공장, 등대, 송신탑, 댐, 폭포, 온천, 동굴)의 실제 모양. 파트를 하나씩 위에서 내려다본 네모나 타원으로 바꿈
+-- 옮길 수 없는 시설(비행기, 다리, 공장, 등대, 송신탑, 댐, 폭포, 온천)의 실제 모양. 파트를 하나씩 위에서 내려다본 네모나 타원으로 바꿈
 --   한 개에 24바이트: 가운데 x, z, 가로, 세로, 화면에서 도는 각도(도) (f32 다섯 개), 색 r, g, b, 둥근지(1/0). 낮은 것부터라서 순서대로 그리면 위의 것이 덮음
 local MAX_SHAPES = 5000
 local function getStructures(): buffer
@@ -745,14 +864,6 @@ local function getStructures(): buffer
 	table.sort(shapes, function(a, b)
 		return a.Top < b.Top
 	end)
-	local caves: { Shape } = {} -- 동굴은 지형을 파낸 것이라 파트가 없음. 얼음벽을 먼저 모두 그리고 그 위에 어두운 바닥을 그려서 하나로 이어져 보이게 함. 다른 시설보다 아래
-	for _, look in { { Wall = 3, Color = Color3.fromRGB(120, 168, 204) }, { Wall = 0, Color = Color3.fromRGB(46, 58, 80) } } do
-		for _, circle in LandscapeBuilder.GetCaveCircles() do
-			local width = (circle.Radius + look.Wall) * 2
-			table.insert(caves, { X = circle.Position.X, Z = circle.Position.Z, Width = width, Depth = width, Turn = 0, Color = look.Color, IsRound = true, Top = 0 })
-		end
-	end
-	shapes = table.move(shapes, 1, #shapes, #caves + 1, caves)
 	local data = buffer.create(#shapes * 24)
 	for index, shape in shapes do
 		local at = (index - 1) * 24
@@ -808,6 +919,12 @@ local function open(player: Player, needsMap: any): any
 	for _, area in LandscapeBuilder.GetTerrainAreas() do -- 아래에 깔린 것부터
 		table.insert(items, describeTerrain(area))
 	end
+	for _, cave in LandscapeBuilder.GetCaves() do
+		table.insert(items, describeCave(cave))
+	end
+	for _, mouth in LandscapeBuilder.GetCaveMouths() do
+		table.insert(items, describeMouth(mouth))
+	end
 	table.insert(items, describe("Start", "Start", WorldBuilder.GetStart()))
 	for _, tree in WorldBuilder.GetTrees() do
 		table.insert(items, { Id = tree.Id, Kind = tree.Kind, X = tree.Home.X, Z = tree.Home.Z, Turn = 0 })
@@ -820,6 +937,7 @@ local function open(player: Player, needsMap: any): any
 		Map = if needsMap then LandscapeBuilder.GetMap(GameConfig.MapEditor.MapCells) else nil,
 		Footprints = { House = HouseBuilder.Footprint, WholeHouse = HouseBuilder.Footprint, Home = CoastBuilder.HomeFootprint, Pier = CoastBuilder.PierFootprint },
 		Items = items,
+		Links = LandscapeBuilder.GetCaveLinks(),
 		Landmarks = getLandmarks(),
 		Structures = if needsMap then getStructures() else nil,
 	}
@@ -830,7 +948,7 @@ local function save(): any
 	local function round(value: number): number
 		return math.round(value * 100) / 100
 	end
-	local layout = { Houses = {}, Homes = {}, Props = {}, Piers = {}, Suitcases = {}, Fields = {}, Terrains = {}, Start = {}, Forests = {}, Trees = "" }
+	local layout = { Houses = {}, Homes = {}, Props = {}, Piers = {}, Suitcases = {}, Fields = {}, Terrains = {}, CaveMouths = {}, Caves = {}, Start = {}, Forests = {}, Trees = "" }
 	local newIds: { [string]: string } = { Free = "Free" } -- 없앤 건물을 빼고 번호를 다시 매김
 	for prefix, records in { H = HouseBuilder.GetAll() :: { any }, C = CoastBuilder.GetHomes() :: { any } } do
 		local list = if prefix == "H" then layout.Houses else layout.Homes
@@ -864,6 +982,12 @@ local function save(): any
 	end
 	for _, area in LandscapeBuilder.GetTerrainAreas() do
 		table.insert(layout.Terrains, { area.Kind, round(area.X), round(area.Z), area.Turn, area.Values, area.Level }) -- Level 은 물에만 있음
+	end
+	for _, mouth in LandscapeBuilder.GetCaveMouths() do
+		table.insert(layout.CaveMouths, { round(mouth.X), round(mouth.Y), round(mouth.Z), mouth.Turn })
+	end
+	for _, cave in LandscapeBuilder.GetCaves() do
+		table.insert(layout.Caves, { round(cave.X), round(cave.Z), cave.Turn, cave.Values })
 	end
 	local trees, forests = WorldBuilder.GetTrees()
 	local forestIndex = {}

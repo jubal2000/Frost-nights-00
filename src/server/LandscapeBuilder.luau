@@ -5,7 +5,7 @@
 -- 산·언덕·얼어붙은 강과 호수·분지·동굴을 Terrain(지형)으로 만듭니다.
 --   1) 땅의 높이를 계산하는 함수(getSurface)를 정하고
 --   2) 그 높이대로 지형을 조각(chunk)별로 채운 다음
---   3) 산속을 공 모양으로 파내 동굴을 만듦
+--   동굴은 맵 에디터로 놓은 입구(CaveMouth)와 다각형 동굴(Cave)만 있음. 지형을 채울 때(fillChunk) 함께 파내므로, 둘레의 땅을 다시 채워도 메워지지 않음
 -- 맵은 바다로 둘러싸인 섬. 바닷가에는 보이지 않는 벽(SeaWall)이 있어 바다로 나갈 수 없음
 -- 비행기는 (0, 0), 섬의 가운데는 GameConfig.World.Center. 땅은 바닷가가 y = 0 이고 해안부터 완만하게 올라가다 가운데에 분지가 있음(getBase). WorldBuilder 의 SnowField 는 그 아래 깔린 안전 바닥
 
@@ -27,6 +27,7 @@ local SEED = 7.3            -- 바꾸면 언덕과 능선 모양이 달라짐
 
 local AIR, SNOW, ROCK, ICE = Enum.Material.Air, Enum.Material.Snow, Enum.Material.Rock, Enum.Material.Ice
 local WATER = Enum.Material.Water
+local SHORE_RISE = math.tan(math.rad(GameConfig.Landscape.ShoreAngle)) -- 물가의 비탈이 1 스터드 나아갈 때 올라가는 높이
 local GRASS = Enum.Material.Grass -- 마른풀밭과 부들밭의 땅. Terrain 의 Decoration 을 켜면 엔진이 짧은 풀을 심고 바람(GlobalWind)에 흔듦
 
 -- 실제 지형 표면은 채운 높이와 조금 어긋남. 그 차이(surfaceLift)만큼 낮춰 채워서 표면을 계산한 높이에 맞춤
@@ -54,22 +55,13 @@ local function getBase(x: number, z: number): number
 end
 local lakeLevel = getBase(Config.Lake.X, Config.Lake.Z) -- 호수가 있는 분지 바닥의 높이
 
--- 동굴: 산기슭의 해안 쪽(내리막 쪽)에서 산속 넓은 방까지. 바닥은 입구의 땅 높이로 평평함
-type Cave = { Start: Vector3, Chamber: Vector3, Side: Vector3 }
-local caves: { Cave } = {}
+-- 산기슭의 해안 쪽(내리막 쪽)에 있는 평평한 자리. 전에 자동으로 만들던 동굴의 입구 앞이었음
+--   동굴은 없앴지만, 저장된 집과 나무의 높이가 달라지지 않게 땅의 모양은 그대로 둠
+local clearings: { Vector3 } = {}
 for _, mountain in Config.Mountains do
 	local out = Vector3.new(mountain.X - CENTER.X, 0, mountain.Z - CENTER.Z).Unit -- 섬 가운데에서 바깥쪽
-	local function at(ratio: number): (number, number)
-		return mountain.X + out.X * mountain.Radius * ratio, mountain.Z + out.Z * mountain.Radius * ratio
-	end
-	local startX, startZ = at(1.02)
-	local chamberX, chamberZ = at(0.35)
-	local floor = getBase(startX, startZ)
-	table.insert(caves, {
-		Start = Vector3.new(startX, floor, startZ),
-		Chamber = Vector3.new(chamberX, floor, chamberZ),
-		Side = Vector3.new(-out.Z, 0, out.X), -- 동굴 길의 옆 방향
-	})
+	local x, z = mountain.X + out.X * mountain.Radius * 1.02, mountain.Z + out.Z * mountain.Radius * 1.02
+	table.insert(clearings, Vector3.new(x, getBase(x, z), z))
 end
 
 -- 마을마다 땅 높이(Y)와 집들이 서는 원의 반지름(Ring). 집이 많을수록 넓고, 한 채면 0
@@ -333,10 +325,10 @@ local function getTallHill(x: number, z: number, inland: number): number
 	if scale <= 0 then
 		return 0
 	end
-	for _, cave in caves do -- 동굴 입구를 막지 않게
-		local caveX, caveZ = x - cave.Start.X, z - cave.Start.Z
-		if math.abs(caveX) < 230 and math.abs(caveZ) < 230 then
-			scale *= smooth(90, 230, math.sqrt(caveX * caveX + caveZ * caveZ))
+	for _, clearing in clearings do -- 산기슭의 평평한 자리를 막지 않게
+		local clearX, clearZ = x - clearing.X, z - clearing.Z
+		if math.abs(clearX) < 230 and math.abs(clearZ) < 230 then
+			scale *= smooth(90, 230, math.sqrt(clearX * clearX + clearZ * clearZ))
 		end
 	end
 	if z > Config.Lake.Z then -- 강가도 비워 둠
@@ -520,7 +512,7 @@ function getSurface(x: number, z: number, skip: any?): (number, boolean, number,
 		local dx, dz = x - mountain.X, z - mountain.Z
 		local distance = math.sqrt(dx * dx + dz * dz) / mountain.Radius
 		if distance < 1.5 then
-			hillScale = math.min(hillScale, smooth(1.05, 1.5, distance)) -- 산기슭의 동굴 입구를 언덕이 막지 않게
+			hillScale = math.min(hillScale, smooth(1.05, 1.5, distance)) -- 산기슭의 평평한 자리를 언덕이 막지 않게
 			if distance < 1 then
 				height = math.max(height, mountain.Height * (1 - distance * distance) ^ 1.5 * rough)
 			end
@@ -544,17 +536,17 @@ function getSurface(x: number, z: number, skip: any?): (number, boolean, number,
 	-- 비행기 주변(자원이 생기는 곳)에는 산과 언덕이 없음
 	height *= smooth(Config.FlatRadius, Config.FlatRadius + 120, math.sqrt(x * x + z * z))
 
-	-- 눈밭의 완만한 굴곡 (큰 물결 + 작은 물결). 비행기 잔해와 동굴 입구만 평평하게
+	-- 눈밭의 완만한 굴곡 (큰 물결 + 작은 물결). 비행기 잔해와 산기슭만 평평하게
 	local drift = math.noise(x / 120, z / 120, SEED + 60) * Config.Drift.Large + math.noise(x / 38, z / 38, SEED + 80) * Config.Drift.Small
 	local wreckZ = z - math.clamp(z, -45, 50)
 	height += drift * hillScale * smooth(40, 80, math.sqrt(x * x + wreckZ * wreckZ))
 	height += base
 
-	-- 동굴 입구 앞은 동굴 바닥 높이로 평평하게
-	for _, cave in caves do
-		local dx, dz = x - cave.Start.X, z - cave.Start.Z
+	-- 산기슭의 평평한 자리
+	for _, clearing in clearings do
+		local dx, dz = x - clearing.X, z - clearing.Z
 		if math.abs(dx) < 120 and math.abs(dz) < 120 then
-			height = cave.Start.Y + (height - cave.Start.Y) * smooth(35, 120, math.sqrt(dx * dx + dz * dz))
+			height = clearing.Y + (height - clearing.Y) * smooth(35, 120, math.sqrt(dx * dx + dz * dz))
 		end
 	end
 
@@ -588,7 +580,8 @@ function getSurface(x: number, z: number, skip: any?): (number, boolean, number,
 			if along < 0 then
 				ice = top + (ice - top) * smooth(70, 150, -along)
 			else
-				ice = math.min(ice, top - step.Drop * smooth(0, if step.Kind == "Dam" then 10 else 6, along))
+				local fallen = if step.Kind == "Dam" then smooth(0, 10, along) else smooth(3.5, 8, along) -- 폭포는 얼음 기둥(RiverBuilder) 바로 뒤에서 떨어짐
+				ice = math.min(ice, top - step.Drop * fallen)
 			end
 			if step.Kind == "Dam" then
 				dam, damSide, damAlong = step, side, along
@@ -596,11 +589,16 @@ function getSurface(x: number, z: number, skip: any?): (number, boolean, number,
 		end
 	end
 	local bank = 40 + math.max(0, base + ICE_LEVEL - ice) * 3 -- 땅을 깊이 깎은 곳일수록 물가의 비탈을 넓게
+	local shoreline = Config.Bank
+	bank = math.max(bank, math.min(shoreline.MaxWidth, (height - ice) * shoreline.Slope)) -- 물가의 땅이 높을수록 비탈을 넓게 해서 완만하게
+	height += math.max(0, ice + shoreline.Drop - height) * (1 - smooth(bank, bank + 80, water)) -- 물가의 땅이 얼음보다 낮아지지 않게
 	local isIce = water < 0
 	if isIce then
 		height = ice
 	elseif water < bank then
-		height = ice + (height - ice) * smooth(0, bank, water) -- 물가로 갈수록 낮아짐
+		local lip = math.min(shoreline.Lip, height - ice) -- 얼음과 만나는 곳은 일정한 각도의 둑이고, 그 위부터 완만하게 올라감
+		local lipWidth = lip / SHORE_RISE
+		height = if water < lipWidth then ice + water * SHORE_RISE else ice + lip + (height - ice - lip) * smooth(lipWidth, bank, water)
 	end
 
 	-- 댐 둘레: 발전소가 설 평평한 자리와, 댐 윗길의 양 끝이 닿는 둑
@@ -677,7 +675,8 @@ function getSurface(x: number, z: number, skip: any?): (number, boolean, number,
 			end
 			if area.Level then -- 물: 수면보다 아래로 파냄
 				local bed = math.max(area.Level - TerrainConfig.Water.Depth, BOTTOM + 2)
-				height = math.min(height, height + (bed - height) * smooth(0, area.Edge, depth))
+				local steep = math.max(SHORE_RISE, (height - area.Level + 3) / area.Edge) -- 일정한 각도로 내려감. 좁은 영역은 가운데에 물이 차도록 더 가파르게
+				height = math.min(height, math.max(bed, height - depth * steep))
 			elseif area.Kind == "Cliff" then
 				local rise = smooth(0, area.Edge * (1 + 0.5 * math.noise(x / 14, z / 14, SEED + 260)), getFaceDistance(area, x, z))
 				local lift = math.max(0, getCliffTop(getPlan(area), x, z) - ground)
@@ -711,12 +710,112 @@ function getSurface(x: number, z: number, skip: any?): (number, boolean, number,
 end
 
 -- =========================================================================
--- 동굴 파기
+-- 동굴 (맵 에디터로 놓은 것만 있음)
 -- =========================================================================
--- 동굴 길 위의 점 (t: 0 입구 → 1 방). 살짝 구불구불함
-local function getCavePoint(cave: Cave, t: number): Vector3
-	return cave.Start + (cave.Chamber - cave.Start) * t + cave.Side * math.sin(t * math.pi * 2) * 14
+-- 입구(CaveMouth): 비탈이나 절벽을 조금 파낸 자리. 동굴(Cave): 다각형으로 그린 방. 둘은 가까운 것끼리 길로 저절로 이어짐 (rebuildCaves)
+--   동굴의 바닥은 이어진 입구의 높이와 같음. 이어진 입구가 없는 동굴은 파지 않고 기다림
+local CaveConfig = TerrainConfig.Cave
+export type CaveMouth = {
+	Id: string, X: number, Y: number, Z: number, Turn: number, -- 앞(-Z)이 바깥쪽
+	Face: number, -- 입구에서 안쪽으로 이만큼 들어가면 머리 위가 땅으로 덮임
+	IsLinked: boolean, Problem: string?,
+}
+type CaveSpot = { X: number, Z: number, Ground: number } -- 동굴 안의 자리와 그 위의 땅 높이
+export type Cave = {
+	Id: string, X: number, Z: number, Turn: number, Values: { number }, Area: TerrainArea,
+	Floor: number?, -- 바닥 높이. 이어진 입구가 없으면 nil
+	Spots: { CaveSpot }, Problem: string?,
+}
+local mouths: { CaveMouth } = {}
+local caves: { Cave } = {}
+local mouthCount, caveCount = 0, 0
+local caveLinks: { { number } } = {} -- 이어진 길의 양 끝 { x1, z1, x2, z2 } (지도에 그림)
+
+-- 땅속에서 파낼 모양. Room 은 Area 의 다각형, Mouth 와 Tunnel 은 From → To 를 잇는 둥근 길
+type Hollow = { Kind: string, Low: Vector2, High: Vector2, From: Vector3, To: Vector3, Sway: number, Area: TerrainArea? }
+local hollows: { [string]: Hollow } = {} -- 모양을 적은 글자 → 모양 (무엇이 바뀌었는지 비교하려고)
+local HOLLOW_EDGE = 6 -- 파낸 곳의 벽에서 얼음을 입히는 두께
+
+-- 입구에서 안쪽으로 들어가는 방향
+local function getInward(turn: number): Vector3
+	return Vector3.new(math.sin(math.rad(turn)), 0, math.cos(math.rad(turn)))
 end
+
+-- 벽까지의 거리(안쪽이면 양수), 바닥 높이, 천장까지의 높이
+local function measureHollow(hollow: Hollow, x: number, z: number): (number, number, number)
+	if hollow.Area then
+		local wobble = math.noise(x / 11, z / 11, SEED + 300)
+		local edge = getDepth(hollow.Area, x, z) + wobble * 2 -- 벽을 자연스럽게 들쭉날쭉하게
+		local rise = math.sqrt(math.clamp(edge / hollow.Area.Edge, 0, 1)) -- 벽에서 가운데로 갈수록 둥글게 높아짐
+		return edge, hollow.From.Y, CaveConfig.RoomHeight * rise * (0.92 + 0.16 * wobble)
+	end
+	local pathX, pathZ = hollow.To.X - hollow.From.X, hollow.To.Z - hollow.From.Z
+	local length = math.max(0.01, math.sqrt(pathX * pathX + pathZ * pathZ))
+	local t = math.clamp(((x - hollow.From.X) * pathX + (z - hollow.From.Z) * pathZ) / (length * length), 0, 1)
+	local sway = math.sin(t * math.pi * 2) * hollow.Sway -- 살짝 구불구불하게
+	local dx = x - hollow.From.X - pathX * t + pathZ / length * sway
+	local dz = z - hollow.From.Z - pathZ * t - pathX / length * sway
+	local radius, distance = CaveConfig.TunnelRadius, math.sqrt(dx * dx + dz * dz)
+	local height = if distance < radius then CaveConfig.TunnelHeight * math.sqrt(1 - (distance / radius) ^ 2) else 0
+	return radius - distance, hollow.From.Y + (hollow.To.Y - hollow.From.Y) * t, height
+end
+
+-- 네모(lowX ~ highX, lowZ ~ highZ)에 닿을 수 있는 모양들
+local function findHollows(lowX: number, lowZ: number, highX: number, highZ: number): { Hollow }
+	local found = {}
+	for _, hollow in hollows do
+		if highX > hollow.Low.X and lowX < hollow.High.X and highZ > hollow.Low.Y and lowZ < hollow.High.Y then
+			table.insert(found, hollow)
+		end
+	end
+	return found
+end
+
+-- (x, z)에서 파낸 곳의 바닥과 천장 높이 (파내지 않은 곳이면 nil). ground: 그 자리의 땅 높이, list: 확인할 모양들
+--   셋째 값: 위가 덮이지 않고 하늘까지 뚫린 입구 앞의 길인지. 나머지: 얼음벽을 입힐 높이의 범위 (없으면 nil)
+local function getHollow(x: number, z: number, ground: number, list: { Hollow }): (number?, number?, boolean, number?, number?)
+	local floor: number?, ceiling = nil, -math.huge
+	local isMouth = false
+	local iceLow: number?, iceHigh = nil, -math.huge
+	for _, hollow in list do
+		if x < hollow.Low.X or x > hollow.High.X or z < hollow.Low.Y or z > hollow.High.Y then
+			continue
+		end
+		local edge, y, height = measureHollow(hollow, x, z)
+		if edge > 0 and height > 1 then
+			floor, ceiling = math.min(floor or math.huge, y), math.max(ceiling, y + height)
+			isMouth = isMouth or hollow.Kind == "Mouth"
+		end
+		if hollow.Area and edge > -HOLLOW_EDGE then
+			iceLow = math.min(iceLow or math.huge, y)
+			iceHigh = math.max(iceHigh, y + (if edge > 0 then height + HOLLOW_EDGE else CaveConfig.RoomHeight))
+		end
+	end
+	local iceTop = if iceLow then math.min(iceHigh, ground - 3) else nil -- 땅의 겉은 눈 그대로
+	if not floor or ground <= floor + 0.5 then
+		return nil, nil, false, iceLow, iceTop
+	end
+	local limit = ground - CaveConfig.Roof -- 천장 위에 남겨 둘 땅
+	if isMouth and limit - floor < CaveConfig.MinHeight then
+		return floor, math.huge, true, nil, nil
+	end
+	ceiling = math.min(ceiling, limit)
+	if ceiling - floor < 2 then
+		return nil, nil, false, iceLow, iceTop
+	end
+	return floor, ceiling, false, iceLow, iceTop
+end
+
+-- 위가 뚫린 입구 앞의 길인지
+local function isCaveOpening(x: number, z: number): boolean
+	local list = findHollows(x, z, x, z)
+	if #list == 0 then
+		return false
+	end
+	local _, _, isOpening = getHollow(x, z, (getSurface(x, z)), list)
+	return isOpening
+end
+LandscapeBuilder.IsCaveOpening = isCaveOpening
 
 local function makeCrystal(position: Vector3, parent: Instance)
 	local height = math.random(4, 7)
@@ -736,39 +835,59 @@ local function makeCrystal(position: Vector3, parent: Instance)
 	crystal.Parent = parent
 end
 
-local function digCave(cave: Cave, parent: Instance)
-	local terrain = workspace.Terrain
-	local settings = Config.Cave
-	local path = cave.Chamber - cave.Start
-
-	-- 방: 얼음으로 감싼 뒤 속을 파냄
-	local roomCenter = cave.Chamber + Vector3.new(0, settings.RoomRadius * 0.4, 0)
-	terrain:FillBall(roomCenter, settings.RoomRadius + 6, Enum.Material.Glacier)
-	terrain:FillBall(roomCenter, settings.RoomRadius, AIR)
-
-	-- 길: 공 모양을 촘촘히 이어서 파냄
-	local steps = math.ceil(path.Magnitude / 5)
-	for i = 0, steps do
-		terrain:FillBall(getCavePoint(cave, i / steps) + Vector3.new(0, settings.TunnelRadius * 0.45, 0), settings.TunnelRadius, AIR)
+-- 빛나는 얼음 수정: 길에는 양옆에 번갈아, 방에는 서로 떨어뜨려 흩어 놓음. 부를 때마다 모두 새로 만듦
+local crystalFolder: Folder? = nil
+local crystalSpots: { Vector3 } = {}
+local function buildCrystals(parent: Instance?)
+	if not crystalFolder then
+		if not parent then
+			return -- 섬을 아직 만드는 중. 다 만들면 Build 가 부름
+		end
+		local folder = Instance.new("Folder")
+		folder.Name = "CaveCrystals"
+		folder.Parent = parent
+		crystalFolder = folder
 	end
-
-	-- 파인 바닥을 산기슭 높이까지 다시 채워 평평하게
-	local floorHeight = cave.Start.Y - surfaceLift - BOTTOM
-	local floorCenter = Vector3.new(0, BOTTOM + floorHeight / 2 - cave.Start.Y, 0) -- 동굴 길 위의 점에 더하는 값
-	terrain:FillCylinder(CFrame.new(cave.Chamber + floorCenter), floorHeight, settings.RoomRadius + 2, SNOW)
-	for i = 0, steps do
-		terrain:FillCylinder(CFrame.new(getCavePoint(cave, i / steps) + floorCenter), floorHeight, settings.TunnelRadius + 2, SNOW)
+	local folder = crystalFolder :: Folder
+	folder:ClearAllChildren()
+	table.clear(crystalSpots)
+	local function place(position: Vector3)
+		table.insert(crystalSpots, position)
+		makeCrystal(position, folder)
 	end
-
-	-- 빛나는 얼음 수정: 길 양옆에 번갈아, 방에는 둥글게
-	local lights = math.ceil(path.Magnitude / 45)
-	for i = 1, lights - 1 do
-		local side = if i % 2 == 0 then 1 else -1
-		makeCrystal(getCavePoint(cave, i / lights) + cave.Side * side * settings.TunnelRadius * 0.65, parent)
+	for _, hollow in hollows do
+		if hollow.Kind == "Tunnel" then
+			local path = hollow.To - hollow.From
+			local flat = path * Vector3.new(1, 0, 1)
+			local count = math.floor(flat.Magnitude / CaveConfig.CrystalSpacing)
+			for i = 1, count do
+				local t = i / (count + 1)
+				local across = Vector3.new(-flat.Unit.Z, 0, flat.Unit.X)
+				place(hollow.From + path * t + across * (math.sin(t * math.pi * 2) * hollow.Sway + (if i % 2 == 0 then 1 else -1) * CaveConfig.TunnelRadius * 0.6))
+			end
+		end
 	end
-	for i = 1, 6 do
-		local angle = i / 6 * math.pi * 2 + 0.5
-		makeCrystal(cave.Chamber + Vector3.new(math.cos(angle), 0, math.sin(angle)) * settings.RoomRadius * 0.7, parent)
+	for _, cave in caves do
+		local floor, count = cave.Floor, 0
+		if not floor then
+			continue
+		end
+		local spots = table.clone(cave.Spots)
+		Random.new(#spots):Shuffle(spots)
+		for _, spot in spots do
+			local position = Vector3.new(spot.X, floor, spot.Z)
+			local isGood = spot.Ground - floor >= CaveConfig.MinHeight + CaveConfig.Roof
+			for _, other in crystalSpots do
+				isGood = isGood and ((other - position) * Vector3.new(1, 0, 1)).Magnitude > CaveConfig.CrystalSpacing * 0.6
+			end
+			if isGood then
+				place(position)
+				count += 1
+				if count >= CaveConfig.MaxCrystals then
+					break
+				end
+			end
+		end
 	end
 end
 
@@ -849,6 +968,12 @@ local function fillChunk(x0: number, z0: number, cells: number)
 		heights[ix], ices[ix], inlands[ix], rocks[ix], levels[ix] = row, iceRow, inlandRow, rockRow, levelRow
 	end
 
+	-- 이 조각에 닿는 동굴. 바닥까지 한 칸씩 따지도록 lowest 에 넣음
+	local near = findHollows(x0, z0, x0 + cells * VOXEL, z0 + cells * VOXEL)
+	for _, hollow in near do
+		lowest = math.min(lowest, hollow.From.Y, hollow.To.Y)
+	end
+
 	-- 깊은 속은 모두 바위라서 한 번에 채우고(빠름), 칸마다 따지는 것은 그 위(bottom)부터
 	local deep = math.max(0, math.floor((lowest - surfaceLift - 16 - BOTTOM) / VOXEL))
 	local bottom = BOTTOM + deep * VOXEL
@@ -885,6 +1010,32 @@ local function fillChunk(x0: number, z0: number, cells: number)
 				for iy = 1, (level - bottom) / VOXEL do
 					if occupancyX[iy][iz] < 0.5 then
 						materialX[iy][iz], occupancyX[iy][iz] = WATER, 1
+					end
+				end
+			end
+			if #near > 0 then -- 동굴 파내기
+				local floor, ceiling, _, iceLow, iceHigh = getHollow(x0 + (ix - 0.5) * VOXEL, z0 + (iz - 0.5) * VOXEL, height, near)
+				if iceLow and iceHigh then -- 방의 벽과 천장은 얼음
+					for iy = 1, layers do
+						local y = bottom + (iy - 1) * VOXEL
+						if occupancyX[iy][iz] > 0 and materialX[iy][iz] ~= WATER and y + VOXEL > iceLow and y + VOXEL <= iceHigh then
+							materialX[iy][iz] = Enum.Material.Glacier
+						end
+					end
+				end
+				if floor and ceiling then
+					local low, high = floor - surfaceLift, ceiling + surfaceLift
+					for iy = 1, layers do
+						local y = bottom + (iy - 1) * VOXEL
+						local gap = math.clamp(math.min(high, y + VOXEL) - math.max(low, y), 0, VOXEL) / VOXEL
+						if gap > 0 then
+							occupancyX[iy][iz] = math.min(occupancyX[iy][iz], 1 - gap)
+						end
+						if occupancyX[iy][iz] <= 0.01 then
+							materialX[iy][iz], occupancyX[iy][iz] = AIR, 0
+						elseif y < low and y >= low - VOXEL * 2 then
+							materialX[iy][iz] = SNOW -- 바닥
+						end
 					end
 				end
 			end
@@ -1036,6 +1187,7 @@ end
 
 -- 지형 전체 만들기. 비행기 근처는 바로 만들고, 나머지는 오래 걸리므로 뒤에서 여러 프레임에 나눠 채움
 -- alsoNear: 여기 둘레도 비행기 근처처럼 바로 만듦 (시작 지점을 옮겼을 때)
+local rebuildCaves: () -> { Hollow } -- 아래(동굴 잇기)에서 채움
 function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 	local startedAt = os.clock()
 	local terrain = workspace.Terrain
@@ -1083,6 +1235,7 @@ function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 		end
 	end
 	calibrate()
+	rebuildCaves() -- 저장된 동굴은 땅을 채울 때 함께 파냄
 	local nextChunk = 1
 	while chunks[nextChunk] and getDistance(chunks[nextChunk]) < NEAR do
 		fillChunk(chunks[nextChunk].X, chunks[nextChunk].Z, CHUNK)
@@ -1094,75 +1247,59 @@ function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 			fillChunk(chunks[i].X, chunks[i].Z, CHUNK)
 			rest()
 		end
-		for _, cave in caves do
-			digCave(cave, parent)
-			rest()
-		end
+		buildCrystals(parent)
 		buildCliffRocks(rest)
 		buildSpringRocks()
 		fillOuterSea(rest)
-		print(string.format("[LandscapeBuilder] 지형 완성: 산 %d개, 동굴 %d개 (%.1f초)", #Config.Mountains, #caves, os.clock() - startedAt))
+		print(string.format("[LandscapeBuilder] 지형 완성: 산 %d개, 동굴 %d개, 동굴 입구 %d개 (%.1f초)", #Config.Mountains, #caves, #mouths, os.clock() - startedAt))
 	end)
 end
 
--- 동굴 안의 무작위 바닥 자리. index 를 1씩 늘려 부르면 동굴마다 고르게 나뉨. 동굴이 없으면 nil
+-- 동굴 안의 무작위 바닥 자리. index 를 1씩 늘려 부르면 동굴마다 고르게 나뉨. 입구와 이어진 동굴이 없으면 nil
 -- 동굴 바닥의 높이(Y)는 정해져 있어서, 아직 파는 중이어도 자리를 정할 수 있음
 function LandscapeBuilder.GetCaveSpot(index: number): Vector3?
-	if #caves == 0 then
+	local dug = {}
+	for _, cave in caves do
+		if cave.Floor then
+			table.insert(dug, cave)
+		end
+	end
+	if #dug == 0 then
 		return nil
 	end
-	local cave = caves[(index - 1) % #caves + 1]
-	if math.random() < 0.3 then -- 안쪽 길의 가장자리
-		local side = if math.random() < 0.5 then 1 else -1
-		return getCavePoint(cave, 0.35 + math.random() * 0.4) + cave.Side * side * (3 + math.random() * 2)
+	local cave = dug[(index - 1) % #dug + 1]
+	local floor = cave.Floor :: number
+	for _ = 1, 30 do -- 천장이 낮은 곳과 수정 바로 옆은 피함
+		local spot = cave.Spots[math.random(#cave.Spots)]
+		local position = Vector3.new(spot.X, floor, spot.Z)
+		local isGood = spot.Ground - floor >= CaveConfig.MinHeight + CaveConfig.Roof
+		for _, crystal in crystalSpots do
+			isGood = isGood and (crystal - position).Magnitude > 3
+		end
+		if isGood then
+			return position
+		end
 	end
-	-- 방: 둥글게 놓인 수정(여섯 개) 사이의 각도로
-	local angle = (math.random(1, 6) + 0.5) / 6 * math.pi * 2 + 0.5 + (math.random() - 0.5) * 0.6
-	return cave.Chamber + Vector3.new(math.cos(angle), 0, math.sin(angle)) * Config.Cave.RoomRadius * (0.25 + math.random() * 0.5)
+	return nil
 end
 
 -- 동굴 안(피난처)인지. 입구 앞의 지붕 없는 길은 포함하지 않음
 function LandscapeBuilder.IsInCave(position: Vector3): boolean
-	local settings = Config.Cave
-	for _, cave in caves do
-		local floor = cave.Start.Y
-		local flat = Vector3.new(position.X, floor, position.Z)
-		-- 방
-		local roomCenter = cave.Chamber + Vector3.new(0, settings.RoomRadius * 0.4, 0)
-		if position.Y > floor and (position - roomCenter).Magnitude < settings.RoomRadius + 2 then
-			return true
-		end
-		-- 길: 가장 가까운 길 위의 점과 비교하고, 머리 위에 산이 덮여 있는지 확인
-		local path = cave.Chamber - cave.Start
-		local t = math.clamp((flat - cave.Start):Dot(path) / path:Dot(path), 0, 1)
-		local ceiling = settings.TunnelRadius * 1.45
-		if position.Y > floor and position.Y < floor + ceiling and (flat - getCavePoint(cave, t)).Magnitude < settings.TunnelRadius + 2 then
-			return (getSurface(position.X, position.Z)) > floor + ceiling
-		end
+	local list = findHollows(position.X, position.Z, position.X, position.Z)
+	if #list == 0 then
+		return false
 	end
-	return false
+	local floor, ceiling, isOpening = getHollow(position.X, position.Z, (getSurface(position.X, position.Z)), list)
+	return floor ~= nil and ceiling ~= nil and not isOpening and position.Y > floor - 1 and position.Y < ceiling + 2
 end
 
--- 동굴 입구의 자리들 (맵 에디터의 이름표와 곰이 생기는 자리)
+-- 동굴 입구의 자리들 (곰이 생기는 자리)
 function LandscapeBuilder.GetCaveEntrances(): { Vector3 }
 	local entrances = {}
-	for _, cave in caves do
-		table.insert(entrances, cave.Start)
+	for _, mouth in mouths do
+		table.insert(entrances, Vector3.new(mouth.X, mouth.Y, mouth.Z))
 	end
 	return entrances
-end
-
--- 동굴을 파낸 자리: 위에서 본 원들 (길을 따라 촘촘히 이어지고, 끝에 넓은 방). digCave 와 같은 자리
-function LandscapeBuilder.GetCaveCircles(): { { Position: Vector3, Radius: number } }
-	local circles = {}
-	for _, cave in caves do
-		local steps = math.ceil((cave.Chamber - cave.Start).Magnitude / 5)
-		for i = 0, steps do
-			table.insert(circles, { Position = getCavePoint(cave, i / steps), Radius = Config.Cave.TunnelRadius })
-		end
-		table.insert(circles, { Position = cave.Chamber, Radius = Config.Cave.RoomRadius })
-	end
-	return circles
 end
 
 -- 해안에서 안쪽으로 들어온 거리 (음수면 바다, 섬 안쪽 깊은 곳은 모두 1000)
@@ -1179,6 +1316,12 @@ end
 LandscapeBuilder.SeaLevel = SEA_LEVEL
 function LandscapeBuilder.GetHeight(x: number, z: number): number
 	return (getSurface(x, z))
+end
+
+-- 호수·강의 얼음이나 맵 에디터로 그린 물의 높이. 땅이나 바다면 nil
+function LandscapeBuilder.GetLakeLevel(x: number, z: number): number?
+	local height, isIce, inland = getSurface(x, z)
+	return getWaterLevel(x, z, height) or (if isIce and inland > 0 then height else nil)
 end
 
 -- 다리마다 양 끝이 닿는 땅의 위치
@@ -1346,10 +1489,10 @@ end
 
 -- 수면은 가장 낮은 물가보다 조금 아래. 물이 지형 칸의 경계까지만 차므로 칸에 맞춤
 local function getLevel(low: number): number
-	return math.floor((low - 1) / VOXEL) * VOXEL
+	return math.floor((low - TerrainConfig.Water.Drop) / VOXEL) * VOXEL
 end
 
--- 땅의 모양을 바꾼 영역의 둘레를 다시 채움. 영역에 닿는 작은 조각만 채워서, 움푹 들어간 곳의 동굴 등은 건드리지 않음
+-- 땅의 모양을 바꾼 영역의 둘레를 다시 채움. 영역에 닿는 작은 조각만 채워서, 움푹 들어간 곳의 온천 등은 건드리지 않음
 local REFILL_CELLS = 8 -- 한 조각의 칸 수 (가로·세로)
 local REFILL_REACH = REFILL_CELLS * VOXEL * math.sqrt(2) + VOXEL * 2 -- 채우는 땅이 영역에서 가장 멀리 벗어나는 거리
 -- (x, z)가 가운데인 네모 조각의 땅이 이 영역 때문에 바뀌는지. half: 조각의 반 변
@@ -1371,20 +1514,20 @@ local function isTouched(area: TerrainArea, x: number, z: number, half: number):
 	return false
 end
 
-local function refillArea(area: TerrainArea)
+-- 네모(low ~ high) 안에서 isNeeded(조각의 가운데 x, z, 반 변) 인 조각만 비우고 다시 채움
+local function refillTiles(low: Vector2, high: Vector2, isNeeded: (number, number, number) -> boolean)
 	local rest = newRest()
-	local reach = getReach(area) -- 절벽 뒤에서 함께 올라오는 땅까지
-	local x0, z0 = math.floor((area.Low.X - reach) / VOXEL) - 1, math.floor((area.Low.Y - reach) / VOXEL) - 1 -- 칸 단위
-	local cellsX, cellsZ = math.ceil((area.High.X + reach) / VOXEL) + 1 - x0, math.ceil((area.High.Y + reach) / VOXEL) + 1 - z0
+	local x0, z0 = math.floor(low.X / VOXEL) - 1, math.floor(low.Y / VOXEL) - 1 -- 칸 단위
+	local cellsX, cellsZ = math.ceil(high.X / VOXEL) + 1 - x0, math.ceil(high.Y / VOXEL) + 1 - z0
 	local cells = math.min(REFILL_CELLS, cellsX, cellsZ)
 	local size = Vector3.new(cells * VOXEL, 400, cells * VOXEL)
 	for tileX = 0, cellsX - 1, cells do
 		for tileZ = 0, cellsZ - 1, cells do
-			-- 끝 조각은 안쪽으로 당겨서, 영역 바깥(동굴 등)을 건드리지 않게 함
+			-- 끝 조각은 안쪽으로 당겨서, 바깥(온천 등)을 건드리지 않게 함
 			local from = Vector3.new((x0 + math.min(tileX, cellsX - cells)) * VOXEL, BOTTOM, (z0 + math.min(tileZ, cellsZ - cells)) * VOXEL)
 			local half = cells * VOXEL / 2
 			rest()
-			if not isTouched(area, from.X + half, from.Z + half, half) then
+			if not isNeeded(from.X + half, from.Z + half, half) then
 				continue
 			end
 			rest() -- 비우고 채우는 사이에는 쉬지 않음
@@ -1392,6 +1535,27 @@ local function refillArea(area: TerrainArea)
 			fillChunk(from.X, from.Z, cells)
 		end
 	end
+end
+
+local function refillArea(area: TerrainArea)
+	local reach = Vector2.one * getReach(area) -- 절벽 뒤에서 함께 올라오는 땅까지
+	refillTiles(area.Low - reach, area.High + reach, function(x, z, half)
+		return isTouched(area, x, z, half)
+	end)
+	settle()
+end
+
+-- 새로 파거나 없앤 동굴의 둘레를 다시 채움
+local function refillHollows(changed: { Hollow })
+	if #changed == 0 then
+		return
+	end
+	for _, hollow in changed do
+		refillTiles(hollow.Low, hollow.High, function(x, z, half)
+			return (measureHollow(hollow, x, z)) > -(half * math.sqrt(2) + HOLLOW_EDGE + VOXEL)
+		end)
+	end
+	buildCrystals()
 	settle()
 end
 
@@ -1419,7 +1583,9 @@ function LandscapeBuilder.SetTerrain(id: string?, kind: string, x: number, z: nu
 	else
 		table.insert(terrainAreas, area)
 	end
+	local changed = if area.Material then {} else rebuildCaves() -- 위의 땅이 바뀌어 동굴 길이 이어지거나 끊길 수 있음
 	applyArea(area)
+	refillHollows(changed)
 	return area
 end
 
@@ -1427,7 +1593,9 @@ function LandscapeBuilder.RemoveTerrain(id: string)
 	local old = LandscapeBuilder.GetTerrainArea(id)
 	if old then
 		table.remove(terrainAreas, table.find(terrainAreas, old) :: number)
+		local changed = if old.Material then {} else rebuildCaves()
 		applyArea(old)
+		refillHollows(changed)
 	end
 end
 
@@ -1460,24 +1628,17 @@ function LandscapeBuilder.HasPad(id: string): boolean
 	return pads[id] ~= nil
 end
 
--- 나무나 가구를 놓을 수 있는 땅인지 (바다와 얼음 위가 아님)
+-- 나무나 가구를 놓을 수 있는 땅인지 (바다와 얼음 위, 동굴 입구를 파낸 자리가 아님)
 -- allowsIce: 얼어붙은 강과 호수 위도 되는지
 function LandscapeBuilder.IsLand(x: number, z: number, allowsIce: boolean?): boolean
 	local height, isIce, inland = getSurface(x, z)
-	return (allowsIce or not isIce) and inland > 20 and not getWaterLevel(x, z, height)
+	return (allowsIce or not isIce) and inland > 20 and not getWaterLevel(x, z, height) and not isCaveOpening(x, z)
 end
 
--- 지형을 따로 깎거나 쌓은 곳(동굴, 등대 절벽, 온천, 댐과 폭포)에서 reach 안인지. 거기는 땅을 다시 채우면 망가짐
+-- 지형을 따로 깎거나 쌓은 곳(등대 절벽, 온천, 댐과 폭포)에서 reach 안인지. 거기는 땅을 다시 채우면 망가짐
 local function getCarvedProblem(point: Vector3, reach: number): string?
 	local function isNear(position: Vector3, distance: number): boolean
 		return ((position - point) * Vector3.new(1, 0, 1)).Magnitude < distance + reach
-	end
-	for _, cave in caves do
-		local path = cave.Chamber - cave.Start
-		local t = math.clamp(((point - cave.Start) * Vector3.new(1, 0, 1)):Dot(path) / path:Dot(path), 0, 1)
-		if isNear(cave.Start + path * t, Config.Cave.RoomRadius + 8) then
-			return "동굴과 너무 가까워요."
-		end
 	end
 	for _, site in coastSites do
 		if site.Frame.Y > 0 and isNear(site.Frame.Position, 108) then
@@ -1492,6 +1653,37 @@ local function getCarvedProblem(point: Vector3, reach: number): string?
 	for _, step in riverSteps do
 		if isNear(step.Frame.Position, if step.Kind == "Dam" then 110 else 30) then
 			return "댐이나 폭포와 너무 가까워요."
+		end
+	end
+	return nil
+end
+
+-- 비행기, 송신탑, 해변 시설, 다리에서 reach 안인지
+local bridgeEnds: { Vector3 }? = nil -- 한 번만 계산 (다리는 옮길 수 없음)
+local function getFacilityProblem(point: Vector3, reach: number): string?
+	local flat = Vector3.new(1, 0, 1)
+	if point.Magnitude < 60 + reach then
+		return "비행기와 모닥불 자리는 바꿀 수 없어요. 바닥 재질만 칠할 수 있어요."
+	elseif ((towerGround - point) * flat).Magnitude < tower.Flat + reach then
+		return "송신탑과 너무 가까워요."
+	end
+	for _, site in coastSites do
+		if ((site.Frame.Position - point) * flat).Magnitude < GameConfig.Coast.Radius + reach then
+			return "해변 시설과 너무 가까워요."
+		end
+	end
+	local ends = bridgeEnds
+	if not ends then
+		ends = {}
+		for _, bridge in LandscapeBuilder.GetBridges() do
+			table.insert(ends, bridge.From)
+			table.insert(ends, bridge.To)
+		end
+		bridgeEnds = ends
+	end
+	for _, bridgeEnd in ends do
+		if ((bridgeEnd - point) * flat).Magnitude < 20 + reach then
+			return "다리와 너무 가까워요."
 		end
 	end
 	return nil
@@ -1521,7 +1713,7 @@ function LandscapeBuilder.GetTerrainProblem(id: string?, kind: string, x: number
 			return "물은 다른 물이나 절벽, 바위산과 떨어뜨려 주세요."
 		end
 	end
-	local bridges, flat, STEP = LandscapeBuilder.GetBridges(), Vector3.new(1, 0, 1), 8
+	local STEP = 8
 	local rest = newRest()
 	for px = area.Low.X - reach - STEP, area.High.X + reach + STEP, STEP do
 		for pz = area.Low.Y - reach - STEP, area.High.Y + reach + STEP, STEP do
@@ -1542,20 +1734,10 @@ function LandscapeBuilder.GetTerrainProblem(id: string?, kind: string, x: number
 				continue -- 강과 바다 가까이는 올라오지 않음
 			elseif isIce or inland <= 20 then
 				return "바다나 얼음과 겹치지 않게 그려 주세요."
-			elseif point.Magnitude < 60 then
-				return "비행기와 모닥불 자리는 바꿀 수 없어요. 바닥 재질만 칠할 수 있어요."
-			elseif ((towerGround - point) * flat).Magnitude < tower.Flat then
-				return "송신탑과 너무 가까워요."
 			end
-			for _, site in coastSites do
-				if ((site.Frame.Position - point) * flat).Magnitude < GameConfig.Coast.Radius then
-					return "해변 시설과 너무 가까워요."
-				end
-			end
-			for _, bridge in bridges do
-				if ((bridge.From - point) * flat).Magnitude < 20 or ((bridge.To - point) * flat).Magnitude < 20 then
-					return "다리와 너무 가까워요."
-				end
+			local facility = getFacilityProblem(point, 0)
+			if facility then
+				return facility
 			end
 		end
 	end
@@ -1570,7 +1752,375 @@ function LandscapeBuilder.GetTerrainProblem(id: string?, kind: string, x: number
 	return nil
 end
 
--- 건물을 놓을 수 있는 자리인지. 둘레의 땅을 다시 채우므로, 지형을 따로 깎거나 쌓은 곳(동굴, 절벽, 온천, 폭포)은 피함. 놓을 수 없으면 까닭을 돌려줌
+-- 동굴 잇기 (맵 에디터) ----------------------------------------------------------
+local COVER = CaveConfig.MinHeight + CaveConfig.Roof -- 동굴 바닥 위에 있어야 하는 땅의 높이
+
+-- 입구에서 안쪽으로 땅이 충분히 높아지는 곳까지의 거리. 그런 곳이 없으면 nil
+local function getFace(x: number, y: number, z: number, inward: Vector3): number?
+	for distance = 0, CaveConfig.MouthReach, 2 do
+		if (getSurface(x + inward.X * distance, z + inward.Z * distance)) - y >= COVER then
+			return distance
+		end
+	end
+	return nil
+end
+
+-- 입구의 방향을 저절로 정함: 땅이 가장 빨리 높아지는 쪽이 안쪽. 둘레가 모두 평평하면 nil
+local function pickMouthTurn(x: number, y: number, z: number): number?
+	local COUNT = 36
+	local faces: { [number]: number } = {}
+	local nearest = math.huge
+	for i = 1, COUNT do
+		local face = getFace(x, y, z, getInward(i / COUNT * 360))
+		if face then
+			faces[i], nearest = face, math.min(nearest, face)
+		end
+	end
+	if nearest == math.huge then
+		return nil
+	end
+	local sum, first = Vector3.zero, 0
+	for i = 1, COUNT do -- 거의 똑같이 가까운 방향들의 가운데
+		if faces[i] and faces[i] <= nearest + 4 then
+			first = i
+			sum += getInward(i / COUNT * 360)
+		end
+	end
+	local turn = if sum.Magnitude > 0.5 then math.deg(math.atan2(sum.X, sum.Z)) else first / COUNT * 360
+	turn = math.round(turn) % 360
+	return if getFace(x, y, z, getInward(turn)) then turn else first / COUNT * 360
+end
+
+-- 입구로 파낼 길의 양 끝
+local function getMouthPath(x: number, y: number, z: number, turn: number, face: number): (Vector3, Vector3)
+	local inward, position = getInward(turn), Vector3.new(x, y, z)
+	return position - inward * 4, position + inward * (face + CaveConfig.MouthDepth)
+end
+
+local function createHollow(kind: string, from: Vector3, to: Vector3, sway: number): Hollow
+	local a, b = Vector2.new(from.X, from.Z), Vector2.new(to.X, to.Z)
+	local margin = Vector2.one * (CaveConfig.TunnelRadius + sway + VOXEL)
+	return { Kind = kind, Low = a:Min(b) - margin, High = a:Max(b) + margin, From = from, To = to, Sway = sway, Area = nil }
+end
+
+-- 입구와 동굴을 잇는 길. 이을 수 없으면 nil 과 까닭. 돌려주는 거리: 가까운 것부터 고를 때 씀
+local function planLink(mouth: CaveMouth, cave: Cave): (Hollow?, string?)
+	local from = Vector3.new(mouth.X, mouth.Y, mouth.Z) + getInward(mouth.Turn) * (mouth.Face + 2)
+	local floor = cave.Floor or mouth.Y
+	local to: Vector3?, nearest, covered = nil, math.huge, 0
+	for _, spot in cave.Spots do -- 동굴에서 입구에 가장 가까운, 땅으로 잘 덮인 자리
+		if spot.Ground - floor >= COVER then
+			covered += 1
+			local distance = math.sqrt((spot.X - from.X) ^ 2 + (spot.Z - from.Z) ^ 2)
+			if distance < nearest then
+				to, nearest = Vector3.new(spot.X, floor, spot.Z), distance
+			end
+		end
+	end
+	if not to or covered < #cave.Spots * 0.5 then
+		return nil, string.format("입구의 높이에서 보면 동굴 위를 덮을 땅이 %d 스터드보다 낮아서 팔 수 없어요. 절벽이나 산의 더 안쪽에 그려 주세요.", COVER)
+	elseif nearest > CaveConfig.LinkDistance then
+		return nil, string.format("입구와 %d 스터드 넘게 떨어져서 이어지지 않았어요.", CaveConfig.LinkDistance)
+	elseif math.abs(to.Y - from.Y) > math.max(2, nearest * CaveConfig.MaxSlope) then
+		return nil, "입구와 동굴의 높이 차이가 너무 커서 이어지지 않았어요."
+	end
+	local sway = math.min(6, nearest * 0.05)
+	local link = createHollow("Tunnel", from, to, sway)
+	local steps = math.ceil(nearest / VOXEL)
+	for i = 0, steps do
+		local point = from:Lerp(to, if steps > 0 then i / steps else 0)
+		if (getSurface(point.X, point.Z)) - point.Y < COVER - 1.5 then -- 울퉁불퉁한 땅이라 조금은 봐줌
+			return nil, "입구와 동굴 사이의 땅이 낮아서 길을 이을 수 없어요. 입구를 동굴에 더 가깝게 놓아 주세요."
+		end
+		local flat = Vector3.new(point.X, 0, point.Z)
+		local problem = getCarvedProblem(flat, REFILL_REACH) or getFacilityProblem(flat, CaveConfig.TunnelRadius)
+		if problem then
+			return nil, "입구와 동굴을 잇는 길이 막혔어요: " .. problem
+		end
+	end
+	return link, nil
+end
+
+-- 동굴 안의 자리들과 그 위의 땅 높이
+local function measureCave(cave: Cave)
+	local area = cave.Area
+	local size = area.High - area.Low
+	local least = math.min(area.Inner, CaveConfig.MinInner) * 0.6 -- 벽에서 이만큼은 떨어진 자리
+	cave.Spots = {}
+	for _, step in { math.max(VOXEL, math.max(size.X, size.Y) / 60), VOXEL } do -- 넓은 동굴은 성기게. 좁고 길어서 하나도 못 찾으면 촘촘히
+		for x = area.Low.X, area.High.X, step do
+			for z = area.Low.Y, area.High.Y, step do
+				if getDepth(area, x, z) >= least then
+					table.insert(cave.Spots, { X = x, Z = z, Ground = (getSurface(x, z)) })
+				end
+			end
+		end
+		if #cave.Spots > 0 then
+			return
+		end
+	end
+end
+
+-- 입구와 동굴을 처음부터 다시 이음: 동굴마다 가장 가까운 입구와 잇고, 남은 입구는 가장 가까운 동굴과 이음
+-- 돌려주는 값: 전과 달라진 모양들 (새로 생긴 것과 없어진 것). 그 둘레를 다시 채워야 함
+function rebuildCaves(): { Hollow }
+	local old: { [string]: Hollow } = hollows
+	hollows = {}
+	caveLinks = {}
+	local function add(hollow: Hollow, extra: string)
+		local from, to = hollow.From, hollow.To
+		hollows[string.format("%s %.1f %.1f %.1f %.1f %.1f %.1f %s", hollow.Kind, from.X, from.Y, from.Z, to.X, to.Y, to.Z, extra)] = hollow
+	end
+	local usable: { CaveMouth } = {}
+	for _, mouth in mouths do
+		local face = getFace(mouth.X, mouth.Y, mouth.Z, getInward(mouth.Turn))
+		mouth.IsLinked, mouth.Face = false, face or 0
+		mouth.Problem = if face then "입구만 파 두었어요. 가까이에 동굴을 그리면 저절로 이어져요." else "입구 뒤쪽의 땅이 낮아져서 입구를 팔 수 없어요. 다른 자리로 옮겨 주세요."
+		if face then
+			local from, to = getMouthPath(mouth.X, mouth.Y, mouth.Z, mouth.Turn, face)
+			add(createHollow("Mouth", from, to, 0), "")
+			table.insert(usable, mouth)
+		end
+	end
+	local function connect(mouth: CaveMouth, cave: Cave): string?
+		local link, problem = planLink(mouth, cave)
+		if not link then
+			return problem
+		end
+		cave.Floor = link.To.Y
+		mouth.IsLinked, mouth.Problem, cave.Problem = true, nil, nil
+		add(link, "")
+		table.insert(caveLinks, { mouth.X, mouth.Z, link.To.X, link.To.Z })
+		return nil
+	end
+	local function getDistance(mouth: CaveMouth, cave: Cave): number
+		return math.max(0, -getDepth(cave.Area, mouth.X, mouth.Z))
+	end
+	for _, cave in caves do
+		measureCave(cave)
+		cave.Floor = nil
+		cave.Problem = string.format("아직 파지 않았어요. %d 스터드 안에 동굴 입구를 놓으면 저절로 이어져요.", CaveConfig.LinkDistance)
+		local sorted = table.clone(usable)
+		table.sort(sorted, function(a, b)
+			return getDistance(a, cave) < getDistance(b, cave)
+		end)
+		for index, mouth in sorted do
+			if getDistance(mouth, cave) > CaveConfig.LinkDistance then
+				break
+			end
+			local problem = connect(mouth, cave)
+			if not problem then
+				break
+			elseif index == 1 then
+				cave.Problem = problem -- 가장 가까운 입구와 이어지지 않은 까닭
+			end
+		end
+		if cave.Floor then
+			local from = Vector3.new(cave.X, cave.Floor, cave.Z)
+			local margin = Vector2.one * (HOLLOW_EDGE + VOXEL)
+			add({ Kind = "Room", Low = cave.Area.Low - margin, High = cave.Area.High + margin, From = from, To = from, Sway = 0, Area = cave.Area }, table.concat(cave.Values, " ") .. " " .. cave.Turn)
+		end
+	end
+	for _, mouth in usable do
+		if mouth.IsLinked then
+			continue
+		end
+		local sorted = {}
+		for _, cave in caves do
+			if cave.Floor and getDistance(mouth, cave) <= CaveConfig.LinkDistance then
+				table.insert(sorted, cave)
+			end
+		end
+		table.sort(sorted, function(a, b)
+			return getDistance(mouth, a) < getDistance(mouth, b)
+		end)
+		for index, cave in sorted do
+			local problem = connect(mouth, cave)
+			if not problem then
+				break
+			elseif index == 1 then
+				mouth.Problem = problem
+			end
+		end
+	end
+
+	local changed = {}
+	for key, hollow in old do
+		if not hollows[key] then
+			table.insert(changed, hollow)
+		end
+	end
+	for key, hollow in hollows do
+		if not old[key] then
+			table.insert(changed, hollow)
+		end
+	end
+	return changed
+end
+
+local function createCave(id: string, x: number, z: number, turn: number, values: { number }): Cave
+	return { Id = id, X = x, Z = z, Turn = turn, Values = values, Area = createTerrainArea(id, "Cave", x, z, turn, values), Floor = nil, Spots = {}, Problem = nil }
+end
+local function findById(list: { any }, id: string?): (number?, any)
+	for index, item in list do
+		if item.Id == id then
+			return index, item
+		end
+	end
+	return nil, nil
+end
+for _, saved in MapLayout.CaveMouths or {} do -- 저장된 것. Build 가 땅을 채우기 전에 rebuildCaves 를 부름
+	mouthCount += 1
+	table.insert(mouths, { Id = "E" .. mouthCount, X = saved[1], Y = saved[2], Z = saved[3], Turn = saved[4], Face = 0, IsLinked = false, Problem = nil })
+end
+for _, saved in MapLayout.Caves or {} do
+	caveCount += 1
+	table.insert(caves, createCave("V" .. caveCount, saved[1], saved[2], saved[3], saved[4]))
+end
+
+function LandscapeBuilder.GetCaves(): { Cave }
+	return caves
+end
+function LandscapeBuilder.GetCaveMouths(): { CaveMouth }
+	return mouths
+end
+function LandscapeBuilder.GetCave(id: string): Cave?
+	local _, cave = findById(caves, id)
+	return cave
+end
+function LandscapeBuilder.GetCaveMouth(id: string): CaveMouth?
+	local _, mouth = findById(mouths, id)
+	return mouth
+end
+-- 입구와 동굴을 이은 길들 { x1, z1, x2, z2 }
+function LandscapeBuilder.GetCaveLinks(): { { number } }
+	return caveLinks
+end
+
+-- 동굴을 그릴 수 없으면 까닭을 돌려줌. id: 옮기는 중인 것
+function LandscapeBuilder.GetCaveProblem(id: string?, x: number, z: number, turn: number, values: { number }): string?
+	local cave = createCave("", x, z, turn, values)
+	if cave.Area.Inner < CaveConfig.MinInner then
+		return "영역이 너무 좁아요. 더 넓게 그려 주세요."
+	end
+	measureCave(cave)
+	local rest = newRest()
+	local function check(px: number, pz: number): string?
+		if getInland(px, pz) <= 20 then
+			return "바다와 겹치지 않게 그려 주세요."
+		end
+		for _, other in caves do
+			if other.Id ~= id and getDepth(other.Area, px, pz) > -HOLLOW_EDGE * 2 then
+				return "다른 동굴과 너무 가까워요."
+			end
+		end
+		local point = Vector3.new(px, 0, pz)
+		return getCarvedProblem(point, REFILL_REACH) or getFacilityProblem(point, HOLLOW_EDGE)
+	end
+	for i, corner in cave.Area.Corners do -- 테두리를 따라, 그다음 안쪽
+		local to = cave.Area.Corners[i % #cave.Area.Corners + 1]
+		local steps = math.max(1, math.ceil((to - corner).Magnitude / 12))
+		for step = 1, steps do
+			rest()
+			local point = corner:Lerp(to, step / steps)
+			local problem = check(point.X, point.Y)
+			if problem then
+				return problem
+			end
+		end
+	end
+	for _, spot in cave.Spots do
+		rest()
+		local problem = check(spot.X, spot.Z)
+		if problem then
+			return problem
+		end
+	end
+	return nil
+end
+
+-- 입구를 놓을 자리를 계산함. turn 이 nil 이면 방향을 저절로 정함. 놓을 수 없으면 nil 과 까닭
+function LandscapeBuilder.PlanCaveMouth(id: string?, x: number, z: number, turn: number?): ({ Y: number, Turn: number, From: Vector3, To: Vector3 }?, string?)
+	local y, isIce, inland = getSurface(x, z)
+	if inland <= 20 or isIce or getWaterLevel(x, z, y) then
+		return nil, "바다나 얼음, 물 위에는 입구를 놓을 수 없어요."
+	end
+	for _, other in mouths do
+		if other.Id ~= id and math.sqrt((other.X - x) ^ 2 + (other.Z - z) ^ 2) < CaveConfig.MouthSpacing then
+			return nil, "다른 동굴 입구와 너무 가까워요."
+		end
+	end
+	local newTurn = turn or pickMouthTurn(x, y, z)
+	local face = if newTurn then getFace(x, y, z, getInward(newTurn)) else nil
+	if not newTurn or not face then
+		return nil, if turn then "그 방향으로는 땅이 높아지지 않아서 입구를 팔 수 없어요." else string.format("뒤쪽에 %d 스터드 넘게 높아지는 땅이 있어야 해요. 절벽이나 가파른 비탈 바로 앞에 놓아 주세요.", COVER)
+	end
+	local from, to = getMouthPath(x, y, z, newTurn, face)
+	local steps = math.ceil((to - from).Magnitude / 8)
+	for i = 0, steps do
+		local point = from:Lerp(to, i / steps) * Vector3.new(1, 0, 1)
+		local problem = getCarvedProblem(point, REFILL_REACH) or getFacilityProblem(point, CaveConfig.TunnelRadius)
+		if problem then
+			return nil, problem
+		end
+	end
+	return { Y = y, Turn = newTurn, From = from, To = to }, nil
+end
+
+-- 새로 놓거나(id 가 nil) 옮기고, 다시 이은 다음 땅을 고침
+function LandscapeBuilder.SetCave(id: string?, x: number, z: number, turn: number, values: { number }): Cave
+	local index = findById(caves, id)
+	if not index then
+		caveCount += 1
+	end
+	local cave = createCave(if index then id :: string else "V" .. caveCount, x, z, turn, values)
+	caves[index or #caves + 1] = cave
+	refillHollows(rebuildCaves())
+	return cave
+end
+function LandscapeBuilder.SetCaveMouth(id: string?, x: number, y: number, z: number, turn: number): CaveMouth
+	local index = findById(mouths, id)
+	if not index then
+		mouthCount += 1
+	end
+	local mouth: CaveMouth = { Id = if index then id :: string else "E" .. mouthCount, X = x, Y = y, Z = z, Turn = turn, Face = 0, IsLinked = false, Problem = nil }
+	mouths[index or #mouths + 1] = mouth
+	refillHollows(rebuildCaves())
+	return mouth
+end
+-- 동굴이나 입구를 없앰
+function LandscapeBuilder.RemoveCave(id: string)
+	for _, list in { caves :: { any }, mouths :: { any } } do
+		local index = findById(list, id)
+		if index then
+			table.remove(list, index)
+			refillHollows(rebuildCaves())
+			return
+		end
+	end
+end
+
+-- 물·절벽·바위산이 동굴 입구에 걸쳐 있는지. 입구 앞뒤의 땅이 바뀌면 입구가 막히거나 허공에 뜸
+function LandscapeBuilder.HasMouthOn(area: TerrainArea): boolean
+	if area.Material then
+		return false
+	end
+	for _, mouth in mouths do
+		local from, to = getMouthPath(mouth.X, mouth.Y, mouth.Z, mouth.Turn, mouth.Face)
+		local steps = math.ceil((to - from).Magnitude / 6)
+		for i = 0, steps do
+			local point = from:Lerp(to, i / steps)
+			local depth = getDepth(area, point.X, point.Z)
+			if depth > -CaveConfig.TunnelRadius or getRaise(area, point.X, point.Z, depth) > 0.5 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+
+-- 건물을 놓을 수 있는 자리인지. 둘레의 땅을 다시 채우므로, 지형을 따로 깎거나 쌓은 곳(절벽, 온천, 폭포)과 동굴 입구는 피함. 놓을 수 없으면 까닭을 돌려줌
 function LandscapeBuilder.GetPadProblem(x: number, z: number, radius: number): string?
 	for i = 0, 8 do
 		local angle, away = i / 8 * math.pi * 2, if i == 0 then 0 else radius
@@ -1581,6 +2131,11 @@ function LandscapeBuilder.GetPadProblem(x: number, z: number, radius: number): s
 	for _, area in terrainAreas do
 		if area.Level and getDepth(area, x, z) > -(radius + PAD_EDGE + VOXEL) then
 			return "물과 너무 가까워요."
+		end
+	end
+	for _, hollow in hollows do -- 입구 앞뒤의 땅이 바뀌면 입구가 막히거나 무너짐
+		if hollow.Kind == "Mouth" and (measureHollow(hollow, x, z)) > -(radius + PAD_EDGE) then
+			return "동굴 입구와 너무 가까워요."
 		end
 	end
 	return getCarvedProblem(Vector3.new(x, 0, z), (radius + PAD_EDGE + VOXEL) * 1.42)
@@ -1616,7 +2171,7 @@ function LandscapeBuilder.IsInSprings(x: number, z: number): boolean
 	return (x - springs.X) ^ 2 + (z - springs.Z) ^ 2 < (springs.Radius + 5) ^ 2
 end
 
--- 자원과 동물을 놓을 수 있는 땅 높이 (나무는 IsNearShore 와 IsInSprings 도 함께 확인). 얼음 위·온천 웅덩이·송신탑 자리·댐과 폭포·높은 산·동굴 길·마을 자리·바닷가와 그 시설 자리면 nil
+-- 자원과 동물을 놓을 수 있는 땅 높이 (나무는 IsNearShore 와 IsInSprings 도 함께 확인). 얼음 위·온천 웅덩이·송신탑 자리·댐과 폭포·높은 산·동굴 입구·마을 자리·바닷가와 그 시설 자리면 nil
 function LandscapeBuilder.GetTreeGround(x: number, z: number): number?
 	local height, isIce, inland = getSurface(x, z)
 	if isIce or height - getBase(x, z) > Config.TreeLine or inland < 45 then
@@ -1651,10 +2206,8 @@ function LandscapeBuilder.GetTreeGround(x: number, z: number): number?
 			return nil
 		end
 	end
-	for _, cave in caves do
-		local path = cave.Chamber - cave.Start
-		local t = math.clamp((point - cave.Start):Dot(path) / path:Dot(path), 0, 1)
-		if ((cave.Start + path * t - point) * Vector3.new(1, 0, 1)).Magnitude < 40 then
+	for _, hollow in hollows do -- 동굴 입구
+		if hollow.Kind == "Mouth" and (measureHollow(hollow, x, z)) > -4 then
 			return nil
 		end
 	end
