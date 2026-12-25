@@ -52,6 +52,7 @@ local PropService = require(ServerScriptService:WaitForChild("PropService"))
 local SledService = require(ServerScriptService:WaitForChild("SledService"))
 local BodyService = require(script.Parent:WaitForChild("BodyService"))
 local SkillService = require(ServerScriptService:WaitForChild("SkillService"))
+local RejoinService = require(ServerScriptService:WaitForChild("RejoinService"))
 local WeatherService = require(ServerScriptService:WaitForChild("WeatherService"))
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
@@ -1731,6 +1732,17 @@ end)
 -- =========================================================================
 -- 플레이어
 -- =========================================================================
+-- 처음에 입는 옷의 등급: 판의 중간에 들어온 사람은 버틴 밤 수에 맞춰 더 좋은 옷으로 시작
+local function getStartTier(): number
+	local tier = GameConfig.Clothing.StartTier
+	for _, join in GameConfig.Clothing.JoinTiers do
+		if nights >= join[1] then
+			tier = math.max(tier, join[2])
+		end
+	end
+	return tier
+end
+
 local function resetPlayer(player: Player)
 	StaminaService.Reset(player)
 	SpringService.Reset(player)
@@ -1745,10 +1757,11 @@ local function resetPlayer(player: Player)
 		player:SetAttribute("Equip_" .. slot.Id, "") -- 모두 비운 뒤
 	end
 	-- 기본 옷: 옷 칸마다 시작 등급의 옷 3종 중 하나를 새것으로 입음 (등·허리는 아직 아이템이 없어 비어 있음)
+	local startTier = getStartTier()
 	for _, slot in EquipmentSlots do
 		local choices = {}
 		for id, item in Inventory.Items do
-			if item.Tier == GameConfig.Clothing.StartTier and not item.IsGear and item.Slots and table.find(item.Slots, slot.Id) then
+			if item.Tier == startTier and not item.IsGear and item.Slots and table.find(item.Slots, slot.Id) then
 				table.insert(choices, id)
 			end
 		end
@@ -1776,13 +1789,24 @@ local function resetPlayer(player: Player)
 	setDowned(player, false)
 end
 
+local wasEmpty = false -- 모두 나간 적이 있는지. 다음에 누가 들어오면 메인 루프가 이어서 할지 새 판을 할지 정함
+
 local function onPlayerAdded(player: Player)
 	SkillService.Setup(player) -- 스킬은 새 판이 시작돼도 유지
 	resetPlayer(player)
+	if RejoinService.Restore(player) then -- 이번 판에 있다가 나갔던 사람
+		notify(player, "👋 다시 돌아왔어요! 나가기 전 상태로 이어서 해요.", "#86EFAC")
+	elseif phase ~= "Over" and not wasEmpty and getStartTier() > GameConfig.Clothing.StartTier then
+		notify(player, string.format("🧥 %d밤을 버틴 생존자들과 합류했어요! %d등급 옷을 입고 시작해요.", nights, getStartTier()), "#86EFAC")
+	end
 	player.CharacterAdded:Connect(function(character)
 		character:WaitForChild("HumanoidRootPart")
 		task.spawn(BodyService.Apply, player, character) -- 굵은 팔다리를 가늘게
 		task.wait(0.2) -- 시작 지점에 자리 잡은 뒤
+		RejoinService.Place(player, character) -- 돌아온 사람은 나가기 전의 자리로
+		if player.Character ~= character then
+			return -- 기다리는 사이에 새 캐릭터로 바뀜
+		end
 		applyDownedLook(player) -- 기절한 채로 리셋해도 깨어나지 않음
 		updateHeldItem(player)
 	end)
@@ -1791,6 +1815,17 @@ Players.PlayerAdded:Connect(onPlayerAdded)
 for _, player in Players:GetPlayers() do
 	onPlayerAdded(player)
 end
+
+-- 나갈 때 상태를 적어 두고, 아무도 남지 않았는지 확인
+Players.PlayerRemoving:Connect(function(player)
+	RejoinService.Save(player, phase ~= "Over")
+	for _, other in Players:GetPlayers() do
+		if other ~= player then
+			return
+		end
+	end
+	wasEmpty = true
+end)
 
 -- 집의 난로: 남은 시간(초). 땔감을 한 번에 하나씩 넣음
 local function resetStoves()
@@ -1917,9 +1952,10 @@ local function updatePlayer(player: Player, dt: number, temperature: number, rad
 		return
 	end
 
-	if player:GetAttribute("Editing") then
-		return -- 맵 에디터를 쓰는 동안에는 상태가 변하지 않음
+	if player:GetAttribute("Editing") or RejoinService.IsComing(player) then
+		return -- 맵 에디터를 쓰거나, 다시 들어와 원래 자리로 옮겨지는 동안에는 상태가 변하지 않음
 	end
+	RejoinService.Track(player, root)
 
 	-- 곁에 있는, 깨어 있는 동료 수
 	local friends = 0
@@ -2075,6 +2111,7 @@ end
 
 local function startRun()
 	nights, fuel, boilerLit, boilerRisk = 0, Boiler.StartFuel, true, 0
+	RejoinService.Clear()
 	WeatherService.Reset()
 	WorldBuilder.ResetTrees()
 	AnimalService.Clear()
@@ -2175,6 +2212,18 @@ while true do
 		phaseStart += dt -- 아무도 없으면 시간을 멈춤
 		WeatherService.Pause(dt)
 		continue
+	end
+	if wasEmpty then -- 모두 나갔던 서버에 누가 들어옴
+		wasEmpty = false
+		local isReturning = false
+		for _, player in members do
+			isReturning = isReturning or RejoinService.Has(player)
+		end
+		if not isReturning then
+			startRun() -- 처음 온 사람뿐이면 남의 판을 이어받지 않고 새 판으로
+			continue
+		end
+		workspace:SetAttribute("PhaseEndsAt", workspace:GetServerTimeNow() + phaseLength - (now - phaseStart)) -- 시간이 멈춰 있던 만큼 시계를 다시 맞춤
 	end
 
 	if phase == "Over" then

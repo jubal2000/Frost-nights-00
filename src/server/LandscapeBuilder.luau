@@ -1185,6 +1185,66 @@ local function buildSpringRocks()
 	end
 end
 
+-- 돌이 많은 자리: 벼랑이나 가파른 비탈의 바로 아래(Foot)와 바위가 드러난 땅(Rock). 지형을 다 만든 뒤 한 번 찾아 둠
+--   맵 에디터로 지형을 바꾸면 다음에 게임을 시작할 때 새로 찾음
+type RockSpots = { Foot: { Vector2 }, Rock: { Vector2 } }
+local rockSpots: RockSpots? = nil
+local function findRockSpots(rest: () -> ()): RockSpots
+	local STEP = 16 -- 이 간격으로 섬 전체를 살핌 (스터드)
+	local rise = GameConfig.Stones.Island.FootRise
+	local spots: RockSpots = { Foot = {}, Rock = {} }
+	local count = math.ceil(GameConfig.World.Size / STEP)
+	local x0, z0 = CENTER.X - GameConfig.World.Size / 2, CENTER.Z - GameConfig.World.Size / 2
+	local heights = table.create(count)
+	local isGround = table.create(count) -- 바다와 얼음이 아닌 땅
+	for ix = 1, count do
+		heights[ix], isGround[ix] = table.create(count, 0), table.create(count, false)
+		for iz = 1, count do
+			local x, z = x0 + ix * STEP, z0 + iz * STEP
+			local height, isIce, inland, isRock = getSurface(x, z)
+			heights[ix][iz] = height
+			isGround[ix][iz] = not isIce and inland > 7
+			if isGround[ix][iz] and (isRock or inland < 12) then -- getTop 이 바위로 칠하는 곳
+				table.insert(spots.Rock, Vector2.new(x, z))
+			end
+			rest()
+		end
+	end
+	for ix = 2, count - 1 do
+		for iz = 2, count - 1 do
+			if isGround[ix][iz] then
+				local highest, lowest = -math.huge, math.huge
+				for _, height in { heights[ix - 1][iz], heights[ix + 1][iz], heights[ix][iz - 1], heights[ix][iz + 1] } do
+					highest, lowest = math.max(highest, height), math.min(lowest, height)
+				end
+				local own = heights[ix][iz]
+				if highest - own > rise and own - lowest < rise / 2 then -- 한쪽은 가파르게 높고, 더 굴러 내려갈 곳은 없음
+					table.insert(spots.Foot, Vector2.new(x0 + ix * STEP, z0 + iz * STEP))
+				end
+			end
+		end
+		rest()
+	end
+	for _, area in terrainAreas do -- 맵 에디터로 칠한 돌바닥과 바위 (좁을 수 있어서 촘촘하게)
+		if area.Material == ROCK or area.Material == Enum.Material.Cobblestone then
+			for x = area.Low.X, area.High.X, STEP / 2 do
+				for z = area.Low.Y, area.High.Y, STEP / 2 do
+					if getDepth(area, x, z) > 0 then
+						table.insert(spots.Rock, Vector2.new(x, z))
+					end
+				end
+				rest()
+			end
+		end
+	end
+	return spots
+end
+
+-- 돌이 많은 자리들. 아직 지형을 만드는 중이면 nil
+function LandscapeBuilder.GetRockSpots(): RockSpots?
+	return rockSpots
+end
+
 -- 지형 전체 만들기. 비행기 근처는 바로 만들고, 나머지는 오래 걸리므로 뒤에서 여러 프레임에 나눠 채움
 -- alsoNear: 여기 둘레도 비행기 근처처럼 바로 만듦 (시작 지점을 옮겼을 때)
 local rebuildCaves: () -> { Hollow } -- 아래(동굴 잇기)에서 채움
@@ -1252,6 +1312,9 @@ function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 		buildSpringRocks()
 		fillOuterSea(rest)
 		print(string.format("[LandscapeBuilder] 지형 완성: 산 %d개, 동굴 %d개, 동굴 입구 %d개 (%.1f초)", #Config.Mountains, #caves, #mouths, os.clock() - startedAt))
+		local spots = findRockSpots(rest)
+		rockSpots = spots
+		print(string.format("[LandscapeBuilder] 돌이 많은 자리: 벼랑 아래 %d곳, 바위 땅 %d곳", #spots.Foot, #spots.Rock))
 	end)
 end
 
@@ -2171,47 +2234,68 @@ function LandscapeBuilder.IsInSprings(x: number, z: number): boolean
 	return (x - springs.X) ^ 2 + (z - springs.Z) ^ 2 < (springs.Radius + 5) ^ 2
 end
 
+-- 물건을 흩뿌려도 되는 빈 땅인지: 에디터로 만든 물과 절벽, 마을, 송신탑, 댐과 폭포, 온천 웅덩이, 해변 시설, 동굴 입구가 아닌 곳
+local isOpenGround: (x: number, z: number) -> boolean
+
 -- 자원과 동물을 놓을 수 있는 땅 높이 (나무는 IsNearShore 와 IsInSprings 도 함께 확인). 얼음 위·온천 웅덩이·송신탑 자리·댐과 폭포·높은 산·동굴 입구·마을 자리·바닷가와 그 시설 자리면 nil
 function LandscapeBuilder.GetTreeGround(x: number, z: number): number?
 	local height, isIce, inland = getSurface(x, z)
-	if isIce or height - getBase(x, z) > Config.TreeLine or inland < 45 then
+	if isIce or height - getBase(x, z) > Config.TreeLine or inland < 45 or not isOpenGround(x, z) then
 		return nil
 	end
+	return height
+end
+
+-- 돌을 놓을 수 있는 땅인지. 나무와 달리 바닷가의 바위와 높은 산에도 놓임. 건물 자리와 밭은 뺌
+function LandscapeBuilder.IsStoneGround(x: number, z: number): boolean
+	local _, isIce, inland = getSurface(x, z)
+	if isIce or inland < 7 or getCover(x, z) ~= SNOW or not isOpenGround(x, z) then
+		return false
+	end
+	for _, pad in pads do
+		if (x - pad.X) ^ 2 + (z - pad.Z) ^ 2 < (pad.Radius + 2) ^ 2 then
+			return false
+		end
+	end
+	return true
+end
+
+function isOpenGround(x: number, z: number): boolean
 	for _, area in terrainAreas do -- 에디터로 만든 물과 절벽
 		if not area.Material and isInBox(area, x, z) and getDepth(area, x, z) > 0 then
-			return nil
+			return false
 		end
 	end
 	local point = Vector3.new(x, 0, z)
 	for _, village in villages do
 		if (Vector3.new(village.X, 0, village.Z) - point).Magnitude < village.Ring + 24 then
-			return nil
+			return false
 		end
 	end
 	if ((towerGround - point) * Vector3.new(1, 0, 1)).Magnitude < tower.Flat + 6 then
-		return nil
+		return false
 	end
 	for _, step in riverSteps do
 		if ((step.Frame.Position - point) * Vector3.new(1, 0, 1)).Magnitude < (if step.Kind == "Dam" then 120 else 40) then
-			return nil
+			return false
 		end
 	end
 	for _, pool in springPools do
 		if (Vector3.new(pool.X, 0, pool.Z) - point).Magnitude < pool.Radius * 1.2 + 9 then
-			return nil
+			return false
 		end
 	end
 	for _, site in coastSites do
 		if ((site.Frame.Position - point) * Vector3.new(1, 0, 1)).Magnitude < GameConfig.Coast.Radius + 8 then
-			return nil
+			return false
 		end
 	end
 	for _, hollow in hollows do -- 동굴 입구
 		if hollow.Kind == "Mouth" and (measureHollow(hollow, x, z)) > -4 then
-			return nil
+			return false
 		end
 	end
-	return height
+	return true
 end
 
 return LandscapeBuilder

@@ -25,6 +25,7 @@ local resources: Folder
 local spawn: SpawnLocation -- 시작 지점
 local branches: Folder -- 나무 아래의 나뭇가지. 아침에도 치우지 않음
 local drops: Folder -- 베어 낸 장작처럼 새 판까지 남아 있는 것
+local stones: Folder -- 섬 전체에 놓인 돌. 주울 때까지 남아 있음
 
 -- 숲마다의 비행기까지 거리, 나무 자리, 골짜기 숲인지. 베리와 버섯은 가까운 숲과 골짜기 숲에서만 남
 type Forest = { Distance: number, Spots: { Vector3 }, IsValley: boolean }
@@ -465,6 +466,9 @@ function WorldBuilder.Build(): (Part, ProximityPrompt)
 	drops = Instance.new("Folder")
 	drops.Name = "Drops"
 	drops.Parent = world
+	stones = Instance.new("Folder")
+	stones.Name = "Stones"
+	stones.Parent = world
 
 	local size = GameConfig.World.Size + GameConfig.World.SeaWidth * 2
 	-- 지형과 바다 아래에 숨은 안전 바닥 (윗면 y = -11). 물에 비쳐 보이므로 어두운 색
@@ -795,6 +799,7 @@ function WorldBuilder.ResetTrees()
 		tree.Part.Parent = world
 	end
 	drops:ClearAllChildren()
+	stones:ClearAllChildren()
 end
 
 -- 바닥에 놓이는 자원의 모양. IsLying: 넓은 면이 위로 오게 눕혀 놓음. BerryBush 와 Mushroom 은 주울 때 자연지식 스킬에 따라 얻을 수도, 못 얻을 수도 있음
@@ -1127,6 +1132,68 @@ function WorldBuilder.RefillBranches(onGather: (Player, string) -> boolean): num
 	return count
 end
 
+-- 섬 전체의 돌이 total 개가 되도록 모자란 만큼 놓음. 벼랑 아래와 바위 땅에 많음 (GameConfig.Stones.Island)
+-- 지형이 다 만들어진 뒤 여러 프레임에 나눠서 놓음
+local stoneFill = 0 -- 새로 채우기 시작하면 바뀜. 앞서 채우던 것은 멈춤
+local function fillStones(total: number, onGather: (Player, string) -> boolean)
+	stoneFill += 1
+	local fill = stoneFill
+	local config, island = GameConfig.Stones.Island, GameConfig.World
+	task.spawn(function()
+		while not LandscapeBuilder.GetRockSpots() do
+			task.wait(1)
+			if fill ~= stoneFill then
+				return
+			end
+		end
+		local spots = LandscapeBuilder.GetRockSpots() :: any
+		local params = OverlapParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { workspace.Terrain }
+
+		-- list 의 자리 가운데 하나(없으면 섬 아무 데나)에 놓아 봄. 돌려주는 값: 놓았는지
+		local function tryPlace(list: { Vector2 }?): boolean
+			local x, z
+			if list then
+				local spot = list[math.random(#list)]
+				x, z = spot.X + (math.random() - 0.5) * 10, spot.Y + (math.random() - 0.5) * 10
+			else
+				local angle, distance = math.random() * math.pi * 2, math.sqrt(math.random()) * island.Coast.Distance -- 섬 전체에 고르게
+				x, z = island.Center.X + math.cos(angle) * distance, island.Center.Z + math.sin(angle) * distance
+			end
+			if x * x + z * z < GameConfig.Resources.MinDistance ^ 2 or not LandscapeBuilder.IsStoneGround(x, z) then
+				return false
+			end
+			local ground = Vector3.new(x, LandscapeBuilder.GetGround(x, z), z)
+			if #workspace:GetPartBoundsInBox(CFrame.new(ground + Vector3.new(0, 2.5, 0)), Vector3.new(6, 4, 6), params) > 0 then
+				return false -- 나무, 건물, 다른 돌과 겹침
+			end
+			placeResource("Stone", x, z, stones, onGather)
+			return true
+		end
+
+		for index = 1, total - #stones:GetChildren() do
+			local roll = math.random()
+			local list: { Vector2 }? = if roll < config.Foot then spots.Foot elseif roll < config.Foot + config.Rock then spots.Rock else nil
+			if list and #list == 0 then
+				list = nil
+			end
+			for _ = 1, 20 do
+				if tryPlace(list) then
+					break
+				end
+			end
+			if index % 10 == 0 then -- 게임이 멈추지 않게 나눠서
+				task.wait()
+				if fill ~= stoneFill then
+					return
+				end
+			end
+		end
+		print(string.format("[WorldBuilder] 섬 전체의 돌 %d개", #stones:GetChildren()))
+	end)
+end
+
 -- 아침마다: 남은 자원을 치우고 새로 뿌림. onGather(player, kind) 가 true 를 돌려주면 주운 것으로 처리. pickFood(): 음식 종류를 고름
 function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, string) -> boolean, pickFood: () -> string)
 	resources:ClearAllChildren()
@@ -1176,6 +1243,7 @@ function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, s
 	scatter("Wood", config.WoodBase + config.WoodPerPlayer * extra)
 	scatterInForest("BerryBush", GameConfig.Berries.Base + GameConfig.Berries.PerPlayer * extra, near)
 	scatter("Stone", GameConfig.Stones.Base + GameConfig.Stones.PerPlayer * extra)
+	fillStones(GameConfig.Stones.Island.Base + GameConfig.Stones.Island.PerPlayer * extra, onGather)
 	local firstCave = math.random(1, 100) -- 나머지가 매일 다른 동굴에 돌아가게
 	for index = 1, GameConfig.Moss.Base + GameConfig.Moss.PerPlayer * extra do -- 소독이끼는 동굴에서만 자람
 		local spot = LandscapeBuilder.GetCaveSpot(firstCave + index)

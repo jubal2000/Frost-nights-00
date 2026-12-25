@@ -178,8 +178,16 @@ GameConfig.Mushroom = { Base = 6, PerPlayer = 2, PerValley = 1 } -- 뜻은 Berri
 -- 주워 간 나무 아래에는 센 바람(강풍, 눈보라)이 지나간 뒤 다시 하나 떨어짐
 GameConfig.Branches = { Chance = 0.5 }
 
--- 돌: 매일 아침 설원에 놓이는 수. 돌벽과 벽난로의 재료
-GameConfig.Stones = { Base = 20, PerPlayer = 6 }
+-- 돌: 매일 아침 비행기 근처 설원에 놓이는 수. 돌벽과 벽난로의 재료
+GameConfig.Stones = {
+	Base = 20, PerPlayer = 6,
+	Island = {                 -- 섬 전체에 놓이는 돌. 줍지 않은 것은 그대로 남고, 아침마다 이 수가 되도록 모자란 만큼 채움
+		Base = 450, PerPlayer = 40,
+		Foot = 0.5,            -- 벼랑이나 가파른 비탈 바로 아래에 놓이는 비율
+		Rock = 0.25,           -- 바위가 드러난 땅(온천 지대, 바위 해안, 맵 에디터로 칠한 돌바닥·바위)에 놓이는 비율. 나머지는 섬 아무 데나
+		FootRise = 10,         -- 16 스터드 옆의 땅이 이만큼 넘게 높으면 벼랑 아래로 침
+	},
+}
 
 -- 동물. 행동은 AnimalService, 모양은 ReplicatedStorage 의 AnimalShapes
 GameConfig.Animals = {
@@ -278,6 +286,7 @@ GameConfig.Body = {
 -- 옷의 효과 (옷마다의 능력치는 ReplicatedStorage 의 ClothingCatalog 에 있음)
 GameConfig.Clothing = {
 	StartTier = 1,             -- 판을 시작할 때 모든 옷 칸에 입고 있는 옷의 등급 (1~5, 0이면 맨몸). 칸마다 3종 중 무작위
+	JoinTiers = { { 3, 2 }, { 6, 3 }, { 9, 4 }, { 14, 5 } }, -- 판의 중간에 처음 들어온 사람의 시작 옷: { 버틴 밤 수, 등급 }. 그 밤 수부터 이 등급으로 (StartTier 가 더 높으면 StartTier)
 	DegreesPerWarmth = 1,      -- 방한 1마다 버틸 수 있는 온도 (방한 50 이면 영하 50도까지 체온이 줄지 않음)
 	WindproofFull = 100,       -- 방풍이 이만큼이면 바람의 영향(추위와 눈보라 속에서 느려지는 것)을 100% 막음. 50 이면 절반
 	MaxWindChill = 20,         -- 가장 센 바람(Weather.Kinds 의 Wind 가운데 가장 큰 값)을 하나도 막지 못했을 때 내려가는 체감온도 (도). 바람이 절반이면 추위도 절반

@@ -1,7 +1,7 @@
 -- ServerScriptService -> SkillService (ModuleScript)
 -- 로컬 파일: src/server/SkillService.luau
 --
--- 스킬 레벨과 사용 횟수 관리. 나갈 때까지 유지되고, 새 판이 시작돼도 그대로임 (아직 저장은 안 함)
+-- 스킬 레벨과 사용 횟수 관리. 나갈 때까지 유지되고, 새 판이 시작돼도 그대로임. 같은 판에 다시 들어오면 RejoinService 가 되돌림 (아직 저장은 안 함)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
