@@ -5,7 +5,7 @@
 -- 종류마다 1~5등급이 있음. 아래 표에는 1등급의 능력치를 적고, 등급이 오르면 SCALES 만큼 좋아짐
 --   1등급의 Id 는 종류 이름 그대로("Axe"), 2등급부터는 뒤에 등급이 붙음("Axe2" ~ "Axe5")
 --   Kind: 종류 이름. 동작·효과·모양은 등급과 상관없이 이것으로 찾음, Names: 1~5등급의 이름
---   NoAim: 조준할 수 없음 (1등급 총), Shape: 손에 든 모양이 종류와 다를 때 (GearBuilder)
+--   Shape: 손에 든 모양이 종류와 다를 때 (GearBuilder)
 --   Work: 일하는 효율 (1 = 기본). 도끼는 나무와 얼음, 망치는 건축과 얼음, 낚싯대는 입질까지의 시간
 --   Attack: 공격력 (주 스탯). 동물에게만 통하고 사람은 공격할 수 없음
 --   ChopsTrees: 들고 클릭하면 나무를 벨 수 있음 (설정은 GameConfig.Chopping)
@@ -60,7 +60,6 @@ for _, kind in kinds do
 			gear.Range = math.round(kind.Range * SCALES.Range[tier])
 			gear.Cooldown = kind.Cooldown * SCALES.Cooldown[tier]
 		end
-		gear.NoAim = tier == 1 and kind.Ammo == "Bullet"
 		if kind.Kind == "Rifle" and tier >= 4 then -- 긴 총열과 큰 조준경
 			gear.Icon, gear.Shape, gear.Rangefinder = "🔭", "FineRifle", true
 		end

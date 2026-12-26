@@ -17,7 +17,7 @@ local SAVED = {
 	Fracture = true, Bleeding = true, InfectedUntil = true, SevereWound = true, Parasite = true,
 	Capacity = true, HeldSlot = true, BaitChoice = true,
 }
-local SAVED_PATTERNS = { "^Slot%d+$", "^Equip_", "^Skill_", "^SkillUses_" } -- 가방 칸, 장착 칸, 스킬
+local SAVED_PATTERNS = { "^Slot%d+$", "^Equip_", "^Skill_", "^SkillUses_", "^Tutorial" } -- 가방 칸, 장착 칸, 스킬, 임무
 
 local function isSaved(name: string): boolean
 	if SAVED[name] then

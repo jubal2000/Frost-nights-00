@@ -237,6 +237,28 @@ local function showShot(payload: any)
 	end
 end
 
+-- 던진 돌: 손을 떠난 뒤 포물선을 그리며 날아감
+local function showThrow(payload: any)
+	task.wait(SwingMotions.Throw.Strike)
+	local from: Vector3, to: Vector3, seconds: number = payload.From, payload.To, payload.Seconds
+	local stone = makePart(Vector3.new(0.8, 0.6, 0.7), CFrame.new(from), Color3.fromRGB(128, 132, 140), Enum.Material.Slate, seconds + 0.1)
+	local startedAt = os.clock()
+	while stone.Parent do
+		local t = math.min(1, (os.clock() - startedAt) / seconds)
+		local arc = (to - from).Magnitude * 0.12 * 4 * t * (1 - t)
+		stone.CFrame = CFrame.new(from:Lerp(to, t) + Vector3.new(0, arc, 0)) * CFrame.Angles(t * 14, t * 9, 0)
+		if t >= 1 then
+			break
+		end
+		task.wait()
+	end
+	stone:Destroy()
+	burst(to, SMOKE, SNOW, 6, 0.5, 6, 0.5, false)
+	if payload.IsHit then
+		burst(to, SPARK, Color3.fromRGB(255, 240, 200), 12, 0.4, 12, 0.35, true)
+	end
+end
+
 -- 다쳤을 때 붉은 화면
 local hurtGui = Instance.new("ScreenGui")
 hurtGui.Name = "HurtFlash"
@@ -335,6 +357,8 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 			burst(payload.Position, SPARK, Color3.fromRGB(255, 226, 170), 12, 0.3, 12, 0.4, true)
 		elseif payload.Kind == "Hit" then
 			showHit(payload.Position, payload.ToolId, payload.From)
+		elseif payload.Kind == "Throw" then
+			showThrow(payload)
 		elseif payload.Kind == "Shot" then
 			showShot(payload)
 		end

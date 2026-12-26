@@ -45,7 +45,7 @@ local function isTryingToMove(): boolean
 end
 
 local function stand()
-	if isResting() and os.clock() - lastSent > 0.3 then
+	if isResting() and not player:GetAttribute("ModalOpen") and os.clock() - lastSent > 0.3 then
 		lastSent = os.clock()
 		PlayerAction:FireServer("StopRest")
 	end

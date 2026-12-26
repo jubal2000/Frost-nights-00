@@ -20,6 +20,8 @@ local player = Players.LocalPlayer
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local ButtonLock = require(script.Parent:WaitForChild("ButtonLock")) -- 임무 중에는 필요한 아이템만 누를 수 있음
+local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
@@ -146,6 +148,8 @@ local vanishTime = addText("TextLabel", UDim2.fromOffset(0, 58 + gridLength(1) +
 local bagArea = addArea(BAG_WIDTH)
 local hovered: { Holder: Instance, Slot: number }? = nil -- 마우스를 올린 칸
 local closeButton = addText("TextButton", UDim2.new(1, -44, 0, 8), UDim2.fromOffset(34, 34), 20, "X", panel)
+GuideTarget.Set(openButton, "OpenBag")
+GuideTarget.Set(closeButton, "CloseBag")
 
 local menuCover = Instance.new("TextButton") -- 메뉴 바깥을 누르면 닫히게 화면 전체를 덮는 투명한 버튼
 
@@ -201,6 +205,8 @@ local function openMenu(slot: number, cell: GuiObject)
 	local item = Inventory.Items[id]
 	if not item then
 		return -- 빈칸
+	elseif ButtonLock.IsItemLocked(id) then
+		return -- 임무 중에는 지금 쓸 것만
 	end
 	for _, child in menu:GetChildren() do
 		if child:IsA("TextButton") then
@@ -216,6 +222,7 @@ local function openMenu(slot: number, cell: GuiObject)
 		button.BackgroundTransparency = 0
 		button.ZIndex = 52
 		addCorner(button, 6)
+		GuideTarget.Set(button, "Menu:" .. action .. ":" .. GuideTarget.GetItemName(id))
 		button.Activated:Connect(function()
 			closeMenu()
 			PlayerAction:FireServer(action, slot, value or id) -- 할 수 있는지는 서버가 다시 확인
@@ -240,6 +247,9 @@ local function openMenu(slot: number, cell: GuiObject)
 		else
 			addRow("🎣 미끼 사용", "ChooseBait", white)
 		end
+	end
+	if id == "Stone" then
+		addRow(if isTouch then "🪨 던지기" else "🪨 던지기 (H)", "Throw", white)
 	end
 	if item.CooksTo then
 		addRow("🔥 굽기 · 불 옆에서", "Cook", white)
@@ -280,6 +290,7 @@ fancyName.TextTruncate = Enum.TextTruncate.AtEnd
 local function openFancyMenu()
 	openMenu(FANCY_SLOT, fancyCell)
 end
+local fancyLock = ButtonLock.AddCover(fancyCell, 8)
 fancyCell.Activated:Connect(openFancyMenu)
 fancyCell.MouseButton2Click:Connect(openFancyMenu)
 fancyCell.MouseEnter:Connect(function()
@@ -319,8 +330,12 @@ local function drawCells(area: Area, holder: Instance, action: string): number
 			Name = name,
 			Count = count,
 			Upgrade = upgrade,
+			Lock = ButtonLock.AddCover(button, 8),
 		}
 		button.Activated:Connect(function()
+			if action == "PutItem" and ButtonLock.IsItemLocked((Inventory.Read(player, index))) then
+				return
+			end
 			if container then
 				PlayerAction:FireServer(action, container, index)
 			elseif action == "PutItem" then
@@ -365,7 +380,12 @@ local function drawCells(area: Area, holder: Instance, action: string): number
 		cell.Count.TextColor3, cell.Name.TextColor3 = color, color
 		cell.Button.BackgroundColor3 = if item then FILLED_COLOR else Inventory.EmptySlotColor
 		cell.Button.BackgroundTransparency = if item then 0 else Inventory.EmptySlotTransparency
-		cell.Button.AutoButtonColor = item ~= nil
+		local isLocked = holder == player and ButtonLock.IsItemLocked(id)
+		cell.Lock.Visible = isLocked
+		cell.Button.AutoButtonColor = item ~= nil and not isLocked
+		if holder == player then -- 터치 기기에서 가구를 열어 두면 누를 때 메뉴 대신 가구로 옮겨지므로 가리키지 않음
+			GuideTarget.Set(cell.Button, if item and not (isTouch and container) then "Bag:" .. GuideTarget.GetItemName(id) else nil)
+		end
 		used += if item then 1 else 0
 	end
 	return used
@@ -391,6 +411,7 @@ local function refresh()
 	local fancy = player:GetAttribute("FancyBait") or 0
 	fancyCell.Visible = fancy > 0
 	fancyCount.Text = "x" .. fancy
+	fancyLock.Visible = ButtonLock.IsItemLocked("FancyBait")
 	local capacity = Inventory.GetCapacity(player)
 	bagArea.Title.Text = string.format("🎒 내 가방  %d / %d칸", used, capacity)
 	openButton.Text = string.format("🎒 가방%s  %d / %d칸", if isTouch then "" else " (B)", used, capacity)
@@ -401,6 +422,7 @@ local function refresh()
 		takeAllButton.BackgroundColor3 = if used > 0 then Color3.fromRGB(46, 125, 80) else EMPTY_COLOR
 		takeAllButton.TextTransparency = if used > 0 then 0 else 0.6
 		takeAllButton.AutoButtonColor = used > 0
+		GuideTarget.Set(takeAllButton, if used > 0 then "TakeAll:" .. container.Name else nil)
 	end
 	updateVanish()
 	updateTooltip()
@@ -409,7 +431,7 @@ end
 -- 속성이 한꺼번에 여러 개 바뀌어도 한 번만 다시 그림
 local refreshQueued = false
 local function queueRefresh(attribute: string)
-	if refreshQueued or not (attribute == "Capacity" or attribute == "FancyBait" or string.match(attribute, "^Slot%d") or string.match(attribute, "^Equip_")) then
+	if refreshQueued or not (attribute == "Lock" or attribute == "Capacity" or attribute == "FancyBait" or string.match(attribute, "^Slot%d") or string.match(attribute, "^Equip_")) then
 		return
 	end
 	refreshQueued = true
@@ -419,6 +441,9 @@ local function queueRefresh(attribute: string)
 	end)
 end
 player.AttributeChanged:Connect(queueRefresh)
+ButtonLock.OnChange(function()
+	queueRefresh("Lock")
+end)
 
 -- 문·서랍·뚜껑 움직이기 (내 화면에서만 보임)
 local function animate(model: Model, state: string)

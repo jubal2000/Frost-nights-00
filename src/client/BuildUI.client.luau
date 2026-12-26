@@ -19,6 +19,7 @@ local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local BuildCatalog = require(ReplicatedStorage:WaitForChild("BuildCatalog"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
+local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
 local folder = workspace:WaitForChild("Buildings")
 
 local BACKGROUND, BUTTON, SELECTED = Color3.fromRGB(18, 24, 34), Color3.fromRGB(38, 48, 64), Color3.fromRGB(180, 120, 40)
@@ -119,6 +120,7 @@ local function select(id: string)
 	selected = id
 	for buttonId, button in buttons do
 		button.BackgroundColor3 = if buttonId == id then SELECTED else BUTTON
+		GuideTarget.Set(button, (if buttonId == id then "Selected:" else "Build:") .. buttonId)
 	end
 end
 local function rotate()
@@ -498,7 +500,7 @@ UserInputService.InputBegan:Connect(function(input)
 	end
 end)
 UserInputService.InputEnded:Connect(function(input)
-	if input.UserInputType ~= Enum.UserInputType.MouseButton2 or not isBuilding() then
+	if input.UserInputType ~= Enum.UserInputType.MouseButton2 or not isBuilding() or player:GetAttribute("ModalOpen") then
 		return
 	end
 	if os.clock() - rightPressedAt < 0.4 and workspace.CurrentCamera.CFrame.LookVector:Dot(rightLook) > 0.998 then

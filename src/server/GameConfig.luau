@@ -5,6 +5,24 @@
 local GameConfig = {}
 
 GameConfig.GameName = "Frost Nights"
+GameConfig.KoreanInStudio = true -- Studio 의 Play 에서는 항상 한국어로 나옴 (Play 마다 게임 언어가 영어로 시작하므로). 영어 번역을 확인할 때는 false. 실제 게임에는 영향 없음
+
+-- 로비: 방을 만들거나 방 목록에서 참여해 함께 섬으로 감
+GameConfig.Lobby = {
+	ShowInStudio = false,       -- Studio 의 Play 에서도 로비부터 시작할지. false 면 바로 섬에서 시작 (맵 에디터를 쓸 때 편함)
+	MaxMembers = 4,            -- 방 하나의 최대 인원으로 고를 수 있는 가장 큰 수
+	TitleLength = 20,          -- 방 제목의 최대 글자 수
+	PasswordLength = 12,       -- 암호의 최대 글자 수
+	PasswordTries = 5,         -- 암호를 이만큼 틀리면
+	PasswordLockSeconds = 30,  -- 이 시간 동안 다시 시도할 수 없음 (초)
+	CountdownSeconds = 10,     -- 모두 OK 한 뒤 저절로 시작할 때까지 (초). 그 사이에 취소하거나, 방장이 시작하기를 눌러 바로 떠날 수 있음
+	MoveSeconds = 30,          -- 섬으로 떠나지 못하고 이만큼 남아 있으면 로비로 되돌림 (초)
+	ListSize = 30,             -- 다른 서버의 방을 이만큼까지 보여 줌
+	ListSeconds = 10,          -- 방 목록을 새로 읽는 간격 (초)
+	RefreshSeconds = 25,       -- 방이 살아 있다고 다시 알리는 간격 (초)
+	EntrySeconds = 90,         -- 다시 알리지 않은 방이 목록에서 사라지는 시간 (초, RefreshSeconds 보다 넉넉히)
+	SeatSeconds = 43200,       -- 하던 판으로 돌아갈 수 있게 기억하는 시간 (초. 판이 끝나 서버가 닫히면 그 전에도 돌아갈 수 없음)
+}
 
 -- 시간: 낮에 모으고, 밤에 버팀
 GameConfig.Time = {
@@ -25,7 +43,8 @@ GameConfig.Weather = {
 	LightWind = 4,             -- 화면의 바람 아이콘: 이 이하면 1개, FireSafeWind 이하면 2개, 넘으면 3개(불이 꺼질 수 있음)
 	FireLossPerWind = 1 / 120, -- 위 값보다 1 셀 때마다 초당 약해지는 정도 (12 m/s 면 30초, 15 m/s 면 약 17초 만에 꺼짐)
 	ShelterDistance = 40,      -- 바람이 불어오는 쪽으로 이 거리 안에 막아 주는 것이 있으면 가려진 불
-	First = "Clear",           -- 판을 시작할 때의 날씨
+	First = "Snow",            -- 판을 시작할 때의 날씨
+	CalmNights = 1,            -- 이만큼 밤을 버틸 때까지는 First 날씨 그대로. 그 뒤부터 날씨가 바뀌고 눈보라도 생김
 	CheckSeconds = 60,         -- 이 시간마다 날씨가 바뀔지 정함 (초. 게임 속 한 시간으로 침)
 	ChangeChance = 0.25,       -- 그때마다 날씨가 바뀔 확률
 	-- 바뀔 때 한 단계 험해질 확률 { 버틴 밤 수, 확률 }. 아니면 한 단계 누그러짐. 사이의 날은 고르게 이어지고, 마지막 날부터는 그대로
@@ -62,7 +81,6 @@ GameConfig.Survival = {
 	WarmthGainPerDegree = 0.04, -- 반대로 1도 높을 때마다 초당 오르는 체온
 	WarmthGainMax = 2,         -- 옷만으로 오르는 체온은 초당 최대 이만큼 (불 곁이 더 빠르게)
 	ShelterLossScale = 0.5,    -- 동굴 안에서는 체온이 이만큼만 줄어듦
-	HeatGain = 6,              -- 모닥불 열기 안에서 초당 오르는 체온
 	BodyHeatRange = 8,         -- 이 거리 안의 동료끼리 체온을 나눔 (스터드)
 	BodyHeatPerFriend = 0.2,   -- 동료 1명마다 체온 손실 -20%
 	BodyHeatMax = 0.6,         -- 최대 -60%
@@ -81,6 +99,9 @@ GameConfig.Health = {
 	HungryLoss = 1,            -- 배고플 때 초당 감소 (둘 다면 합쳐서 감소)
 	Recover = 0.5,             -- 둘 다 괜찮을 때 초당 회복 (0이면 회복 안 함)
 }
+
+-- 구급상자: 회복하는 HP 는 ItemCatalog 의 Heal. 보관함에서 나올 비중은 Containers.Loot.MedicineWeights
+GameConfig.FirstAid = { Seconds = 5 } -- 사용하는 데 걸리는 시간 (초). 그동안 기절하면 취소되고 구급상자는 남음
 
 -- 추락 피해: 떨어진 높이를 캐릭터의 키와 비교함 (FallService). 옷의 방어력으로는 막지 못함
 GameConfig.Fall = {
@@ -132,18 +153,6 @@ GameConfig.Parasite = {
 -- 굽기: 타고 있는 모닥불이나 난로 옆에서 날고기, 물고기, 옥수수, 감자를 익힘
 GameConfig.Cooking = { Seconds = 4 } -- 한 칸에 든 것을 한꺼번에 굽는 데 걸리는 시간 (초)
 
--- 모닥불(코드 이름은 Boiler): 모두가 함께 지키는 열원
-GameConfig.Boiler = {
-	StartFuel = 60,
-	MaxFuel = 100,
-	DayBurn = 0.175,           -- 초당 연료 소모 (낮)
-	NightBurn = 0.35,          -- 초당 연료 소모 (밤)
-	BurnPerExtraPlayer = 0.1,  -- 2명째부터 1명마다 소모 +10%
-	MinRadius = 14,            -- 연료가 거의 없을 때 열기 범위
-	MaxRadius = 40,            -- 연료가 가득할 때 열기 범위
-	FuelPerWood = 12,
-}
-
 -- 설원에서 모으는 자원 (매일 아침 새로 생김)
 GameConfig.Resources = {
 	WoodBase = 14, WoodPerPlayer = 4,
@@ -173,6 +182,9 @@ GameConfig.Berries = { Base = 8, PerPlayer = 3, PerValley = 2, Amount = { 1, 3 }
 GameConfig.Moss = { Base = 9, PerPlayer = 2 } -- 모든 동굴에 나눠서 생기는 수. 맵 에디터로 놓은 동굴이 없으면 이끼도 없음
 -- 항생버섯: 날것을 먹고 걸린 감염을 치료. 나무숲에서만 매일 아침 새로 생김. 따서 얻을 확률은 자연지식 스킬
 GameConfig.Mushroom = { Base = 6, PerPlayer = 2, PerValley = 1 } -- 뜻은 Berries 와 같음
+
+-- 식용버섯: 버섯볶음의 재료. 나무숲에서만 매일 아침 새로 생기고, 따면 항상 얻음
+GameConfig.EdibleMushroom = { Base = 6, PerPlayer = 3, PerValley = 1 } -- 뜻은 Berries 와 같음
 
 -- 나뭇가지: 부목, 화살, 활의 재료. 새 판을 시작할 때 나무마다 Chance 확률로 아래에 하나 놓임
 -- 주워 간 나무 아래에는 센 바람(강풍, 눈보라)이 지나간 뒤 다시 하나 떨어짐
@@ -301,6 +313,15 @@ GameConfig.Aiming = {
 	Seconds = 0.8,             -- 완전히 조준하기까지 걸리는 시간 (초). 그 전에 쏘면 효과도 그만큼만
 	MissReduction = 0.6,       -- 완전히 조준하면 빗나갈 확률이 이만큼 줄어듦 (0.6 = 60%)
 	WalkScale = 0.5,           -- 조준하는 동안 이동 속도 배율
+}
+
+-- 돌 던지기 (H 키나 가방 메뉴). 던진 돌은 사라짐
+GameConfig.Throwing = {
+	Range = 60,                -- 닿는 거리 (스터드)
+	Damage = 14,               -- 동물에게 주는 피해 (꿩은 한 번, 토끼는 두 번 맞으면 잡힘)
+	HitChance = 0.85,          -- 동물을 겨눴을 때 맞을 확률. 멀수록 최대 30% 낮아짐
+	Cooldown = 1,              -- 던지는 간격 (초)
+	Speed = 90,                -- 날아가는 속도 (초당 스터드)
 }
 
 -- 손에 드는 장비 (공격력 등 능력치는 ReplicatedStorage 의 GearCatalog 에 있음)
@@ -499,7 +520,7 @@ GameConfig.Springs = {
 	Depth = 3.2,               -- 웅덩이의 깊이 (허리까지 잠기고, 걸어서 드나들 수 있음)
 	WaterDrop = 0.8,           -- 물 높이가 둘레의 땅보다 낮은 정도
 	Reach = 6,                 -- 물가에서 이 거리까지 온기가 닿음 (스터드)
-	HeatGain = 5,              -- 초당 오르는 체온 (모닥불은 Survival.HeatGain)
+	HeatGain = 5,              -- 초당 오르는 체온
 	SoakSeconds = 120,         -- 마른 옷이 다 젖기까지 머무는 시간 (초)
 	DampWarmthLoss = 0.5,      -- 다 젖었을 때 줄어드는 옷의 방한 (0.5 = 절반)
 	DrySeconds = 180,          -- 다 젖은 옷이 온천 밖에서 마르는 시간 (초)
@@ -541,7 +562,7 @@ GameConfig.Houses = {
 	Scale = 1.3,               -- 집 크기 배율 (1 = 가로 18, 벽 높이 9, 세로 16 스터드). 가구와 창문 크기는 그대로. 1.5 까지 권장
 	WarmthBonus = 5,           -- 부서진 집은 불을 안 피워도 안쪽이 바깥보다 이만큼 따뜻함 (도)
 	WholeWarmthBonus = 10,     -- 부서지지 않은 온전한 집은 이만큼
-	StoveHeatGain = 3,         -- 불 켜진 난로가 초당 올려 주는 체온 (모닥불은 Survival.HeatGain)
+	StoveHeatGain = 3,         -- 불 켜진 난로가 초당 올려 주는 체온
 	StoveSecondsPerWood = 30,  -- 땔감 하나로 타는 시간 (초). 처음에는 모두 꺼져 있음
 	StoveMaxSeconds = 120,     -- 난로에 채울 수 있는 최대 시간 (초)
 }
@@ -583,9 +604,40 @@ GameConfig.Sled = {
 	Max = 10,                  -- 서버 전체에 있을 수 있는 썰매 수
 }
 
--- 집 안의 수납 가구와 비행기 옆 여행가방. 새 판이 시작될 때 모두 Loot 규칙으로 채워짐
+-- 임무 (튜토리얼): 첫날에 시작한 사람이 한 명씩 따로 진행. 순서와 문구, 보상은 ReplicatedStorage 의 TutorialSteps, 판정은 TutorialService
+GameConfig.Tutorial = {
+	Enabled = true,            -- false 면 임무 없이 Gear.Start 와 Inventory.Start, StartBundles 의 물건을 모두 가지고 시작
+	SaveFinished = false,      -- 임무를 마친 기록을 계정에 저장해 다음부터 나오지 않게 할지. 지금은 꺼 둠 (false 면 서버를 새로 들어올 때마다 다시 나옴)
+	SaveInStudio = false,      -- Studio 에서도 마친 기록을 저장하고 읽을지. false 면 Play 할 때마다 임무가 나와서 테스트하기 좋음
+	StudioMission = 1,         -- 테스트용 (Studio 에서만): 이 번호의 임무부터 시작. 앞 임무의 보상은 받은 상태로 시작함
+	Start = {                  -- 추락 직후의 상태. 골절된 채로 시작함
+		HP = 50, Hunger = 60,
+		Items = { FirstAidKit = 1, FishingRod = 1, Bait = 10 }, -- 가방에 든 것 (임무 1에 쓰는 구급상자와 낚시 도구). 부목의 천은 임무 1의 보상이고 나뭇가지는 직접 주움
+		NoClothes = { "Hat", "Gloves", "Jumper" }, -- 이 칸은 비워 두고, 아래의 내 여행가방에 넣어 둠
+	},
+	SuitcaseTier = 1,          -- 내 여행가방에 든 옷의 등급
+	FeedWood = 1,              -- 불을 피운 뒤 넣을 땔감. 재료를 모을 때 함께 셈
+	FireSeconds = 600,         -- 임무에서 땔감까지 넣은 모닥불은 요리 임무까지 쓸 수 있게 이만큼 탐 (초)
+	ChopStamina = 55,          -- 임무에서 나무를 쓰러뜨리면 기력이 여기까지 내려감 (줄어든 기력을 보여 주기 위해)
+	RestGain = 15,             -- 불 앞에서 쉬어 이만큼 회복하면 휴식 임무 완료
+	Arrows = 5,                -- 토끼 사냥 중 화살이 떨어지면 다시 주는 개수
+	GiveSeconds = 15,          -- 임무에 꼭 필요한 물건을 잃었을 때 다시 주는 간격 (초)
+	Floors = 4,                -- 건축 임무에서 놓을 바닥 수
+	SearchRange = 110,         -- 필요한 재료가 이 거리 안에 모자라면
+	PlaceRange = { 25, 55 },   -- 이만큼 떨어진 곳에 새로 놓음 (스터드)
+	-- 임무용 동물. 가까이에 없으면 Range { 최소, 최대 } 만큼 떨어진 곳에 한 마리가 생김. Alert: 사람을 알아채는 거리 (짧을수록 잡기 쉬움. 생략하면 원래대로)
+	Animals = {
+		Pheasant = { Range = { 35, 60 }, Alert = 12 },
+		Rabbit = { Range = { 35, 60 }, Alert = 14 },
+		Wolf = { Range = { 100, 140 } },
+		Bear = { Range = { 110, 150 } },
+	},
+	AnimalSearch = 200,        -- 이 거리 안에 있으면 새로 만들지 않음
+}
+
+-- 집 안의 수납 가구와 비행기 옆의 내 여행가방. 새 판이 시작될 때 모두 Loot 규칙으로 채워짐
 GameConfig.Containers = {
-	Suitcases = {              -- 비행기 주변 여행가방 자리 (Turn: 돌아간 각도)
+	Suitcases = {              -- 비행기 주변의 내 여행가방 자리: 임무를 하는 사람마다 하나씩 (Turn: 돌아간 각도)
 		{ X = -10, Z = 4, Turn = 35 },
 		{ X = 25, Z = 10, Turn = -70 },
 		{ X = -20, Z = -36, Turn = 160 },
@@ -602,15 +654,17 @@ GameConfig.Containers = {
 			Splint = { 1, 1 },
 			Disinfectant = { 1, 2 },
 			Antibiotic = { 1, 2 },
+			FirstAidKit = { 1, 1 },
 		},
 		Weights = { Wood = 30, Food = 30, Clothes = 40, Gear = 20, Cloth = 25, Scrap = 12, Bullet = 20, Match = 10, Medicine = 18 }, -- 무엇이 나올지의 비중 (옷의 등급은 Clothing.TierWeights, 장비 종류는 Gear.Weights, 음식 종류는 FoodWeights)
-		MedicineWeights = { Bandage = 40, Disinfectant = 35, Splint = 25, Antibiotic = 30 }, -- 치료 도구(Medicine)가 나올 때 어떤 것인지의 비중
+		MedicineWeights = { Bandage = 40, Disinfectant = 35, Splint = 25, Antibiotic = 30, FirstAidKit = 10 }, -- 치료 도구(Medicine)가 나올 때 어떤 것인지의 비중
 	},
 	UseDistance = 12,          -- 이 거리 안에서만 꺼내고 넣을 수 있음 (스터드)
 	Kinds = {                  -- Capacity: 격자 칸 수, Clothes: Loot 와 별도로 반드시 들어가는 옷 수 { 최소, 최대 }
 		Cabinet = { Name = "캐비닛", Capacity = 12 },
 		Drawers = { Name = "서랍장", Capacity = 8 },
 		Suitcase = { Name = "여행가방", Capacity = 8, Scale = 1.5, --[[ 모양의 크기 배율 ]] Clothes = { 1, 2 } },
+		MySuitcase = { Name = "내 여행가방", Capacity = 8, Scale = 1.5 }, -- 임무를 하는 사람마다 하나. 주인만 열 수 있음 (TutorialService)
 		Chest = { Name = "상자", Capacity = 16 },
 		FishedChest = { Name = "건져 올린 상자", Capacity = 4 }, -- 낚시로 건짐 (Fishing.Chest). 다 꺼내거나 시간이 지나면 사라짐
 		FancyChest = { Name = "화려한 상자", Capacity = 4 }, -- 화려한 미끼로 건짐. 다 꺼내거나 시간이 지나면 사라짐

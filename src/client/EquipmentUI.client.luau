@@ -17,6 +17,8 @@ local player = Players.LocalPlayer
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local EquipMenu = require(script.Parent:WaitForChild("EquipMenu"))
+local ButtonLock = require(script.Parent:WaitForChild("ButtonLock"))
+local GuideTarget = require(script.Parent:WaitForChild("GuideTarget"))
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
@@ -67,6 +69,8 @@ openButton.AnchorPoint = Vector2.new(1, 1)
 openButton.BackgroundColor3 = BACKGROUND
 openButton.BackgroundTransparency = 0.3
 addCorner(openButton, 10)
+GuideTarget.Set(openButton, "OpenEquip")
+ButtonLock.Add(openButton, "OpenEquip")
 
 -- 창
 local panel = Instance.new("Frame")
@@ -80,6 +84,7 @@ addCorner(panel, 14)
 local title = addText("TextLabel", UDim2.fromOffset(18, 8), UDim2.fromOffset(200, 36), 20, "장비", panel)
 title.TextXAlignment = Enum.TextXAlignment.Left
 local closeButton = addText("TextButton", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), 20, "X", panel)
+GuideTarget.Set(closeButton, "CloseEquip")
 
 -- 화면 왼쪽에 놓고 (가방 창은 오른쪽), 작은 화면에서는 함께 줄임
 local scale = Instance.new("UIScale")
@@ -93,14 +98,21 @@ fitScreen()
 
 -- 맨 아래: 입은 옷과 손에 든 장비의 능력치 합계
 local totals = addText("TextLabel", UDim2.new(0, 18, 1, -42), UDim2.new(1, -36, 0, 32), 15, "", panel)
+totals.RichText = true
+GuideTarget.Set(totals, "EquipTotals")
 local function updateTotals()
 	local stats = Inventory.GetStats(player)
-	totals.Text = string.format("합계   방한 %d (%d°C까지) · 방풍 %d · 방어력 %d%% · 공격력 %d%s",
+	-- 임무에서 방한을 확인하는 동안에는 방한만 노란색으로
+	local isChecking = player:GetAttribute("TutorialMission") == 3 and player:GetAttribute("TutorialStep") == 3
+	local warmth = if isChecking then '<font color="#FDE047">방한 %d (%d°C까지)</font>' else "방한 %d (%d°C까지)"
+	totals.Text = string.format("합계   " .. warmth .. " · 방풍 %d · 방어력 %d%% · 공격력 %d%s",
 		math.round(stats.Warmth), math.round(player:GetAttribute("ColdLimit") or 0), math.round(stats.Windproof), math.round(stats.Defense), stats.Attack,
 		if isTouch then "" else "    (1·2·3 키: 장비 들기)")
 end
 
 player:GetAttributeChangedSignal("ColdLimit"):Connect(updateTotals) -- 버틸 수 있는 온도는 서버가 계산
+player:GetAttributeChangedSignal("TutorialMission"):Connect(updateTotals)
+player:GetAttributeChangedSignal("TutorialStep"):Connect(updateTotals)
 
 -- 마우스를 올린 칸의 옷 정보 패널
 local hoveredSlot: string? = nil
@@ -136,6 +148,7 @@ for index, info in EquipmentSlots do
 	slot.BackgroundColor3 = SLOT_COLOR
 	slot.Parent = panel
 	addCorner(slot, 10)
+	GuideTarget.Set(slot, "EquipSlot:" .. info.Id)
 	local border = Instance.new("UIStroke")
 	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border -- 기본값은 글자의 테두리라서 칸에는 보이지 않음
 	border.Parent = slot
@@ -144,6 +157,7 @@ for index, info in EquipmentSlots do
 	local itemName = addText("TextLabel", UDim2.new(0, 4, 0, 60), UDim2.new(1, -8, 0, 18), 12, "", slot)
 	itemName.TextTruncate = Enum.TextTruncate.AtEnd
 
+	local lock = ButtonLock.AddCover(slot, 10)
 	local attribute = "Equip_" .. info.Id
 	local function refresh()
 		local id, durability = Inventory.GetEquipped(player, info.Id)
@@ -168,18 +182,24 @@ for index, info in EquipmentSlots do
 		else
 			border.Color = if isHeld then Color3.fromRGB(253, 224, 71) else Inventory.GetColor(item)
 		end
-		slot.AutoButtonColor = item ~= nil
+		-- 임무 중에는 입은 것을 벗거나 바꿀 수 없음. 점퍼를 확인하는 단계에서는 점퍼 칸을 어둡게 하지 않음
+		local isLocked = ButtonLock.IsLocked("EquipSlot")
+		lock.Visible = item ~= nil and isLocked and ButtonLock.IsLocked("EquipSlot:" .. info.Id)
+		slot.AutoButtonColor = item ~= nil and not isLocked
 		updateTotals()
 		updateTooltip()
 	end
 	local function openMenu()
+		if ButtonLock.IsLocked("EquipSlot") then
+			return
+		end
 		EquipMenu.Open(info.Id, slot, panel)
 		updateTooltip()
 	end
 	slot.Activated:Connect(function()
 		if isTouch then
 			openMenu() -- 터치에는 오른쪽 클릭이 없으므로 누르면 메뉴
-		else
+		elseif not ButtonLock.IsLocked("EquipSlot") then
 			PlayerAction:FireServer("Unequip", info.Id)
 		end
 	end)
@@ -195,6 +215,7 @@ for index, info in EquipmentSlots do
 		end
 	end)
 	player:GetAttributeChangedSignal(attribute):Connect(refresh)
+	ButtonLock.OnChange(refresh)
 	if string.match(info.Id, "^Gear") then
 		player:GetAttributeChangedSignal("HeldSlot"):Connect(refresh)
 	end
@@ -277,7 +298,9 @@ UserInputService.InputBegan:Connect(function(input, typing)
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.C then
-		toggle()
+		if panel.Visible or not ButtonLock.IsLocked("OpenEquip") then -- 닫는 것은 항상 됨
+			toggle()
+		end
 	elseif input.KeyCode == Enum.KeyCode.One then
 		PlayerAction:FireServer("Hold", "Gear1")
 	elseif input.KeyCode == Enum.KeyCode.Two then

@@ -2,7 +2,7 @@
 -- 로컬 파일: src/server/WorldBuilder.luau
 --
 -- 설원과 추락한 비행기, 매일 생기는 자원을 코드로 만듭니다. (Workspace.FrostWorld)
---   비행기는 z 축을 따라 두 동강 나 있고, 그 사이 원점에 모닥불. 동체는 부서져서 피난처가 아님
+--   비행기는 z 축을 따라 두 동강 나 있고, 부러진 사이가 원점. 동체는 부서져서 피난처가 아님
 
 local ServerScriptService = game:GetService("ServerScriptService")
 local ServerStorage = game:GetService("ServerStorage")
@@ -161,9 +161,9 @@ local function buildHull(frame: CFrame, length: number, coneLength: number, pare
 	end
 end
 
--- 추락해 가운데가 부러진 비행기. 앞뒤 동체 사이(원점)에 모닥불이 있음
+-- 추락해 가운데가 부러진 비행기. 앞뒤 동체 사이가 원점
 local function buildPlane(parent: Instance)
-	-- 앞쪽 동체: 부러진 끝이 모닥불을 향하고, 살짝 틀어져 있음
+	-- 앞쪽 동체: 부러진 끝이 원점을 향하고, 살짝 틀어져 있음
 	local front = CFrame.new(-2, 5.4, -27) * CFrame.Angles(0, math.pi + math.rad(9), math.rad(4))
 	buildHull(front, 30, 12, parent)
 	makePart("CockpitGlass", Vector3.new(9, 2.6, 3), front * CFrame.new(0, 3.6, 18) * CFrame.Angles(math.rad(35), 0, 0), Color3.fromRGB(34, 46, 60), Enum.Material.Glass, parent)
@@ -239,48 +239,6 @@ local function buildPlane(parent: Instance)
 			ShapeKit.Detail(Vector3.new(math.random(4, 14) / 10, 0.12, math.random(3, 9) / 10), CFrame.new(spot + offset) * CFrame.Angles(math.rad(math.random(-25, 25)), math.random() * math.pi, math.rad(math.random(-25, 25))), if math.random() < 0.3 then HULL_RED else BARE_METAL, Enum.Material.Metal, parent)
 		end
 	end
-end
-
--- 모닥불: 모두가 함께 지키는 열원. 이름이 Ember 인 파트와 Flame 은 MainGameServer 가 연료에 맞춰 켜고 끔
-local function buildCampfire(parent: Instance): (Part, ProximityPrompt)
-	local ash = makePart("Campfire", Vector3.new(0.5, 7, 7), CFrame.new(0, 0.25, 0) * CFrame.Angles(0, 0, math.pi / 2), Color3.fromRGB(52, 48, 46), Enum.Material.Slate, parent)
-	ash.Shape = Enum.PartType.Cylinder
-	-- 돌이나 장작을 눌러도 메뉴가 나오게 모두 ash 아래에 넣음
-	for i = 1, 11 do
-		local angle = i / 11 * math.pi * 2
-		local size = Vector3.new(math.random(13, 19) / 10, math.random(11, 16) / 10, math.random(13, 18) / 10)
-		ShapeKit.Blob(size, CFrame.new(math.cos(angle) * 3.4, 0.5, math.sin(angle) * 3.4) * CFrame.Angles(0, math.random() * math.pi, math.rad(math.random(-15, 15))), ShapeKit.Vary(Color3.fromRGB(104, 106, 112), 0.08), Enum.Material.Slate, ash)
-	end
-	ShapeKit.Blob(Vector3.new(5, 0.9, 5), CFrame.new(0, 0.45, 0), Color3.fromRGB(78, 74, 72), Enum.Material.Sand, ash) -- 재 더미
-	for i = 1, 5 do -- 가운데로 기대어 세운 장작
-		local lean = CFrame.new(0, 0.5, 0) * CFrame.Angles(0, i / 5 * math.pi * 2, 0) * CFrame.new(1.05, 0.7, 0) * CFrame.Angles(0, 0, math.rad(48))
-		ShapeKit.Log(0.6, 3, lean, ShapeKit.Vary(Color3.fromRGB(74, 52, 38), 0.06), ash)
-	end
-	for _, piece in ash:GetChildren() do
-		if piece:IsA("BasePart") then
-			piece.CanQuery = true -- 돌과 장작을 눌러도 메뉴가 나오게 (장식은 원래 마우스에 걸리지 않음)
-			piece.CanCollide = piece.Material == Enum.Material.Slate -- 둘레의 돌만 부딪힘
-		end
-	end
-	local ember = makePart("Ember", Vector3.new(1.8, 1, 1.8), CFrame.new(0, 0.9, 0), Color3.fromRGB(255, 130, 45), Enum.Material.Neon, ash)
-	for i = 1, 7 do -- 재 속의 잔불. Ember 와 함께 켜지고 꺼짐 (MainGameServer)
-		local angle = i / 7 * math.pi * 2
-		local bit = ShapeKit.Blob(Vector3.new(0.6, 0.35, 0.5), CFrame.new(math.cos(angle) * 1.5, 0.85, math.sin(angle) * 1.5), ember.Color, Enum.Material.Neon, ember)
-		bit.Name = "EmberBit"
-	end
-	local flame = Instance.new("Fire")
-	flame.Name = "Flame"
-	flame.Size = 7
-	flame.Heat = 10
-	flame.Parent = ember
-	local glow = Instance.new("PointLight")
-	glow.Name = "Glow"
-	glow.Color = Color3.fromRGB(255, 160, 80)
-	glow.Brightness = 3
-	glow.Parent = ember
-	local prompt = makePrompt("불 다루기", "모닥불", 0, ash)
-	prompt.MaxActivationDistance = 12
-	return ash, prompt
 end
 
 -- 나무 한 그루 (도끼로 벨 수 있음). 서버에는 기둥만 있고, 가지와 눈 덮인 잎은 클라이언트의 TreeView 가 붙임
@@ -448,8 +406,8 @@ function WorldBuilder.GetPlaneParts(): { BasePart }
 	return planeParts
 end
 
--- 게임 시작 때 한 번. 돌려주는 값: 모닥불 Part, 모닥불 프롬프트
-function WorldBuilder.Build(): (Part, ProximityPrompt)
+-- 게임 시작 때 한 번
+function WorldBuilder.Build()
 	local baseplate = workspace:FindFirstChild("Baseplate")
 	if baseplate then
 		baseplate.Parent = ServerStorage -- 게임 중에만 치움
@@ -490,7 +448,6 @@ function WorldBuilder.Build(): (Part, ProximityPrompt)
 			table.insert(planeParts, child)
 		end
 	end
-	local campfire, prompt = buildCampfire(world)
 	world.Parent = workspace
 
 	-- 시작 지점: 맵의 SpawnLocation 을 비행기 옆으로. 없으면 만듦
@@ -518,7 +475,6 @@ function WorldBuilder.Build(): (Part, ProximityPrompt)
 		local ground = start + Vector3.new(0, LandscapeBuilder.GetGround(start.X, start.Z) + 0.2, 0)
 		spawn.CFrame = if saved then CFrame.new(ground) * CFrame.Angles(0, math.rad(saved[3]), 0) else CFrame.lookAt(ground, Vector3.new(lake.X, ground.Y, lake.Z))
 	end
-	return campfire, prompt
 end
 
 -- 시작 지점. 앞(-Z)이 처음에 바라보는 쪽
@@ -691,19 +647,12 @@ function WorldBuilder.SettleTrees(x: number, z: number, clearRadius: number, rad
 	return removed
 end
 
--- 비행기 주변에 흩어진 여행가방. 돌려주는 값: 여행가방들 (수납 가구처럼 열 수 있음)
+-- 맵 에디터로 놓은 여행가방 (누구나 여는 것). 비행기 옆의 내 여행가방은 TutorialService 가 만듦. 돌려주는 값: 여행가방들
 function WorldBuilder.PlaceSuitcases(onOpen: (Player, Model) -> ()): { Model }
 	local suitcases = {}
-	local spots = GameConfig.Containers.Suitcases
-	if MapLayout.Suitcases then -- 맵 에디터로 저장한 배치
-		spots = {}
-		for _, saved in MapLayout.Suitcases do
-			table.insert(spots, { X = saved[1], Z = saved[2], Turn = saved[3] })
-		end
-	end
-	for _, spot in spots do
-		local ground = Vector3.new(spot.X, LandscapeBuilder.GetGround(spot.X, spot.Z), spot.Z)
-		local frame = CFrame.new(ground) * CFrame.Angles(0, math.rad(spot.Turn), 0)
+	for _, saved in MapLayout.Suitcases or {} do
+		local ground = Vector3.new(saved[1], LandscapeBuilder.GetGround(saved[1], saved[2]), saved[2])
+		local frame = CFrame.new(ground) * CFrame.Angles(0, math.rad(saved[3]), 0)
 		table.insert(suitcases, ContainerBuilder.Create("Suitcase", frame, world, onOpen))
 		print(string.format("[WorldBuilder] 여행가방 위치 (%.0f, %.2f, %.0f)", ground.X, ground.Y, ground.Z))
 	end
@@ -818,6 +767,7 @@ local RESOURCE_LOOKS = {
 	Hide = { Name = "가죽", Action = "줍기", Size = Vector3.new(2, 0.3, 2), Color = Color3.fromRGB(120, 84, 56), Material = Enum.Material.Fabric },
 	Moss = { Name = "소독이끼", Action = "뜯기", Size = Vector3.new(2.2, 0.7, 2), Color = Color3.fromRGB(104, 160, 92), Material = Enum.Material.Grass },
 	Mushroom = { Name = "버섯", Action = "따기", Size = Vector3.new(1.5, 1.5, 1.5), Color = Color3.fromRGB(206, 120, 60), Material = Enum.Material.SmoothPlastic, Shape = Enum.PartType.Ball },
+	EdibleMushroom = { Name = "식용버섯", Action = "따기", Size = Vector3.new(1.5, 1.5, 1.5), Color = Color3.fromRGB(176, 128, 84), Material = Enum.Material.SmoothPlastic, Shape = Enum.PartType.Ball },
 	BerryBush = { Name = "베리 덤불", Action = "베리 찾기", Size = Vector3.new(3, 2.4, 3), Color = Color3.fromRGB(72, 104, 74), Material = Enum.Material.Grass },
 }
 
@@ -991,6 +941,7 @@ local function buildSack(part: Part): boolean
 	return true
 end
 
+RESOURCE_DETAILS.EdibleMushroom = RESOURCE_DETAILS.Mushroom -- 갓의 색만 다름
 local function decorate(part: Part, kind: string)
 	if (RESOURCE_DETAILS[kind] or buildSack)(part) then
 		part.Transparency = 1
@@ -1194,6 +1145,59 @@ local function fillStones(total: number, onGather: (Player, string) -> boolean)
 	end)
 end
 
+-- 임무 (TutorialService): range 안의 바닥에 놓인 kind 의 개수와 가장 가까운 것의 자리
+function WorldBuilder.FindPickups(kind: string, position: Vector3, range: number): (number, Vector3?)
+	local count, best, bestDistance = 0, nil, range
+	for _, group in { resources, drops, branches, stones } do
+		for _, part in group:GetChildren() do
+			if part.Name == kind and part:IsA("BasePart") then
+				local distance = (part.Position - position).Magnitude
+				if distance <= range then
+					count += 1
+					if distance <= bestDistance then
+						best, bestDistance = part.Position, distance
+					end
+				end
+			end
+		end
+	end
+	return count, best
+end
+
+-- center 에서 range { 최소, 최대 } 만큼 떨어진 눈밭에 kind 를 count 개 놓음. 주울 때까지 남아 있고, 새 판이 시작되면 치워짐
+function WorldBuilder.PlaceNear(kind: string, count: number, center: Vector3, range: { number }, onGather: (Player, string) -> boolean)
+	local params = OverlapParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { workspace.Terrain }
+	-- 비행기 잔해나 건물에 가려 주울 수 없는 자리가 아닌지
+	local function isOpen(x: number, z: number): boolean
+		local ground = Vector3.new(x, LandscapeBuilder.GetGround(x, z), z)
+		return #workspace:GetPartBoundsInBox(CFrame.new(ground + Vector3.new(0, 3, 0)), Vector3.new(7, 5, 7), params) == 0
+	end
+	for _ = 1, count do
+		for _ = 1, 40 do -- 얼음 위나 건물 자리면 다른 곳을 찾음
+			local offset = randomPoint(range[1], range[2])
+			local x, z = center.X + offset.X, center.Z + offset.Z
+			if LandscapeBuilder.GetTreeGround(x, z) and isOpen(x, z) then
+				placeResource(kind, x, z, drops, onGather)
+				break
+			end
+		end
+	end
+end
+
+-- 가장 가까운 서 있는 나무의 자리
+function WorldBuilder.FindNearestTree(position: Vector3): Vector3?
+	local best, bestDistance = nil, math.huge
+	for _, tree in trees do
+		local distance = (tree.Home.Position - position).Magnitude
+		if not tree.Stump and distance < bestDistance then
+			best, bestDistance = tree.Home.Position, distance
+		end
+	end
+	return best
+end
+
 -- 아침마다: 남은 자원을 치우고 새로 뿌림. onGather(player, kind) 가 true 를 돌려주면 주운 것으로 처리. pickFood(): 음식 종류를 고름
 function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, string) -> boolean, pickFood: () -> string)
 	resources:ClearAllChildren()
@@ -1252,9 +1256,11 @@ function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, s
 		end
 	end
 	scatterInForest("Mushroom", GameConfig.Mushroom.Base + GameConfig.Mushroom.PerPlayer * extra, near)
+	scatterInForest("EdibleMushroom", GameConfig.EdibleMushroom.Base + GameConfig.EdibleMushroom.PerPlayer * extra, near)
 	for _, forest in valleys do -- 골짜기 숲은 한 곳마다 정해진 수만큼
 		scatterInForest("BerryBush", GameConfig.Berries.PerValley, { forest })
 		scatterInForest("Mushroom", GameConfig.Mushroom.PerValley, { forest })
+		scatterInForest("EdibleMushroom", GameConfig.EdibleMushroom.PerValley, { forest })
 	end
 	for _ = 1, config.FoodBase + config.FoodPerPlayer * extra do
 		scatter(pickFood(), 1)

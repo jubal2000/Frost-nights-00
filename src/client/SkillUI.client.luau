@@ -13,6 +13,8 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local ButtonLock = require(script.Parent:WaitForChild("ButtonLock"))
+local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
 local RecipeCatalog = require(ReplicatedStorage:WaitForChild("RecipeCatalog"))
@@ -67,6 +69,12 @@ end
 local openButton = addOpenButton(-328, if isTouch then "⭐\n스킬" else "⭐\n스킬 (K)")
 local buildButton = addOpenButton(-120, if isTouch then "🏗️\n건설" else "🏗️\n건설 (X)")
 local craftButton = addOpenButton(-16, "🛠️\n제작")
+GuideTarget.Set(openButton, "OpenSkills")
+GuideTarget.Set(buildButton, "OpenBuild")
+GuideTarget.Set(craftButton, "OpenCraft")
+ButtonLock.Add(openButton, "OpenSkills") -- 임무 중에는 필요한 단계에서만 누를 수 있음
+ButtonLock.Add(buildButton, "OpenBuild")
+ButtonLock.Add(craftButton, "OpenCraft")
 
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -127,14 +135,15 @@ local function isCrafting(): boolean
 	return (player:GetAttribute("CraftName") or "") ~= ""
 end
 
--- color: 버튼 색 (생략하면 초록). 누를 수 없을 때는 어둡게 하되, 따로 정한 색은 옅게 남겨서 구분되게 함
-local function addButton(row: Frame, text: string, enabled: boolean, onClick: () -> (), color: Color3?)
+-- guide: 임무의 버튼 안내가 가리킬 이름표. color: 버튼 색 (생략하면 초록). 누를 수 없을 때는 어둡게 하되, 따로 정한 색은 옅게 남겨서 구분되게 함
+local function addButton(row: Frame, text: string, enabled: boolean, onClick: () -> (), color: Color3?, guide: string?)
 	local button = addText("TextButton", UDim2.new(1, -124, 0.5, -18), UDim2.fromOffset(112, 36), 14, text, row)
 	button.BackgroundTransparency = 0
 	button.BackgroundColor3 = if enabled then color or BUTTON_COLOR elseif color then DISABLED_COLOR:Lerp(color, 0.35) else DISABLED_COLOR
 	button.TextTransparency = if enabled then 0 else 0.4
 	button.AutoButtonColor = enabled
 	addCorner(button, 8)
+	GuideTarget.Set(button, if enabled then guide else nil)
 	button.Activated:Connect(function()
 		if enabled then
 			onClick()
@@ -148,6 +157,9 @@ end
 
 local function useSkill(id: string)
 	if id == "Build" then
+		if player:GetAttribute("BuildMode") ~= true and ButtonLock.IsLocked("OpenBuild") then
+			return
+		end
 		player:SetAttribute("BuildMode", player:GetAttribute("BuildMode") ~= true) -- 건축 모드 켜고 끄기 (BuildUI)
 		return
 	end
@@ -178,7 +190,7 @@ local function drawSkills()
 			addButton(row, if isTouch then skill.Action else string.format("%s (%s)", skill.Action, skill.Key), true, function()
 				close() -- 결과가 보이게 창을 닫음
 				useSkill(skill.Id)
-			end)
+			end, nil, "Skill:" .. skill.Id)
 		end
 	end
 end
@@ -240,12 +252,17 @@ local function drawRecipes(skillId: string)
 		if skillId == "Cook" then
 			local food = Inventory.Items[recipe.Items[1]]
 			title = string.format("%s   포만감 +%d%s", recipe.Name, food.Hunger, if food.Uses then string.format(" x %d번", food.Durability) else "")
+			if recipe.Tool then -- 가지고 있어야 하는 요리 도구
+				local tool = Inventory.Items[recipe.Tool]
+				costText ..= string.format("   · %s %s %s", tool.Icon, tool.Name, if Inventory.Count(player, recipe.Tool) > 0 then "있음" else "필요")
+				enough = enough and Inventory.Count(player, recipe.Tool) > 0
+			end
 			costText ..= if recipe.NeedsFire then "   · 🔥 불 옆에서" else ""
 		end
 		local color = if recipe.Tier then Inventory.TierColors[recipe.Tier] else WHITE
 		addButton(addRow(recipe.Icon, title, color, costText, getRecipeItem(recipe)), "만들기", enough and not isCrafting(), function()
 			PlayerAction:FireServer("Craft", recipe.Id)
-		end)
+		end, nil, "Recipe:" .. recipe.Id)
 	end
 end
 
@@ -280,6 +297,7 @@ local function refresh()
 	table.clear(rows)
 	for id, button in tabButtons do
 		button.BackgroundColor3 = if id == currentTab then Color3.fromRGB(74, 98, 132) else ROW_COLOR
+		GuideTarget.Set(button, if id == currentTab then nil else "Tab:" .. id)
 	end
 	if currentTab == "Skills" then
 		drawSkills()
@@ -297,6 +315,7 @@ for index, tab in { { "Skills", "⭐ 스킬" }, { "Craft", "🛠️ 제작" }, {
 	local button = addText("TextButton", UDim2.fromOffset(14 + (index - 1) * 122, 10), UDim2.fromOffset(114, 36), 16, tab[2], panel)
 	button.BackgroundTransparency = 0
 	addCorner(button, 8)
+	ButtonLock.Add(button, "Tab:" .. tab[1])
 	button.Activated:Connect(function()
 		currentTab = tab[1]
 		list.CanvasPosition = Vector2.zero
@@ -373,7 +392,11 @@ UserInputService.InputBegan:Connect(function(input, typing)
 		return
 	end
 	if input.KeyCode == Enum.KeyCode.K then
-		toggle()
+		if panel.Visible or not ButtonLock.IsLocked("OpenSkills") then
+			toggle()
+		elseif not ButtonLock.IsLocked("OpenCraft") then
+			toggleTab("Craft") -- 임무 중에 제작만 쓸 수 있을 때
+		end
 		return
 	end
 	for _, skill in SkillCatalog.List do

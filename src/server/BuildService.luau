@@ -51,6 +51,12 @@ function BuildService.SetToolHandler(handler: (Player) -> ())
 	onUseTool = handler
 end
 
+-- 새로 하나를 다 지었을 때 (바꿔 지은 것은 제외). 임무가 세는 데 씀
+local onBuilt: (Player, string) -> () = function() end
+function BuildService.SetBuiltHandler(handler: (Player, string) -> ())
+	onBuilt = handler
+end
+
 -- 공용상자를 열었을 때 (창을 띄우는 것은 MainGameServer 가 처리)
 local onOpenChest: (Player, Model) -> () = function() end
 function BuildService.SetChestHandler(handler: (Player, Model) -> ())
@@ -437,6 +443,9 @@ local function finish(player: Player, info: any, x: number, z: number, level: nu
 	end
 	onUseTool(player)
 	SkillService.Use(player, "Build")
+	if not isUpgrade then
+		onBuilt(player, info.Id)
+	end
 end
 
 local function isWhole(value: any, low: number, high: number): boolean

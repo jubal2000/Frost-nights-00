@@ -87,7 +87,7 @@ RunService.RenderStepped:Connect(function(dt)
 end)
 
 UserInputService.InputBegan:Connect(function(input)
-	if input.KeyCode == Enum.KeyCode.Q and player:GetAttribute("Pulling") and not UserInputService:GetFocusedTextBox() then
+	if input.KeyCode == Enum.KeyCode.Q and player:GetAttribute("Pulling") and not player:GetAttribute("ModalOpen") and not UserInputService:GetFocusedTextBox() then
 		PlayerAction:FireServer("ReleaseSled")
 	end
 end)

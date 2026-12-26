@@ -155,6 +155,18 @@ function CampBuilder.IsNearFire(position: Vector3): boolean
 	return false
 end
 
+-- 가장 가까운 타고 있는 모닥불의 자리. range 안에 없으면 nil
+function CampBuilder.FindNearest(position: Vector3, range: number): Vector3?
+	local best, bestDistance = nil, range
+	for _, fire in fires do
+		local distance = (fire.Position - position).Magnitude
+		if fire.Lit and distance < bestDistance then
+			best, bestDistance = fire.Position, distance
+		end
+	end
+	return best
+end
+
 -- 시간이 다 된 것을 치우고, 바람에 불이 꺼지는지 확인
 function CampBuilder.Step(dt: number)
 	local now = os.clock()

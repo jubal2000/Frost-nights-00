@@ -14,6 +14,7 @@ local mouse = player:GetMouse()
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local FireTarget = require(script.Parent:WaitForChild("FireTarget"))
+local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
 
 local WIDTH, ROW, HEADER = 230, 38, 32
 local WHITE = Color3.new(1, 1, 1)
@@ -108,6 +109,7 @@ local function open(source: Instance, position: Vector2)
 		button.ZIndex = 3
 		button.Parent = menu
 		addCorner(button, 7)
+		GuideTarget.Set(button, if canUse then "Fire:" .. (if action == "" then "Recipes" else action) else nil)
 		button.Activated:Connect(function()
 			if canUse then
 				close()

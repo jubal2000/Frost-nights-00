@@ -146,7 +146,7 @@ function ItemTooltip.Show(owner: string, id: string, durability: number?)
 		end
 		local slotText = table.concat(places, ", ")
 		kindLabel.Text = if item.IsGear
-			then string.format("%d등급 · 손에 들 때 효과%s", item.Tier, if item.NoAim then " · 조준 불가" else "")
+			then string.format("%d등급 · 손에 들 때 효과", item.Tier)
 			else string.format("%d등급 · %s", item.Tier, slotText)
 		local left = durability or 0
 		local isWornOut = left <= 0
@@ -175,8 +175,9 @@ function ItemTooltip.Show(owner: string, id: string, durability: number?)
 			elseif item.BedTier then string.format("%d등급 · 누우면 +%d°C · 눌러서 들기", item.BedTier, item.BedWarmth)
 			elseif item.IsProp then "누르면 두 손으로 들기"
 			elseif item.FishingBonus then string.format("화려한 상자 · 낚시 +%d레벨", item.FishingBonus)
-			elseif item.Cures then string.format("%s · 한 칸에 최대 %d개", item.UseText, item.Stack)
+			elseif item.Cures or item.Heal then string.format("%s · 한 칸에 최대 %d개", item.UseText, item.Stack)
 			elseif item.IsRaw then string.format("포만감 +%d · ⚠️ 감염 주의", item.Hunger)
+			elseif item.Id == "FryingPan" then "요리 도구 · 요리해도 줄지 않음"
 			elseif item.Hunger then string.format("포만감 +%d · 한 칸에 최대 %d개", item.Hunger, item.Stack)
 			else string.format("한 칸에 최대 %d개", item.Stack)
 	end

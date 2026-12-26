@@ -14,6 +14,8 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local ButtonLock = require(script.Parent:WaitForChild("ButtonLock")) -- 임무 중에는 필요한 장비만 누를 수 있음
+local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
 
@@ -80,7 +82,7 @@ player:GetAttributeChangedSignal("Carrying"):Connect(refreshCarry)
 refreshCarry()
 -- G 를 다시 누르면 내려놓음. 가까운 물건의 "들기" 안내가 같은 키를 쓰므로, 이미 처리된 입력인지 대신 채팅 입력 중인지만 확인
 UserInputService.InputBegan:Connect(function(input)
-	if input.KeyCode == Enum.KeyCode.G and (player:GetAttribute("Carrying") or "") ~= "" and not UserInputService:GetFocusedTextBox() then
+	if input.KeyCode == Enum.KeyCode.G and (player:GetAttribute("Carrying") or "") ~= "" and not player:GetAttribute("ModalOpen") and not UserInputService:GetFocusedTextBox() then
 		PlayerAction:FireServer("PutDown")
 	end
 end)
@@ -116,7 +118,11 @@ local function addSlot(index: number, info: any): () -> ()
 	wear.BorderSizePixel = 0
 	wear.Parent = wearBack
 
+	local lock = ButtonLock.AddCover(slot, 10)
 	slot.Activated:Connect(function()
+		if ButtonLock.IsGearLocked((Inventory.GetEquipped(player, info.Id))) then
+			return
+		end
 		PlayerAction:FireServer("Hold", info.Id)
 	end)
 
@@ -126,7 +132,9 @@ local function addSlot(index: number, info: any): () -> ()
 		local isHeld = item ~= nil and player:GetAttribute("HeldSlot") == info.Id
 		slot.BackgroundColor3 = if isHeld then Color3.fromRGB(58, 74, 98) elseif item then Color3.fromRGB(40, 56, 84) else Inventory.EmptySlotColor
 		slot.BackgroundTransparency = if isHeld then 0.1 elseif item then 0.15 else Inventory.EmptySlotTransparency
-		slot.AutoButtonColor = item ~= nil
+		lock.Visible = ButtonLock.IsGearLocked(id)
+		slot.AutoButtonColor = item ~= nil and not lock.Visible
+		GuideTarget.Set(slot, if item and not isHeld then "Gear:" .. Inventory.GetKind(id) else nil)
 		border.Color = if isHeld then Color3.fromRGB(253, 224, 71) else Color3.fromRGB(96, 104, 116)
 		border.Thickness = if isHeld then 3 else 1.5
 		-- 빈 칸은 색을 뺀 그림자 모양으로 (이모지에 검은색을 곱함)
@@ -171,6 +179,7 @@ local function refresh()
 end
 -- 장비, 든 칸, 가방(총알·화살)이 바뀌면 다시 그림. 한꺼번에 여러 개 바뀌어도 한 번만
 local refreshQueued = false
+ButtonLock.OnChange(refresh)
 player.AttributeChanged:Connect(function(attribute)
 	local isRelated = attribute == "HeldSlot" or attribute == "BaitChoice" or attribute == "FancyBait" or string.match(attribute, "^Equip_Gear") or string.match(attribute, "^Slot%d")
 	if refreshQueued or not isRelated then

@@ -3,7 +3,7 @@
 --
 -- 날씨와 바람. 날씨는 게임 속 한 시간마다 바뀔지 정하고, 바뀔 때는 GameConfig.Weather.Order 의 바로 옆 단계로만 바뀜. 그때마다 바람의 방향도 바뀜
 --   밤을 많이 버틸수록 험해질 확률이 커져서, 나중에는 극한 눈보라만 이어짐 (GameConfig.Weather.Worsen)
--- 불(모닥불)은 바람이 불어오는 쪽이 가려져 있지 않고 바람이 세면 점점 약해지다가 꺼짐
+-- 작은 모닥불은 바람이 불어오는 쪽이 가려져 있지 않고 바람이 세면 점점 약해지다가 꺼짐
 --   가려 주는 것: 비행기 동체, 산과 언덕, 나무, 지은 집의 벽, 그리고 바람을 막고 서 있는 사람
 -- Workspace 속성으로 공개: Weather(Id), WeatherName, WeatherIcon, Wind(불어 가는 방향 x 세기), WindLevel(1~3), SnowAmount(0~1), Blizzard, Sight(보이는 거리, 0 이면 제한 없음), WindSound(바람 소리 크기 0~1), MaxZoom(카메라 최대 거리, 0 이면 제한 없음)
 
@@ -78,13 +78,14 @@ local function getWorsen(nights: number): number
 end
 
 -- CheckSeconds 마다 ChangeChance 의 확률로 바로 옆 단계의 날씨로 바꿈. 돌려주는 값: 새 날씨 (바뀌지 않았으면 nil)
+--   버틴 밤이 CalmNights 가 될 때까지는 첫 날씨 그대로
 function WeatherService.Step(nights: number): any
 	if os.clock() < checkAt then
 		workspace:SetAttribute("Wind", getWind())
 		return nil
 	end
 	checkAt = os.clock() + Config.CheckSeconds
-	if math.random() >= Config.ChangeChance then
+	if nights < Config.CalmNights or math.random() >= Config.ChangeChance then
 		return nil
 	end
 	local level = table.find(Config.Order, current.Id) or 1

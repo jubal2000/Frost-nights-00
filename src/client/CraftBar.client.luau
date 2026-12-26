@@ -1,7 +1,7 @@
 -- StarterPlayer -> StarterPlayerScripts -> CraftBar (LocalScript)
 -- 로컬 파일: src/client/CraftBar.client.luau
 --
--- 제작·재봉·수선 진행 게이지. 플레이어 속성 CraftName, CraftStartedAt, CraftSeconds 를 보고 그림
+-- 제작·재봉·수선과 구급상자 사용의 진행 게이지. 플레이어 속성 CraftName, CraftStartedAt, CraftSeconds 를 보고 그림
 -- 실패하면(GameEvent "CraftEnd") 멈춘 자리에서 붉게 바뀐 뒤 사라짐. 성공 여부는 끝나야 알 수 있음
 
 local Players = game:GetService("Players")
@@ -72,7 +72,7 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	if payload.IsSuccess then
 		ratio = 1
 	end
-	label.Text = name .. (if payload.IsSuccess then "   완성!" else "   실패")
+	label.Text = name .. "   " .. (payload.Text or if payload.IsSuccess then "완성!" else "실패")
 	fill.BackgroundColor3 = if payload.IsSuccess then GREEN else RED
 	fill.Size = UDim2.fromScale(ratio, 1)
 end)

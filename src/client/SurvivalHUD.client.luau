@@ -378,7 +378,7 @@ while true do
 
 	-- 디버프 아이콘. 기절한 동안에는 효과가 없으므로 숨김
 	local isAwake = not player:GetAttribute("Downed")
-	ProximityPromptService.Enabled = isAwake -- 기절하면 안내를 쓸 수 없음 (내 몸의 심폐소생술 안내도 숨김)
+	ProximityPromptService.Enabled = isAwake and not player:GetAttribute("ModalOpen") -- 기절했거나 화면을 가리는 패널이 떠 있으면 안내를 쓸 수 없음 (내 몸의 심폐소생술 안내도 숨김)
 	local infectedUntil = player:GetAttribute("InfectedUntil") or 0
 	local infectionLeft = math.max(0, math.ceil(infectedUntil - workspace:GetServerTimeNow()))
 	debuffs.Infection.NameText.TextSize = 11 -- 남은 시간까지 한 줄에 들어가게

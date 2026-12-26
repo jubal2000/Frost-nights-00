@@ -10,7 +10,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local GearMeshes = require(ReplicatedStorage:WaitForChild("GearMeshes"))
-GearMeshes.Collect()
 
 local GearBuilder = {}
 

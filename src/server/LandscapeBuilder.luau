@@ -1726,7 +1726,7 @@ local bridgeEnds: { Vector3 }? = nil -- 한 번만 계산 (다리는 옮길 수 
 local function getFacilityProblem(point: Vector3, reach: number): string?
 	local flat = Vector3.new(1, 0, 1)
 	if point.Magnitude < 60 + reach then
-		return "비행기와 모닥불 자리는 바꿀 수 없어요. 바닥 재질만 칠할 수 있어요."
+		return "비행기 자리는 바꿀 수 없어요. 바닥 재질만 칠할 수 있어요."
 	elseif ((towerGround - point) * flat).Magnitude < tower.Flat + reach then
 		return "송신탑과 너무 가까워요."
 	end

@@ -13,6 +13,7 @@ local player = Players.LocalPlayer
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local ButtonLock = require(script.Parent:WaitForChild("ButtonLock"))
 
 local BACKGROUND = Color3.fromRGB(18, 24, 34)
 local ROW_COLOR = Color3.fromRGB(38, 48, 64)
@@ -61,6 +62,7 @@ end
 openButton.BackgroundColor3 = BACKGROUND
 openButton.BackgroundTransparency = 0.3
 addCorner(openButton, 10)
+ButtonLock.Add(openButton, "OpenBaitShop") -- 임무 중에는 누를 수 없음
 local border = Instance.new("UIStroke")
 border.Color = GOLD
 border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border

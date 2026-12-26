@@ -13,6 +13,7 @@
 --   Uses: 여러 번 나눠 쓰는 아이템의 설명 (음식이면 여러 번 나눠 먹고, Hunger 는 한 번에 채워지는 양). 남은 횟수는 내구도(Durability)로 저장
 --   UseText: 가방의 오른쪽 클릭 메뉴에서 사용하기를 고를 수 있음 (하는 일은 MainGameServer 의 useItem)
 --   Cures: 사용하면 낫는 부상 ("Fracture" 골절 / "Bleeding" 출혈 / "Infection" 상처 감염과 심각한 상처 / "Parasite" 날것을 먹고 걸린 감염)
+--   Heal: 사용하면 회복하는 HP. 쓰는 데 걸리는 시간은 GameConfig.FirstAid. 바꾸면 UseText 의 숫자도 고칠 것
 --   Salvage: 분해할 수 있음. { Id = 나오는 재료, Count = 개수 }
 --   IsProp: 두 손으로 드는 창문과 가구. 가방에는 못 넣고 공용상자에만 들어감 (떼고 드는 것은 PropService)
 --   BedTier: 침대의 등급 (1~5), BedWarmth: 누워 있는 동안 오르는 체감온도 (도). 침대 종류는 Id 가 "Bed" 로 시작하고, 1등급이 "Bed"
@@ -25,7 +26,7 @@ local GearCatalog = require(script.Parent:WaitForChild("GearCatalog"))
 local items: { any } = {
 	{ Id = "Wood", Name = "땔감", Weight = 3, Icon = "🪵", Stack = 5, UseText = "불에 넣기" },
 	{ Id = "Branch", Name = "나뭇가지", Weight = 1, Icon = "🎋", Stack = 10 }, -- 나무를 베거나 나무 아래에서 주움. 부목, 화살, 활의 재료
-	{ Id = "Stone", Name = "돌", Weight = 4, Icon = "🪨", Stack = 10 }, -- 설원에서 주움. 돌벽과 벽난로의 재료
+	{ Id = "Stone", Name = "돌", Weight = 4, Icon = "🪨", Stack = 10 }, -- 설원에서 주움. 돌벽과 벽난로의 재료이고, H 키로 던질 수 있음 (GameConfig.Throwing)
 	{ Id = "Soda", Name = "탄산음료", Weight = 0.5, Icon = "🥤", Stack = 1, Hunger = 15 },
 	{ Id = "Snack", Name = "과자", Weight = 0.2, Icon = "🍪", Stack = 1, Hunger = 5, Durability = 4, Uses = "먹기" },
 	{ Id = "Cracker", Name = "크래커", Weight = 0.2, Icon = "🍘", Stack = 1, Hunger = 13, Durability = 2, Uses = "먹기" },
@@ -77,6 +78,9 @@ local items: { any } = {
 	{ Id = "Bait", Name = "미끼", Weight = 0.05, Icon = "🪱", Stack = 10, IsBait = true }, -- 있으면 입질이 빨리 옴
 	{ Id = "FancyBait", Name = "화려한 미끼", Weight = 0.05, Icon = "✨", Stack = 10, IsBait = true, FishingBonus = 2 }, -- FishingBonus: 달고 있는 동안 낚시기술에 더하는 레벨. Robux 로 삼. 가방에 들어가지 않고 BaitService 가 따로 세어 저장함
 	{ Id = "Shrimp", Name = "민물새우", Weight = 0.05, Icon = "🦐", Stack = 10, IsBait = true }, -- 바다낚시용 미끼. 큰 물고기가 잘 낚임 (GameConfig.Fishing.Shrimp)
+	{ Id = "EdibleMushroom", Name = "식용버섯", Weight = 0.2, Icon = "🍄", Stack = 5, Hunger = 5 }, -- 나무숲에서 채집. 버섯볶음의 재료
+	{ Id = "MushroomStirFry", Name = "버섯볶음", Weight = 0.6, Icon = "🥘", Stack = 2, Hunger = 45 },
+	{ Id = "FryingPan", Name = "후라이팬", Weight = 1.5, Icon = "🍳", Stack = 1 }, -- 요리 도구. 가지고 있기만 하면 되고 요리해도 줄지 않음 (RecipeCatalog 의 Tool)
 	{ Id = "Hide", Name = "가죽", Weight = 1.5, Icon = "🟫", Stack = 5 },
 	{ Id = "Feather", Name = "깃털", Weight = 0.1, Icon = "🪶", Stack = 10 },
 	{ Id = "Match", Name = "성냥", Weight = 0.1, Icon = "🧨", Stack = 1, Durability = 8, Uses = "불 붙이기", UseText = "불 붙이기" },
@@ -87,6 +91,7 @@ local items: { any } = {
 	{ Id = "Moss", Name = "소독이끼", Weight = 0.2, Icon = "🌿", Stack = 5, UseText = "상처 감염 치료", Cures = "Infection" }, -- 동굴에서만 채집
 	{ Id = "Antibiotic", Name = "항생제", Weight = 0.1, Icon = "💊", Stack = 3, UseText = "감염 치료", Cures = "Parasite" },
 	{ Id = "Mushroom", Name = "항생버섯", Weight = 0.2, Icon = "🍄", Stack = 5, UseText = "감염 치료", Cures = "Parasite" }, -- 나무숲에서 채집
+	{ Id = "FirstAidKit", Name = "구급상자", Weight = 1, Icon = "⛑️", Stack = 1, UseText = "HP 50 회복", Heal = 50 }, -- 보관함에서 드물게 나옴
 	{ Id = "Scrap", Name = "고철", Weight = 2, Icon = "⚙️", Stack = 5 },
 	{ Id = "Arrow", Name = "화살", Weight = 0.1, Icon = "➵", Stack = 10 },
 	{ Id = "Bullet", Name = "총알", Weight = 0.05, Icon = "🔸", Stack = 20 }, -- 소총과 권총이 함께 씀

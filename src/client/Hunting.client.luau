@@ -5,7 +5,7 @@
 --   왼쪽 버튼을 길게 누르면 조준: 십자선이 있는 조준경으로 확대해서 봄. 가운데 원이 초록색이면 가장 정확함
 --   조준 중에는 오른쪽 클릭으로 발사 (조준은 유지). 왼쪽 버튼을 떼면 쏘지 않고 조준만 풀림
 --   가운데가 사정거리 밖이면 조준점이 빨간 X 로 바뀌고, 4등급 이상 소총은 거리도 보임
---   1등급 총(NoAim)은 조준할 수 없고, 누르면 바로 쏨
+-- 돌 던지기: H 키를 누르면 마우스로 가리킨 곳을 서버로 보냄 (터치는 가방 메뉴의 던지기)
 -- 동물추적: 서버가 알려 준 대략적인 위치에 잠깐 표시를 띄움
 
 local Players = game:GetService("Players")
@@ -289,6 +289,11 @@ UserInputService.InputBegan:Connect(function(input)
 	lastShot = os.clock()
 	PlayerAction:FireServer("Shoot", eye + getLook().LookVector * 1000)
 end)
+UserInputService.InputBegan:Connect(function(input, typing)
+	if not typing and input.KeyCode == Enum.KeyCode.H and not isAiming and not player:GetAttribute("BuildMode") then
+		PlayerAction:FireServer("Throw", mouse.Hit.Position)
+	end
+end)
 UserInputService.WindowFocusReleased:Connect(cancel) -- 다른 창으로 넘어가면 버튼을 뗀 것을 알 수 없음
 
 RunService:BindToRenderStep("Scope", Enum.RenderPriority.Camera.Value + 1, function(dt)
@@ -354,11 +359,10 @@ local function watchTool(tool: Instance)
 			if not tool:GetAttribute("Ranged") or FireTarget.GetUnderMouse() then
 				return -- 모닥불이나 난로를 누르면 쏘지 않고 메뉴(FireMenu)만 나옴
 			end
-			local item = Inventory.Items[tool.Name]
-			if not (item and item.NoAim) and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+			if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
 				pressed, pressedAt = tool, os.clock()
 			else
-				PlayerAction:FireServer("Shoot", mouse.Hit.Position) -- 터치와 게임패드, 조준할 수 없는 1등급 총은 바로 쏨
+				PlayerAction:FireServer("Shoot", mouse.Hit.Position) -- 터치와 게임패드는 바로 쏨
 			end
 		end)
 	end

@@ -61,7 +61,7 @@ function GearMeshes.IsReady(): boolean
 	return library ~= nil
 end
 
--- 서버에서만: Workspace 에 가져온 모델을 ClothingModels 폴더로 옮김
+-- 서버에서만: Workspace 에 가져온 모델을 ClothingModels 폴더로 옮김. 물리가 움직이기 전에(로비에서 기다리기 전에) 불러야 함
 function GearMeshes.Collect()
 	local folder = ReplicatedStorage:FindFirstChild("ClothingModels")
 	for _, object in workspace:GetChildren() do
@@ -69,10 +69,11 @@ function GearMeshes.Collect()
 			object.Parent = folder
 		elseif object:IsA("Model") and object:FindFirstChild("Mark_X", true) then
 			object:Destroy() -- 예전에 가져온 옛 모델이 눈밭에 보이지 않게 (Play 하는 동안에만)
-			warn("[GearMeshes] 옛 FrostGear 모델이 있습니다. 새 assets/FrostGear.glb 를 가져오고 옛 모델은 지우세요.")
 		end
 	end
-	if folder and folder:FindFirstChild(VERSION, true) and not GearMeshes.IsReady() then
+	if not (folder and folder:FindFirstChild(VERSION, true)) then
+		warn("[GearMeshes] 최신 FrostGear 모델이 없어 네모 모양을 씁니다. assets/FrostGear.glb 를 가져오세요.")
+	elseif not GearMeshes.IsReady() then
 		warn("[GearMeshes] 가져온 FrostGear 에 빠진 모델이 있어 네모 모양을 씁니다. FrostGear.glb 를 다시 가져오세요.")
 	end
 end

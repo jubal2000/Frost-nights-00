@@ -77,6 +77,9 @@ return {
 	SeaweedSoup = 0, -- 해초국
 	OctopusSalad = 0, -- 문어 해초무침
 	LobsterStew = 0, -- 바닷가재 스튜
+	EdibleMushroom = 0, -- 식용버섯
+	MushroomStirFry = 0, -- 버섯볶음
+	FryingPan = 0, -- 후라이팬
 
 	-- 미끼
 	Bait = 0, -- 미끼
@@ -87,6 +90,7 @@ return {
 	Bandage = 0, -- 붕대
 	Splint = 0, -- 부목
 	Disinfectant = 0, -- 소독약
+	FirstAidKit = 0, -- 구급상자
 	Moss = 0, -- 소독이끼
 	Antibiotic = 0, -- 항생제
 	Mushroom = 0, -- 항생버섯

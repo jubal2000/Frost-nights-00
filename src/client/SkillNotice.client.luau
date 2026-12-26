@@ -3,6 +3,7 @@
 --
 -- 스킬 레벨이 오르면 화면 아래 중앙(상호작용 안내 위)에 잠깐 알림을 띄움
 --   서버의 SkillService 가 GameEvent "SkillUp" 으로 알려 줌. 여러 개가 한꺼번에 오르면 차례로 보여 줌
+-- 골절되면 같은 자리에 움직임이 느려졌다고 알림. 다친 채로 처음 움직일 때 한 번만 (나았다가 또 골절되면 다시 한 번)
 -- 스킬을 쓸 때마다 같은 자리에 "나무하기 경험치 +1 (3/10)" 글자가 떠오름 (속성 "SkillUses_스킬Id" 가 늘어날 때)
 
 local Players = game:GetService("Players")
@@ -170,6 +171,15 @@ end
 
 local queue: { any } = {}
 local isShowing = false
+local function showPanel()
+	slide = 20
+	stroke.Transparency = 1
+	gui.Enabled = true
+	fade(0)
+	task.wait(SHOW_SECONDS)
+	fade(1)
+	gui.Enabled = false
+end
 local function showNext()
 	if isShowing then
 		return
@@ -177,17 +187,18 @@ local function showNext()
 	isShowing = true
 	while #queue > 0 do
 		local payload = table.remove(queue, 1)
+		if payload.Text then -- 스킬이 아닌 한 줄 알림
+			title.Text = payload.Text
+			detail.Visible = false
+			showPanel()
+			continue
+		end
 		for _, skill in SkillCatalog.List do
 			if skill.Id == payload.Id then
 				title.Text = string.format("⭐ %s %s 레벨 %d 달성!", skill.Icon, skill.Name, payload.Level)
 				detail.Text = skill.Describe(payload.Level)
-				slide = 20
-				stroke.Transparency = 1
-				gui.Enabled = true
-				fade(0)
-				task.wait(SHOW_SECONDS)
-				fade(1)
-				gui.Enabled = false
+				detail.Visible = true
+				showPanel()
 			end
 		end
 	end
@@ -200,3 +211,19 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 		showNext()
 	end
 end)
+
+-- 골절 알림
+local isFractureShown = false
+while true do
+	task.wait(0.2)
+	if not player:GetAttribute("Fracture") then
+		isFractureShown = false
+	elseif not isFractureShown and not player:GetAttribute("Downed") then
+		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+		if humanoid and humanoid.MoveDirection.Magnitude > 0.1 then
+			isFractureShown = true
+			table.insert(queue, { Text = "🦴 부상을 입어서 움직임이 느려졌습니다." })
+			task.spawn(showNext)
+		end
+	end
+end

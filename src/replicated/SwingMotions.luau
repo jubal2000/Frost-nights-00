@@ -82,6 +82,18 @@ return {
 			},
 		},
 	},
+	-- 돌 던지기: 손을 어깨 뒤로 당겼다가 앞으로 휙 던짐. 맞는 순간(Strike)에 돌이 손을 떠남
+	Throw = {
+		FromServer = true,
+		Raise = 0.16, Strike = 0.26, Follow = 0.36, Length = 0.6,
+		Poses = {
+			{
+				{ Arm = 160, Side = -30, Elbow = 85, Wrist = 0, Lean = 12, Twist = -30 },
+				{ Arm = 100, Side = 8, Elbow = 6, Wrist = -10, Lean = -14, Twist = 20 },
+				{ Arm = 45, Side = 24, Elbow = 8, Wrist = -20, Lean = -20, Twist = 30 },
+			},
+		},
+	},
 	-- 소총의 장전: 총구를 들고, 왼손으로 노리쇠를 당겼다가 밀어 넣음. 노리쇠를 다 당기는 순간(Strike)에 탄피가 나옴
 	BoltReload = {
 		FromServer = true,

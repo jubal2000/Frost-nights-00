@@ -195,7 +195,7 @@ local function getBuildingProblem(id: string?, kind: string, x: number, z: numbe
 	if isOverlapping(id, x, z, size) then
 		return "다른 건물과 겹쳐요."
 	elseif math.sqrt(x * x + z * z) < 60 then
-		return "비행기와 모닥불 자리에는 건물을 놓을 수 없어요."
+		return "비행기 자리에는 건물을 놓을 수 없어요."
 	end
 	return LandscapeBuilder.GetPadProblem(x, z, GameConfig.MapEditor.PadRadius[kind])
 end

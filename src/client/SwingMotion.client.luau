@@ -103,10 +103,10 @@ local function showTrail(tool: Tool, motion: any)
 	end)
 end
 
--- name: 동작 이름. 생략하면 도구 이름과 같은 동작
-local function play(tool: Tool, name: string?)
-	local motion = SwingMotions[name or Inventory.GetKind(tool.Name)]
-	local character = tool.Parent
+-- name: 동작 이름. 생략하면 도구 이름과 같은 동작. thrower: 도구 없이 움직일 캐릭터 (돌 던지기)
+local function play(tool: Tool?, name: string?, thrower: Model?)
+	local motion = SwingMotions[name or (tool and Inventory.GetKind(tool.Name)) or ""]
+	local character = thrower or (tool and tool.Parent)
 	if not motion or not character or not character:IsA("Model") then
 		return
 	end
@@ -129,7 +129,9 @@ local function play(tool: Tool, name: string?)
 			table.insert(joints, { Object = object, Turns = turns, Base = CFrame.identity, Last = nil })
 		end
 	end
-	showTrail(tool, motion)
+	if tool then
+		showTrail(tool, motion)
+	end
 	swings[character] = { StartedAt = os.clock(), Motion = motion, Joints = joints }
 end
 
@@ -203,6 +205,10 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 		if item and item.Reload then
 			task.delay(RELOAD_DELAY, play, payload.Tool, item.Reload)
 		end
+		return
+	end
+	if eventType == "Effect" and payload.Kind == "Throw" and payload.Character then
+		play(nil, "Throw", payload.Character)
 		return
 	end
 	if eventType ~= "Effect" or payload.Kind ~= "Swing" or not payload.Tool then

@@ -20,6 +20,7 @@ local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
 local BuildService = require(ServerScriptService:WaitForChild("BuildService"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
 local WorldBuilder = require(ServerScriptService:WaitForChild("WorldBuilder"))
+local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local AnimalShapes = require(ReplicatedStorage:WaitForChild("AnimalShapes"))
 
 local AnimalService = {}
@@ -52,6 +53,7 @@ export type Animal = {
 	Tracks: { BasePart },
 	NextTrack: number,
 	LastTrack: Vector3,
+	AlertRange: number?, -- 사람을 알아채는 거리를 따로 정한 동물 (임무용으로 생긴 온순한 동물)
 }
 
 local animals: { Animal } = {}
@@ -123,7 +125,7 @@ local function face(animal: Animal, point: Vector3)
 end
 
 -- 만들기 / 없애기 ----------------------------------------------------------
-local function spawnAt(kind: string, position: Vector3)
+local function spawnAt(kind: string, position: Vector3): Animal
 	local height = AnimalShapes[kind].Height
 	local model = Instance.new("Model")
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- 스트리밍: 부품이 따로 나타나지 않고 통째로
@@ -168,6 +170,7 @@ local function spawnAt(kind: string, position: Vector3)
 	place(animal)
 	model.Parent = folder
 	table.insert(animals, animal)
+	return animal
 end
 
 -- 생길 자리의 후보 하나를 무작위로 고름. 알맞은 자리인지는 isGoodSpawn 이 확인
@@ -392,7 +395,7 @@ end
 
 local function updatePrey(animal: Animal, now: number)
 	local config = Config.Kinds[animal.Kind]
-	local _, root = findPlayer(animal.Position, config.Range)
+	local _, root = findPlayer(animal.Position, animal.AlertRange or config.Range)
 	local threat = if root then root.Position else findHunter(animal, config.Range)
 	if threat and (animal.Mode ~= "Flee" or now >= animal.FleeUntil) then
 		flee(animal, threat, now)
@@ -832,6 +835,93 @@ function AnimalService.FindTrack(position: Vector3, range: number): Animal?
 		end
 	end
 	return owner
+end
+
+-- 임무 (TutorialService) -----------------------------------------------------
+-- 앞이 나무나 언덕에 가리지 않았는지
+local function canSee(from: Vector3, to: Vector3): boolean
+	local ignored: { Instance } = { folder, trackFolder }
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignored, player.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignored
+	return workspace:Raycast(from, to - from, params) == nil
+end
+
+-- center 에서 range { 최소, 최대 } 만큼 떨어진 곳에 한 마리를 만듦. 될 수 있으면 center 에서 보이는 곳에
+-- alertRange: 사람을 알아채는 거리 (생략하면 원래대로). 놓을 곳이 없으면 nil
+function AnimalService.SpawnNear(kind: string, center: Vector3, range: { number }, alertRange: number?): Animal?
+	local hidden: Vector3? = nil
+	for _ = 1, 60 do
+		local spot = center + randomDirection() * (range[1] + math.random() * (range[2] - range[1]))
+		local ground = getStandPoint(spot.X, spot.Z)
+		if not ground or BuildService.GetFloorTop(spot.X, spot.Z) > -math.huge then
+			continue
+		end
+		local isCrowded = false
+		for _, player in Players:GetPlayers() do -- 다른 사람 바로 옆에는 만들지 않음
+			local root = getRoot(player)
+			isCrowded = isCrowded or (root ~= nil and flat(root.Position - ground).Magnitude < range[1] * 0.8)
+		end
+		if isCrowded then
+			continue
+		end
+		if canSee(center + Vector3.new(0, 2, 0), ground + Vector3.new(0, AnimalShapes[kind].Height, 0)) then
+			hidden = ground
+			break
+		end
+		hidden = hidden or ground
+	end
+	if not hidden then
+		return nil
+	end
+	local animal = spawnAt(kind, hidden)
+	animal.AlertRange = alertRange
+	return animal
+end
+
+-- range 안에서 가장 가까운 kind. isEasy: 온순한 것만, canLoot: 아직 꺼낼 것이 남은 잡은 동물이 있으면 그것부터
+function AnimalService.FindKind(kind: string, position: Vector3, range: number, isEasy: boolean, canLoot: boolean): Animal?
+	local best, bestDistance = nil, range
+	for _, animal in animals do
+		if animal.Kind ~= kind or not animal.Model.Parent then
+			continue
+		end
+		local distance = flat(animal.Position - position).Magnitude
+		if animal.Dead then
+			if canLoot and distance < 80 and Inventory.CountAll(animal.Model) > 0 then
+				return animal
+			end
+		elseif distance < bestDistance and (not isEasy or animal.AlertRange) then
+			best, bestDistance = animal, distance
+		end
+	end
+	return best
+end
+
+-- origin 에서 look 쪽(좌우만 봄)을 겨눴을 때 살아 있는 kind 가 보이는지
+function AnimalService.IsSpotted(kind: string, origin: Vector3, look: Vector3, range: number): boolean
+	local forward = flat(look)
+	if forward.Magnitude < 0.01 then
+		return false
+	end
+	for _, animal in animals do
+		if animal.Kind == kind and not animal.Dead then
+			local offset = flat(animal.Position - origin)
+			local distance = offset.Magnitude
+			if distance > 1 and distance <= range then
+				local angle = math.acos(math.clamp(forward.Unit:Dot(offset.Unit), -1, 1))
+				if angle <= math.max(math.rad(3), math.atan(3 / distance)) and canSee(origin, getCenter(animal)) then
+					return true
+				end
+			end
+		end
+	end
+	return false
 end
 
 return AnimalService

@@ -284,7 +284,7 @@ local function buildSled(frame: CFrame, model: Model)
 	ShapeKit.Rod(0.22, 3.2, frame * CFrame.new(0, 1.3, -4.1) * CFrame.Angles(0, 0, math.pi / 2), DARK_WOOD, Enum.Material.Wood, model) -- 날 끝을 잇는 막대
 end
 
-local BUILDERS = { Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, FishedChest = buildFishedChest, FancyChest = buildFancyChest, Suitcase = buildSuitcase, Sled = buildSled }
+local BUILDERS = { Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, FishedChest = buildFishedChest, FancyChest = buildFancyChest, Suitcase = buildSuitcase, MySuitcase = buildSuitcase, Sled = buildSled }
 
 -- "열기" 프롬프트를 part 에 붙임 (잡은 동물에게도 사용)
 -- 한 번이라도 열어 봤으면 이름 아래에 "확인완료(남은 개수)" 표시. 내용물이 바뀌면 숫자도 바뀜
