@@ -20,6 +20,9 @@ local DISABLED = Color3.fromRGB(54, 62, 76)
 local PANEL = Vector2.new(460, 270)
 local CONFIRM_SECONDS = 3 -- 두 번째로 누르기를 기다리는 시간 (초)
 
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
+local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "MemberUI"
 gui.ResetOnSpawn = false
@@ -47,11 +50,11 @@ end
 
 -- 화려한 미끼 버튼(BaitShop) 바로 위
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-local openButton = addText("TextButton", UDim2.new(1, -16, 0.5, -44), UDim2.fromOffset(120, 32), 13, "👥 멤버 관리 (P)", gui)
+local openButton = addText("TextButton", UDim2.new(1, -16, 0.5, -34), UDim2.fromOffset(116, 26), 12, "👥 멤버 관리 (P)", gui)
 openButton.AnchorPoint = Vector2.new(1, 1)
 if isTouch then
-	openButton.Position = UDim2.new(1, -224, 1, -320)
-	openButton.Size = UDim2.fromOffset(170, 28)
+	openButton.Position = UDim2.new(1, -160, 1, MenuButtons.Top - 44)
+	openButton.Size = UDim2.fromOffset(150, 28)
 	openButton.Text = "👥 멤버 관리"
 end
 openButton.BackgroundColor3 = BACKGROUND
@@ -118,7 +121,7 @@ end
 
 local function refresh()
 	local window = player:GetAttribute("OpenWindow")
-	openButton.Visible = isHost() and window ~= "Inventory" and window ~= "Equipment" -- 가방 창이 그 자리를 덮는 동안은 숨김
+	openButton.Visible = isHost() and MissionReveal.IsShown("Members") and window ~= "Inventory" and window ~= "Equipment" -- 가방 창이 그 자리를 덮는 동안은 숨김
 	panel.Visible = isHost() and window == "Members"
 	for _, child in list:GetChildren() do
 		if child:IsA("Frame") then
@@ -160,6 +163,7 @@ UserInputService.InputBegan:Connect(function(input, typing)
 end)
 player:GetAttributeChangedSignal("OpenWindow"):Connect(refresh)
 workspace:GetAttributeChangedSignal("HostId"):Connect(refresh)
+player:GetAttributeChangedSignal("TutorialMission"):Connect(refresh)
 Players.PlayerAdded:Connect(refresh)
 Players.PlayerRemoving:Connect(function()
 	task.defer(refresh) -- 나간 사람이 목록에서 빠진 뒤

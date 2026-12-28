@@ -14,6 +14,8 @@ local BuildService = require(ServerScriptService:WaitForChild("BuildService"))
 local ContainerBuilder = require(ServerScriptService:WaitForChild("ContainerBuilder"))
 local MapLayout = require(ServerScriptService:WaitForChild("MapLayout"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
+local ItemLooks = require(game:GetService("ReplicatedStorage"):WaitForChild("ItemLooks"))
+local ItemModels = require(ServerScriptService:WaitForChild("ItemModels"))
 local ShapeKit = require(ServerScriptService:WaitForChild("ShapeKit"))
 
 local WorldBuilder = {}
@@ -26,6 +28,7 @@ local spawn: SpawnLocation -- 시작 지점
 local branches: Folder -- 나무 아래의 나뭇가지. 아침에도 치우지 않음
 local drops: Folder -- 베어 낸 장작처럼 새 판까지 남아 있는 것
 local stones: Folder -- 섬 전체에 놓인 돌. 주울 때까지 남아 있음
+local seaside: Folder -- 바닷가의 조개, 해초, 문어. 아침마다 새로 놓음
 
 -- 숲마다의 비행기까지 거리, 나무 자리, 골짜기 숲인지. 베리와 버섯은 가까운 숲과 골짜기 숲에서만 남
 type Forest = { Distance: number, Spots: { Vector3 }, IsValley: boolean }
@@ -427,6 +430,9 @@ function WorldBuilder.Build()
 	stones = Instance.new("Folder")
 	stones.Name = "Stones"
 	stones.Parent = world
+	seaside = Instance.new("Folder")
+	seaside.Name = "Seaside"
+	seaside.Parent = world
 
 	local size = GameConfig.World.Size + GameConfig.World.SeaWidth * 2
 	-- 지형과 바다 아래에 숨은 안전 바닥 (윗면 y = -11). 물에 비쳐 보이므로 어두운 색
@@ -749,25 +755,48 @@ function WorldBuilder.ResetTrees()
 	end
 	drops:ClearAllChildren()
 	stones:ClearAllChildren()
+	seaside:ClearAllChildren()
 end
 
 -- 바닥에 놓이는 자원의 모양. IsLying: 넓은 면이 위로 오게 눕혀 놓음. BerryBush 와 Mushroom 은 주울 때 자연지식 스킬에 따라 얻을 수도, 못 얻을 수도 있음
 local RESOURCE_LOOKS = {
-	Wood = { Name = "땔감", Action = "줍기", Size = Vector3.new(1.4, 1.4, 6), Color = Color3.fromRGB(126, 88, 56), Material = Enum.Material.Wood },
+	Wood = { Name = "나무토막", Action = "줍기", Size = Vector3.new(1.4, 1.4, 6), Color = Color3.fromRGB(126, 88, 56), Material = Enum.Material.Wood },
 	Branch = { Name = "나뭇가지", Action = "줍기", Size = Vector3.new(1.4, 0.4, 3.8), Color = Color3.fromRGB(112, 84, 60), Material = Enum.Material.Wood },
 	Stone = { Name = "돌", Action = "줍기", Size = Vector3.new(2.2, 1.5, 1.9), Color = Color3.fromRGB(128, 132, 140), Material = Enum.Material.Slate },
+	Granite = { Name = "화강암", Action = "줍기", Size = Vector3.new(1.9, 1.4, 1.7), Color = Color3.fromRGB(150, 141, 140), Material = Enum.Material.Granite },
 	Soda = { Name = "탄산음료", Action = "줍기", Size = Vector3.new(2, 1.2, 1.2), Color = Color3.fromRGB(206, 44, 52), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder },
 	Snack = { Name = "과자", Action = "줍기", Size = Vector3.new(1.9, 2.3, 0.9), Color = Color3.fromRGB(240, 128, 44), Material = Enum.Material.Foil, IsLying = true },
 	Cracker = { Name = "크래커", Action = "줍기", Size = Vector3.new(1.6, 2.3, 0.8), Color = Color3.fromRGB(196, 150, 84), Material = Enum.Material.Cardboard },
 	EnergyBar = { Name = "에너지바", Action = "줍기", Size = Vector3.new(2.4, 0.7, 1), Color = Color3.fromRGB(58, 150, 84), Material = Enum.Material.Foil },
 	Cheese = { Name = "치즈", Action = "줍기", Size = Vector3.new(1.2, 1.3, 2), Color = Color3.fromRGB(250, 204, 70), Material = Enum.Material.SmoothPlastic, Shape = Enum.PartType.Wedge },
 	CannedFood = { Name = "통조림", Action = "줍기", Size = Vector3.new(0.9, 0.9, 0.9), Color = Color3.fromRGB(150, 164, 178), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder },
+	TunaCan = { Name = "참치캔", Action = "줍기", Size = Vector3.new(0.5, 1.15, 1.15), Color = Color3.fromRGB(46, 96, 158), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder },
+	BeanCan = { Name = "콩 통조림", Action = "줍기", Size = Vector3.new(1.1, 0.95, 0.95), Color = Color3.fromRGB(72, 122, 66), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder },
+	FruitCan = { Name = "과일 통조림", Action = "줍기", Size = Vector3.new(1.2, 1.05, 1.05), Color = Color3.fromRGB(240, 192, 66), Material = Enum.Material.Metal, Shape = Enum.PartType.Cylinder },
+	HamCan = { Name = "햄 통조림", Action = "줍기", Size = Vector3.new(1.4, 0.8, 0.9), Color = Color3.fromRGB(38, 54, 92), Material = Enum.Material.Metal },
+	Jerky = { Name = "진공포장 육포", Action = "줍기", Size = Vector3.new(1.5, 0.25, 1.9), Color = Color3.fromRGB(104, 44, 32), Material = Enum.Material.Foil },
+	Hardtack = { Name = "건빵", Action = "줍기", Size = Vector3.new(1.7, 0.75, 1), Color = Color3.fromRGB(184, 150, 100), Material = Enum.Material.Cardboard },
+	JamJar = { Name = "딸기잼 병", Action = "줍기", Size = Vector3.new(0.9, 1.05, 0.9), Color = Color3.fromRGB(150, 22, 36), Material = Enum.Material.SmoothPlastic },
+	PeanutButter = { Name = "땅콩버터 병", Action = "줍기", Size = Vector3.new(1, 1.15, 1), Color = Color3.fromRGB(188, 124, 58), Material = Enum.Material.SmoothPlastic },
+	RetortStew = { Name = "레토르트 스튜", Action = "줍기", Size = Vector3.new(1.3, 1.65, 0.6), Color = Color3.fromRGB(228, 120, 44), Material = Enum.Material.Foil },
+	FieldRation = { Name = "전투식량", Action = "줍기", Size = Vector3.new(1.9, 0.65, 1.35), Color = Color3.fromRGB(88, 96, 62), Material = Enum.Material.SmoothPlastic },
 	Meat = { Name = "날고기", Action = "줍기", Size = Vector3.new(1.2, 0.8, 1.6), Color = Color3.fromRGB(170, 70, 62), Material = Enum.Material.SmoothPlastic },
 	CookedMeat = { Name = "구운 고기", Action = "줍기", Size = Vector3.new(1.2, 0.8, 1.6), Color = Color3.fromRGB(112, 66, 40), Material = Enum.Material.SmoothPlastic },
 	Hide = { Name = "가죽", Action = "줍기", Size = Vector3.new(2, 0.3, 2), Color = Color3.fromRGB(120, 84, 56), Material = Enum.Material.Fabric },
 	Moss = { Name = "소독이끼", Action = "뜯기", Size = Vector3.new(2.2, 0.7, 2), Color = Color3.fromRGB(104, 160, 92), Material = Enum.Material.Grass },
 	Mushroom = { Name = "버섯", Action = "따기", Size = Vector3.new(1.5, 1.5, 1.5), Color = Color3.fromRGB(206, 120, 60), Material = Enum.Material.SmoothPlastic, Shape = Enum.PartType.Ball },
 	EdibleMushroom = { Name = "식용버섯", Action = "따기", Size = Vector3.new(1.5, 1.5, 1.5), Color = Color3.fromRGB(176, 128, 84), Material = Enum.Material.SmoothPlastic, Shape = Enum.PartType.Ball },
+	Yarrow = { Name = "지혈초", Action = "뜯기", Size = Vector3.new(1.6, 1.7, 1.6), Color = Color3.fromRGB(98, 150, 72), Material = Enum.Material.Grass },
+	Vine = { Name = "질긴 덩굴", Action = "뜯기", Size = Vector3.new(2, 0.8, 2), Color = Color3.fromRGB(58, 100, 62), Material = Enum.Material.Grass },
+	Resin = { Name = "송진", Action = "따기", Size = Vector3.new(1.3, 1, 1.3), Color = Color3.fromRGB(228, 150, 50), Material = Enum.Material.SmoothPlastic },
+	Ginseng = { Name = "산삼", Action = "캐기", Size = Vector3.new(1.6, 1.3, 1.8), Color = Color3.fromRGB(222, 190, 136), Material = Enum.Material.SmoothPlastic },
+	Mugwort = { Name = "쑥", Action = "뜯기", Size = Vector3.new(1.6, 1.6, 1.6), Color = Color3.fromRGB(140, 188, 108), Material = Enum.Material.Grass },
+	Fishwort = { Name = "어성초", Action = "뜯기", Size = Vector3.new(1.7, 1.2, 1.7), Color = Color3.fromRGB(58, 100, 62), Material = Enum.Material.Grass },
+	Comfrey = { Name = "접골초", Action = "캐기", Size = Vector3.new(1.8, 1.6, 1.8), Color = Color3.fromRGB(150, 110, 190), Material = Enum.Material.Grass },
+	ScurvyGrass = { Name = "괴혈초", Action = "캐기", Size = Vector3.new(1.6, 1.2, 1.6), Color = Color3.fromRGB(72, 122, 66), Material = Enum.Material.Grass },
+	Clam = { Name = "조개", Action = "확인", Size = Vector3.new(2.2, 1.7, 2), Color = Color3.fromRGB(128, 132, 140), Material = Enum.Material.Slate },
+	Seaweed = { Name = "해초", Action = "뜯기", Size = Vector3.new(1.9, 0.4, 1.9), Color = Color3.fromRGB(58, 100, 62), Material = Enum.Material.Grass },
+	Octopus = { Name = "문어", Action = "잡기", Size = Vector3.new(2.3, 1.1, 2.3), Color = Color3.fromRGB(170, 78, 84), Material = Enum.Material.SmoothPlastic },
 	BerryBush = { Name = "베리 덤불", Action = "베리 찾기", Size = Vector3.new(3, 2.4, 3), Color = Color3.fromRGB(72, 104, 74), Material = Enum.Material.Grass },
 }
 
@@ -814,6 +843,12 @@ local RESOURCE_DETAILS: { [string]: (Part) -> boolean? } = {
 			ShapeKit.Blob(Vector3.new(rock[4], rock[5], rock[4]), at * CFrame.new(rock[1], rock[2], rock[3]) * CFrame.Angles(0, math.random() * 6, 0.2), ShapeKit.Vary(part.Color, 0.08), Enum.Material.Slate, part)
 		end
 		ShapeKit.Blob(Vector3.new(1.1, 0.3, 1.1), at * CFrame.new(-0.25, 0.55, 0), SNOW, Enum.Material.Snow, part)
+		return true
+	end,
+	Granite = function(part) -- 갓 캔 각진 덩이
+		local at = part.CFrame
+		ShapeKit.Detail(Vector3.new(1.5, 1.1, 1.3), at * CFrame.new(0, -0.1, 0) * CFrame.Angles(0.15, math.random() * 6, 0.12), ShapeKit.Vary(part.Color, 0.07), Enum.Material.Granite, part)
+		ShapeKit.Detail(Vector3.new(0.9, 0.8, 1), at * CFrame.new(0.5, -0.25, 0.3) * CFrame.Angles(-0.2, math.random() * 6, 0.3), ShapeKit.Vary(part.Color, 0.07), Enum.Material.Granite, part)
 		return true
 	end,
 	Soda = function(part)
@@ -942,8 +977,19 @@ local function buildSack(part: Part): boolean
 end
 
 RESOURCE_DETAILS.EdibleMushroom = RESOURCE_DETAILS.Mushroom -- 갓의 색만 다름
-local function decorate(part: Part, kind: string)
-	if (RESOURCE_DETAILS[kind] or buildSack)(part) then
+for _, kind in { "TunaCan", "BeanCan", "FruitCan", "HamCan", "Jerky", "Hardtack", "JamJar", "PeanutButter", "RetortStew", "FieldRation", "Yarrow", "Vine", "Resin", "Ginseng", "Mugwort", "Fishwort", "Comfrey", "ScurvyGrass", "Clam", "Seaweed", "Octopus" } do
+	RESOURCE_DETAILS[kind] = function() -- 보존식, 약초, 바닷가의 것은 Blender 모델을 가져오기 전에는 단순한 모양 그대로 보임
+		return false
+	end
+end
+-- Blender 로 만든 모델이 있으면 그것으로, 없으면 위의 코드로 만든 모양으로 꾸밈
+-- count: 한 묶음의 개수 (총알은 여러 개면 상자 모양). 생략하면 1
+local function decorate(part: Part, kind: string, count: number?)
+	local look = RESOURCE_LOOKS[kind]
+	local base = if look and look.IsLying -- 바닥에 닿은 면의 가운데. 눕혀 놓은 파트는 다시 세워서 봄 (모델은 이미 누운 모양)
+		then part.CFrame * CFrame.Angles(math.pi / 2, 0, 0) * CFrame.new(0, -part.Size.Z / 2, 0)
+		else part.CFrame * CFrame.new(0, -part.Size.Y / 2, 0)
+	if ItemModels.Build(ItemLooks.GetShape(kind, count), base, part) or (RESOURCE_DETAILS[kind] or buildSack)(part) then
 		part.Transparency = 1
 	end
 end
@@ -961,12 +1007,12 @@ local function getPickupSeconds(id: string, count: number): number
 	local config = GameConfig.Pickup
 	local item = Inventory.Items[id]
 	local weight = (item and item.Weight or config.DefaultWeight) * count
-	return math.min(config.MaxSeconds, config.Seconds + weight * config.SecondsPerWeight)
+	return math.min(config.MaxSeconds, config.Seconds + weight * config.SecondsPerWeight) * (config.Scales[id] or 1)
 end
 
 -- 주울 수 있는 자원 하나를 놓음
-local function placeResource(kind: string, x: number, z: number, parent: Instance, onGather: (Player, string) -> boolean, floorY: number?)
-	-- floorY: 동굴처럼 위에 산이 덮여 있어 땅을 찾을 수 없는 곳의 바닥 높이
+local function placeResource(kind: string, x: number, z: number, parent: Instance, onGather: (Player, string) -> boolean, floorY: number?, ownerId: number?): BasePart
+	-- floorY: 동굴처럼 위에 산이 덮여 있어 땅을 찾을 수 없는 곳의 바닥 높이. ownerId: 이 사람만 보고 주울 수 있음 (임무용 재료. 다른 사람의 화면에서는 클라이언트의 OwnedPickups 가 지움)
 	local point = Vector3.new(x, floorY or math.max(LandscapeBuilder.GetGround(x, z), BuildService.GetFloorTop(x, z)), z) -- 지은 바닥이 있으면 그 위에
 	local turn = CFrame.Angles(0, math.random() * math.pi * 2, 0)
 	local look = RESOURCE_LOOKS[kind]
@@ -976,12 +1022,22 @@ local function placeResource(kind: string, x: number, z: number, parent: Instanc
 	end
 	decorate(part, kind)
 	part:SetAttribute("Pickup", kind) -- 누르고 있으면 같은 종류를 이어서 줍게 (클라이언트의 PromptFacing)
+	part:SetAttribute("OwnerId", ownerId)
 	local prompt = makePrompt(look.Action, look.Name, getPickupSeconds(kind, 1), part)
 	prompt.Triggered:Connect(function(player)
+		if ownerId and player.UserId ~= ownerId then
+			return
+		end
 		if part.Parent and onGather(player, kind) then
 			part:Destroy()
 		end
 	end)
+	return part
+end
+
+-- 땅(position) 위에 약초 한 포기를 놓고 그 파트를 돌려줌. 다시 나게 하는 것과 치우는 것은 부르는 쪽에서 (FieldService)
+function WorldBuilder.PlaceHerb(kind: string, position: Vector3, parent: Instance, onGather: (Player, string) -> boolean): BasePart
+	return placeResource(kind, position.X, position.Z, parent, onGather, position.Y)
 end
 
 -- position 주위에 흩뿌림. 주울 때까지 남아 있고, 새 판이 시작되면 치워짐
@@ -1000,8 +1056,8 @@ function WorldBuilder.PlaceItem(kind: string, position: Vector3, onGather: (Play
 end
 
 -- 플레이어가 버린 아이템 묶음을 position 근처 바닥에 놓음. 새 판이 시작되면 치워짐
--- onPickup(player): 주운 뒤 가방에 못 넣고 남은 개수를 돌려줌 (0 이면 사라짐)
-function WorldBuilder.DropBundle(kind: string, name: string, count: number, position: Vector3, onPickup: (Player) -> number)
+-- onPickup(player): 주운 뒤 가방에 못 넣고 남은 개수를 돌려줌 (0 이면 사라짐). facing: 놓이는 방향 (생략하면 무작위)
+function WorldBuilder.DropBundle(kind: string, name: string, count: number, position: Vector3, onPickup: (Player) -> number, facing: CFrame?)
 	local ignored: { Instance } = { drops }
 	for _, player in game:GetService("Players"):GetPlayers() do
 		if player.Character then
@@ -1014,12 +1070,14 @@ function WorldBuilder.DropBundle(kind: string, name: string, count: number, posi
 	-- 집 안이나 동굴에서도 맞는 높이에 놓이게 바로 아래의 바닥을 찾음
 	local hit = workspace:Raycast(position, Vector3.new(0, -30, 0), params)
 	local ground = if hit then hit.Position else position - Vector3.new(0, 3, 0)
-	local look = RESOURCE_LOOKS[kind] or { Size = Vector3.new(1.8, 1, 1.4), Color = Color3.fromRGB(150, 112, 74), Material = Enum.Material.Fabric }
-	local part = makePart(kind, look.Size, getRestFrame(ground, CFrame.Angles(0, math.random() * math.pi * 2, 0), look), look.Color, look.Material, drops)
+	local turn = facing or CFrame.Angles(0, math.random() * math.pi * 2, 0)
+	local shape = ItemLooks.GetShape(kind, count)
+	local look = RESOURCE_LOOKS[kind] or ItemModels.GetLook(shape) or { Size = Vector3.new(1.8, 1, 1.4), Color = Color3.fromRGB(150, 112, 74), Material = Enum.Material.Fabric }
+	local part = makePart(kind, look.Size, getRestFrame(ground, turn, look), look.Color, look.Material, drops)
 	if look.Shape then
 		part.Shape = look.Shape
 	end
-	decorate(part, kind)
+	decorate(part, kind, count)
 	part.CanCollide = false -- 발밑에 놓여도 몸이 튕기지 않게
 	local function getLabel(): string
 		return if count > 1 then name .. " x" .. count else name
@@ -1036,8 +1094,55 @@ function WorldBuilder.DropBundle(kind: string, name: string, count: number, posi
 		else
 			prompt.ObjectText = getLabel()
 			prompt.HoldDuration = getPickupSeconds(kind, count)
+			local left = ItemLooks.GetShape(kind, count)
+			local leftLook = if left ~= shape then ItemModels.GetLook(left) else nil
+			if leftLook then -- 일부만 주워서 모양이 달라짐 (총알 상자에서 한 발만 남음)
+				shape = left
+				for _, child in part:GetChildren() do
+					if child.Name == "Detail" then
+						child:Destroy()
+					end
+				end
+				ground = part.Position - Vector3.new(0, part.Size.Y / 2, 0) -- 놓인 테이블을 치워서 바닥으로 내려왔을 수도 있음
+				part.Size = leftLook.Size
+				part.CFrame = getRestFrame(ground, turn, leftLook)
+				decorate(part, kind, count)
+			end
 		end
 	end)
+end
+
+-- 테이블을 치운 뒤: 그 위에 놓여 있던 것을 바로 아래의 바닥으로 내림. frame: 테이블 바닥의 가운데
+function WorldBuilder.DropFromTable(frame: CFrame)
+	for _, part in if drops then drops:GetChildren() else {} do
+		if not part:IsA("BasePart") then
+			continue
+		end
+		local bottom = part.Position - Vector3.new(0, (if part.CFrame.UpVector.Y > 0.5 then part.Size.Y else part.Size.Z) / 2, 0) -- 눕혀 놓은 것은 Z 가 높이
+		local offset = frame:PointToObjectSpace(bottom)
+		if math.abs(offset.X) > 2.1 or math.abs(offset.Z) > 2.1 or math.abs(offset.Y - 3) > 0.3 then
+			continue -- 테이블 윗면(높이 3)에 놓인 것이 아님
+		end
+		local ignored: { Instance } = { drops }
+		for _, player in game:GetService("Players"):GetPlayers() do
+			if player.Character then
+				table.insert(ignored, player.Character)
+			end
+		end
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = ignored
+		local hit = workspace:Raycast(bottom + Vector3.new(0, 0.2, 0), Vector3.new(0, -30, 0), params)
+		if hit then
+			local down = hit.Position - bottom
+			part.CFrame += down
+			for _, detail in part:GetDescendants() do -- 장식은 따로 고정되어 있어서 함께 옮겨야 함
+				if detail:IsA("BasePart") then
+					detail.CFrame += down
+				end
+			end
+		end
+	end
 end
 
 -- 나무 아래에 나뭇가지 하나를 놓음. 누가 주워 가면 표시해 두었다가 센 바람 뒤에 다시 놓음
@@ -1145,12 +1250,75 @@ local function fillStones(total: number, onGather: (Player, string) -> boolean)
 	end)
 end
 
+-- 섬의 해안을 따라 발목 깊이의 바다와 물에 가까운 육지에 조개, 해초, 문어를 새로 놓음. 남아 있던 것은 치움 (GameConfig.Seaside)
+-- 지형이 다 만들어진 뒤 여러 프레임에 나눠서 놓음
+local seasideFill = 0 -- 새로 놓기 시작하면 바뀜. 앞서 놓던 것은 멈춤
+local function fillSeaside(extra: number, onGather: (Player, string) -> boolean)
+	seasideFill += 1
+	local fill = seasideFill
+	seaside:ClearAllChildren()
+	local config, seaLevel = GameConfig.Seaside, LandscapeBuilder.SeaLevel
+	task.spawn(function()
+		while not LandscapeBuilder.GetRockSpots() do -- 지형을 다 만들면 생김
+			task.wait(1)
+			if fill ~= seasideFill then
+				return
+			end
+		end
+		local wall = world:FindFirstChild("SeaWall")
+		local params = OverlapParams.new() -- 부두, 바위, 먼저 놓은 것과 겹치지 않게
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		params.FilterDescendantsInstances = { workspace.Terrain, wall }
+		local wallParams = OverlapParams.new()
+		wallParams.FilterType = Enum.RaycastFilterType.Include
+		wallParams.FilterDescendantsInstances = { wall }
+
+		local function tryPlace(kind: string, isWater: boolean): boolean
+			local range = if isWater then config.Water else config.Land
+			local distance = range[1] + math.random() * (range[2] - range[1])
+			local ground, depth = LandscapeBuilder.GetShore(math.random() * math.pi * 2, if isWater then distance else -distance)
+			if not ground or (depth > 0) ~= isWater or depth > GameConfig.World.Coast.Ankle or ground.Y > seaLevel + config.LandHeight then
+				return false
+			end
+			if #workspace:GetPartBoundsInBox(CFrame.new(ground.X, ground.Y + 2.5, ground.Z), Vector3.new(6, 5, 6), params) > 0
+				or #workspace:GetPartBoundsInBox(CFrame.new(ground), Vector3.new(1, 4, 1), wallParams) > 0 then -- 벽 너머는 손이 닿지 않음
+				return false
+			end
+			-- 물속이면 바닥에 놓되, 잠겨서 안 보이면 윗부분이 물 위로 나올 만큼 올림
+			local floorY = if isWater then math.max(ground.Y, seaLevel + config.Show - RESOURCE_LOOKS[kind].Size.Y) else ground.Y
+			placeResource(kind, ground.X, ground.Z, seaside, onGather, floorY)
+			return true
+		end
+
+		local made = 0
+		for kind, amount in config.Kinds do
+			for _ = 1, amount.Base + amount.PerPlayer * extra do
+				local isWater = math.random() < config.WaterChance
+				for try = 1, 60 do -- 발목 깊이의 물은 좁아서, 반쯤 찾아도 없으면 육지에
+					if tryPlace(kind, isWater and try <= 40) then
+						break
+					end
+				end
+				made += 1
+				if made % 5 == 0 then -- 게임이 멈추지 않게 나눠서
+					task.wait()
+					if fill ~= seasideFill then
+						return
+					end
+				end
+			end
+		end
+		print(string.format("[WorldBuilder] 바닷가의 조개·해초·문어 %d개", #seaside:GetChildren()))
+	end)
+end
+
 -- 임무 (TutorialService): range 안의 바닥에 놓인 kind 의 개수와 가장 가까운 것의 자리
-function WorldBuilder.FindPickups(kind: string, position: Vector3, range: number): (number, Vector3?)
+-- ownerId: 있으면 그 사람의 것만, 없으면 주인 없는 것만 셈
+function WorldBuilder.FindPickups(kind: string, position: Vector3, range: number, ownerId: number?): (number, Vector3?)
 	local count, best, bestDistance = 0, nil, range
 	for _, group in { resources, drops, branches, stones } do
 		for _, part in group:GetChildren() do
-			if part.Name == kind and part:IsA("BasePart") then
+			if part.Name == kind and part:IsA("BasePart") and part:GetAttribute("OwnerId") == ownerId then
 				local distance = (part.Position - position).Magnitude
 				if distance <= range then
 					count += 1
@@ -1165,7 +1333,7 @@ function WorldBuilder.FindPickups(kind: string, position: Vector3, range: number
 end
 
 -- center 에서 range { 최소, 최대 } 만큼 떨어진 눈밭에 kind 를 count 개 놓음. 주울 때까지 남아 있고, 새 판이 시작되면 치워짐
-function WorldBuilder.PlaceNear(kind: string, count: number, center: Vector3, range: { number }, onGather: (Player, string) -> boolean)
+function WorldBuilder.PlaceNear(kind: string, count: number, center: Vector3, range: { number }, onGather: (Player, string) -> boolean, ownerId: number?)
 	local params = OverlapParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { workspace.Terrain }
@@ -1179,23 +1347,38 @@ function WorldBuilder.PlaceNear(kind: string, count: number, center: Vector3, ra
 			local offset = randomPoint(range[1], range[2])
 			local x, z = center.X + offset.X, center.Z + offset.Z
 			if LandscapeBuilder.GetTreeGround(x, z) and isOpen(x, z) then
-				placeResource(kind, x, z, drops, onGather)
+				placeResource(kind, x, z, drops, onGather, nil, ownerId)
 				break
 			end
 		end
 	end
 end
 
--- 가장 가까운 서 있는 나무의 자리
-function WorldBuilder.FindNearestTree(position: Vector3): Vector3?
+-- 이 사람만 주울 수 있는 것을 치움. kind 와 center, range 를 주면 그 종류 가운데 range 밖에 있는 것만
+function WorldBuilder.ClearOwned(ownerId: number, kind: string?, center: Vector3?, range: number?)
+	for _, part in if drops then drops:GetChildren() else {} do
+		if part:GetAttribute("OwnerId") == ownerId and part:IsA("BasePart") and (not kind or part.Name == kind)
+			and (not center or (part.Position - center).Magnitude > (range or 0)) then
+			part:Destroy()
+		end
+	end
+end
+
+-- 가장 가까운 서 있는 나무
+function WorldBuilder.FindNearestTree(position: Vector3): Tree?
 	local best, bestDistance = nil, math.huge
 	for _, tree in trees do
 		local distance = (tree.Home.Position - position).Magnitude
 		if not tree.Stump and distance < bestDistance then
-			best, bestDistance = tree.Home.Position, distance
+			best, bestDistance = tree, distance
 		end
 	end
 	return best
+end
+
+-- 베이거나 지워지지 않고 아직 서 있는 나무인지
+function WorldBuilder.IsStanding(tree: Tree): boolean
+	return not tree.Stump and table.find(trees, tree) ~= nil
 end
 
 -- 아침마다: 남은 자원을 치우고 새로 뿌림. onGather(player, kind) 가 true 를 돌려주면 주운 것으로 처리. pickFood(): 음식 종류를 고름
@@ -1248,6 +1431,7 @@ function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, s
 	scatterInForest("BerryBush", GameConfig.Berries.Base + GameConfig.Berries.PerPlayer * extra, near)
 	scatter("Stone", GameConfig.Stones.Base + GameConfig.Stones.PerPlayer * extra)
 	fillStones(GameConfig.Stones.Island.Base + GameConfig.Stones.Island.PerPlayer * extra, onGather)
+	fillSeaside(extra, onGather)
 	local firstCave = math.random(1, 100) -- 나머지가 매일 다른 동굴에 돌아가게
 	for index = 1, GameConfig.Moss.Base + GameConfig.Moss.PerPlayer * extra do -- 소독이끼는 동굴에서만 자람
 		local spot = LandscapeBuilder.GetCaveSpot(firstCave + index)
@@ -1257,10 +1441,19 @@ function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, s
 	end
 	scatterInForest("Mushroom", GameConfig.Mushroom.Base + GameConfig.Mushroom.PerPlayer * extra, near)
 	scatterInForest("EdibleMushroom", GameConfig.EdibleMushroom.Base + GameConfig.EdibleMushroom.PerPlayer * extra, near)
+	local function roll(amount: number): number -- 소수는 확률로
+		return math.floor(amount) + (if math.random() < amount % 1 then 1 else 0)
+	end
+	for kind, herb in GameConfig.Herbs do
+		scatterInForest(kind, roll(herb.Base + herb.PerPlayer * extra), near)
+	end
 	for _, forest in valleys do -- 골짜기 숲은 한 곳마다 정해진 수만큼
 		scatterInForest("BerryBush", GameConfig.Berries.PerValley, { forest })
 		scatterInForest("Mushroom", GameConfig.Mushroom.PerValley, { forest })
 		scatterInForest("EdibleMushroom", GameConfig.EdibleMushroom.PerValley, { forest })
+		for kind, herb in GameConfig.Herbs do
+			scatterInForest(kind, roll(herb.PerValley), { forest })
+		end
 	end
 	for _ = 1, config.FoodBase + config.FoodPerPlayer * extra do
 		scatter(pickFood(), 1)

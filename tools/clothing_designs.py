@@ -149,6 +149,13 @@ for tier, (warm, warm2, wind, wind2, tough, tough2) in enumerate((
     look('Pants%d2' % tier, legs('Plain', wind), UL('SideStripe', wind2), LL('SideStripe', wind2), LL('LegHem', wind2))
     look('Pants%d3' % tier, legs('Plain', tough), LL('LegHem', tough2), *([UL('SidePocket', tough), UL('SideFlap', tough2)] if tier >= 3 else []))
 
+# 수제 가죽 옷 (성능이 달라도 모양은 하나. 이미 있는 모양만 써서 모델을 다시 가져오지 않아도 됨)
+HIDE, HIDE_DARK, HIDE_LIGHT = '9A6238', '6E4226', 'C08A58'
+look('Hat90', ushanka(HIDE, CREAM, H('EarStrap', HIDE_DARK), H('Seam', HIDE_DARK), [raw('EarStrap_Head_Buckle', 'C8A060', 'Metal')]))
+look('Coat90', T('Blouson', HIDE, 'Leather'), T('FurLapel FurHem', CREAM), T('Belt HandPockets Zip', HIDE_DARK), T('BeltBuckle ZipPull', 'C8A060', 'Metal'), arms('Plain', HIDE, 'Leather'), LA('ArmStrap', HIDE_DARK), LA('FurCuff', CREAM))
+look('OuterPants90', legs('Plain', HIDE, 'Leather'), LL('KneePad', HIDE_LIGHT), UL('SidePocket', '845230'), UL('SideFlap', HIDE_DARK), LL('LegHem', HIDE_DARK), belt(HIDE_DARK, 'C8A060'))
+HANDMADE = {'Gloves': 'A06A3E', 'Shoes': '7E4E2C'}  # 손발에 칠할 색
+
 # 장갑·신발·양말은 모델 없이 손발의 색만 바꿈: [등급][종] 의 색
 PAINT = {
     'Gloves': (('8A5A50', '35B8A0', 'D8AC60'), ('C03A5C', '2AA0A2', '3C5486'), ('8E2743', '2C98A0', '8A5438'), ('C42E54', '27AE9E', '44568A'), ('C2163E', '1EC8E2', '3A4E82')),
@@ -161,10 +168,10 @@ BLOCKS = {'Main': (('B8414A', 'B83058', '8E2743', 'C42E54', 'C2163E'), ('38BC9E'
 
 def write(path):
     out = ['-- StarterPlayer -> StarterPlayerScripts -> ClothingLooks (ModuleScript)', '-- 로컬 파일: src/client/ClothingLooks.luau', '--',
-        '-- tools/make_gear_models.py 가 tools/clothing_designs.py 를 옮겨 적음. 직접 고치지 않음', '-- Looks[옷 Id]: 입힐 모양들 { 모델 이름, 색, 재질(없으면 매끈함) } / Paint[종류][등급][종]: 손발에 칠할 색 / Blocks[종][등급]: 모델이 없을 때의 네모 모양 색', '',
+        '-- tools/make_gear_models.py 가 tools/clothing_designs.py 를 옮겨 적음. 직접 고치지 않음', '-- Looks[옷 Id]: 입힐 모양들 { 모델 이름, 색, 재질(없으면 매끈함) } / Paint[종류][등급][종]: 손발에 칠할 색 / Blocks[종][등급]: 모델이 없을 때의 네모 모양 색 / Handmade[종류]: 수제 가죽 옷이 손발에 칠할 색', '',
         'local ClothingLooks = {}', '', 'ClothingLooks.Looks = {']
     for id in sorted(LOOKS): out.append('\t%s = { %s },' % (id, ', '.join('{ "%s", "%s"%s }' % (n, c, ', "%s"' % m if m else '') for n, c, m in LOOKS[id])))
     grid = lambda rows: '{ %s }' % ', '.join('{ %s }' % ', '.join('"%s"' % c for c in row) for row in rows)
     out += ['} :: { [string]: { { string } } }', '', 'ClothingLooks.Paint = {'] + ['\t%s = %s,' % (k, grid(v)) for k, v in PAINT.items()] + ['} :: { [string]: { { string } } }', '',
-        'ClothingLooks.Blocks = {'] + ['\t%s = %s,' % (k, grid(v)) for k, v in BLOCKS.items()] + ['}', '', 'return ClothingLooks', '']
+        'ClothingLooks.Blocks = {'] + ['\t%s = %s,' % (k, grid(v)) for k, v in BLOCKS.items()] + ['}', '', 'ClothingLooks.Handmade = { %s } :: { [string]: string }' % ', '.join('%s = "%s"' % kv for kv in HANDMADE.items()), '', 'return ClothingLooks', '']
     open(path, 'w', encoding='utf-8').write('\n'.join(out))

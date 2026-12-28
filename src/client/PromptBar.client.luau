@@ -11,6 +11,9 @@ local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local FireTarget = require(script.Parent:WaitForChild("FireTarget"))
+local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
+
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
@@ -118,6 +121,11 @@ local function addCard(prompt: ProximityPrompt, inputType: Enum.ProximityPromptI
 	end
 	refresh()
 	button.Parent = row
+	-- 안내가 떠 있는 동안 불이 꺼지거나 켜질 수 있음
+	local fire = FireTarget.FindSource(prompt.Parent)
+	local function tagFire()
+		GuideTarget.Set(button, if (fire :: Instance):GetAttribute("Lit") == true then "Prompt:Fire" elseif (fire :: Instance):GetAttribute("IgniteWood") then "Prompt:BurntFire" else nil)
+	end
 
 	cards[prompt] = {
 		Button = button,
@@ -145,6 +153,14 @@ local function addCard(prompt: ProximityPrompt, inputType: Enum.ProximityPromptI
 			end),
 		},
 	}
+	local kind = prompt.Parent and prompt.Parent:GetAttribute("Pickup")
+	if kind then
+		GuideTarget.Set(button, "Prompt:" .. kind) -- 바닥의 아이템
+	end
+	if fire then
+		tagFire()
+		table.insert(cards[prompt].Connections, fire:GetAttributeChangedSignal("Lit"):Connect(tagFire))
+	end
 end
 
 ProximityPromptService.PromptShown:Connect(function(prompt, inputType)

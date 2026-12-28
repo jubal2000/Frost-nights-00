@@ -3,8 +3,9 @@
 --
 -- 열어서 물건을 꺼내고 넣는 수납 가구(캐비닛·서랍장·상자·여행가방)의 모양을 만듭니다.
 -- 내용물은 가구 Model 의 속성으로 공개: DisplayName, Checked(누군가 열어 봤는지), 그리고 Inventory 모듈의 칸(Capacity, Slot1 ~ SlotN)
--- 여닫히는 파트에는 Closed / Open 위치(CFrame)를 속성으로 적어 두고, 움직임은 클라이언트(InventoryUI)가 보여 줌
+-- 여닫히는 파트에는 Closed / Open 위치(CFrame)를 속성으로 적어 두고, 움직임은 클라이언트(ContainerDoors)가 보여 줌
 
+local CollectionService = game:GetService("CollectionService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
@@ -179,7 +180,7 @@ local function buildSuitcase(frame: CFrame, model: Model)
 	ShapeKit.Detail(Vector3.new(0.26, 0.03, 0.4), frame * CFrame.new(0.45, 0.06, -d / 2 - 0.26) * CFrame.Angles(0, 0.4, 0), Color3.fromRGB(240, 232, 208), Enum.Material.Cardboard, model)
 end
 
--- 공용상자: 상자에 푸른 천과 땔감·돌 표시를 더해 구분되게
+-- 공용상자: 상자에 푸른 천과 나무토막·돌 표시를 더해 구분되게
 local function buildSharedChest(frame: CFrame, model: Model)
 	buildChest(frame, model)
 	ShapeKit.Detail(Vector3.new(1.6, 1.3, 0.08), frame * CFrame.new(0, 0.85, -1.46), Color3.fromRGB(56, 118, 176), Enum.Material.Fabric, model)
@@ -284,14 +285,37 @@ local function buildSled(frame: CFrame, model: Model)
 	ShapeKit.Rod(0.22, 3.2, frame * CFrame.new(0, 1.3, -4.1) * CFrame.Angles(0, 0, math.pi / 2), DARK_WOOD, Enum.Material.Wood, model) -- 날 끝을 잇는 막대
 end
 
-local BUILDERS = { Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, FishedChest = buildFishedChest, FancyChest = buildFancyChest, Suitcase = buildSuitcase, MySuitcase = buildSuitcase, Sled = buildSled }
+-- 건조대: 기둥 네 개에 가로대 세 줄, 한 줄에 네 칸. 칸마다 걸릴 조각(Strand1 ~ Strand12)은 투명하게 만들어 두고 DryingService 가 보여 줌
+local function buildDryingRack(frame: CFrame, model: Model)
+	local w, h, d = 4.6, 4.4, 1.8
+	for _, x in { -1, 1 } do
+		for _, z in { -1, 1 } do
+			makePart("Post", Vector3.new(0.3, h, 0.3), frame * CFrame.new(x * w / 2, h / 2, z * d / 2), DARK_WOOD, Enum.Material.Wood, model)
+		end
+		for _, y in { 0.7, h - 0.3 } do -- 위쪽은 가운데 가로대까지 받침
+			ShapeKit.Rod(0.2, d, frame * CFrame.new(x * w / 2, y, 0) * CFrame.Angles(math.pi / 2, 0, 0), WOOD, Enum.Material.Wood, model)
+		end
+	end
+	for row, z in { -0.8, 0, 0.8 } do
+		ShapeKit.Rod(0.22, w + 0.7, frame * CFrame.new(0, h - 0.25, z) * CFrame.Angles(0, 0, math.pi / 2), WOOD, Enum.Material.Wood, model)
+		for index = 1, 4 do
+			local hang = Vector3.new((index - 2.5) * 1.05, h - 0.3, z)
+			local strand = makePart("Strand" .. (row - 1) * 4 + index, Vector3.new(0.2, 1, 0.2), frame * CFrame.new(hang), WOOD, Enum.Material.Fabric, model)
+			strand:SetAttribute("Hang", hang)
+			strand.Transparency = 1
+			strand.CanCollide, strand.CanQuery, strand.CanTouch = false, false, false
+		end
+	end
+end
 
--- "열기" 프롬프트를 part 에 붙임 (잡은 동물에게도 사용)
+local BUILDERS = { DryingRack = buildDryingRack, Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, FishedChest = buildFishedChest, FancyChest = buildFancyChest, Suitcase = buildSuitcase, MySuitcase = buildSuitcase, Sled = buildSled }
+
+-- "열기" 프롬프트를 part 에 붙임. action: 열기 대신 쓸 말 (잡은 동물은 "확인")
 -- 한 번이라도 열어 봤으면 이름 아래에 "확인완료(남은 개수)" 표시. 내용물이 바뀌면 숫자도 바뀜
-function ContainerBuilder.AddPrompt(model: Model, part: BasePart, name: string, onOpen: (Player, Model) -> ())
+function ContainerBuilder.AddPrompt(model: Model, part: BasePart, name: string, onOpen: (Player, Model) -> (), action: string?)
 	local prompt = Instance.new("ProximityPrompt")
 	prompt.Style = Enum.ProximityPromptStyle.Custom -- 안내는 클라이언트의 PromptBar 가 화면 아래에 그림
-	prompt.ActionText = "열기"
+	prompt.ActionText = action or "열기"
 	prompt.ObjectText = name
 	prompt.HoldDuration = 0.3
 	prompt.MaxActivationDistance = 7
@@ -302,8 +326,8 @@ function ContainerBuilder.AddPrompt(model: Model, part: BasePart, name: string, 
 	end)
 	model.AttributeChanged:Connect(function()
 		prompt.ActionText = if model:GetAttribute("Checked")
-			then string.format("열기 · 확인완료(%d)", Inventory.CountAll(model))
-			else "열기"
+			then string.format(if action then "확인완료(%d)" else "열기 · 확인완료(%d)", Inventory.CountAll(model))
+			else action or "열기"
 	end)
 end
 
@@ -328,8 +352,25 @@ function ContainerBuilder.Create(kind: string, frame: CFrame, parent: Instance, 
 	point.CanCollide = false
 	point.CanQuery = false
 	ContainerBuilder.AddPrompt(model, point, config.Name, onOpen)
+	if model:FindFirstChild("Moving") then
+		CollectionService:AddTag(model, "Doors") -- 문·서랍·뚜껑은 클라이언트의 ContainerDoors 가 여닫음
+	end
 	model.Parent = parent
 	return model
+end
+
+-- 맵 에디터: 가구를 통째로 옮김. 여닫히는 자리(Closed / Open)도 함께 옮겨서 뚜껑이 예전 자리로 날아가지 않게 함
+function ContainerBuilder.Move(model: Model, frame: CFrame)
+	local shift = frame * model:GetPivot():Inverse()
+	model:PivotTo(frame)
+	for _, part in model:GetChildren() do
+		for _, name in { "Closed", "Open" } do
+			local place = part:GetAttribute(name)
+			if place then
+				part:SetAttribute(name, shift * place)
+			end
+		end
+	end
 end
 
 return ContainerBuilder

@@ -54,15 +54,21 @@ Cells, left to right, top to bottom:
 
 | 칸 | 이름 | 아이템 | 설명 |
 |---|---|---|---|
-| 1 | `Wood` | 땔감 | two chunky split firewood logs and one round log stacked in a small pile, warm brown bark, pale cream cut ends with simple rings |
+| 1 | `Wood` | 나무토막 | two chunky split firewood logs and one round log stacked in a small pile, warm brown bark, pale cream cut ends with simple rings |
 | 2 | `Branch` | 나뭇가지 | one bare dry forked twig, gray-brown, placed diagonally, with three short thick side branches, no leaves |
 | 3 | `Stone` | 돌 | one large rounded gray fieldstone with a few broad facets and a smaller stone leaning on it, cool gray |
+| 추가 | `Granite` | 화강암 | one chunky angular block of freshly quarried pinkish-gray granite with dark speckles and flat broken facets, clearly blockier than the round fieldstone |
 | 4 | `Hide` | 가죽 | one tanned animal hide laid flat, simple stretched pelt outline with four short leg flaps, warm tan center and darker brown edge |
 | 5 | `Feather` | 깃털 | one large pheasant feather placed diagonally, chestnut brown with three dark bands and a cream quill |
 | 6 | `Cloth` | 천 | a neatly folded stack of cream linen fabric with one corner hanging loose |
 | 7 | `Scrap` | 고철 | a small heap of scrap metal: one bent steel plate, one thick gear and one bolt, blue-gray steel with small rust-orange patches |
 | 8 | `Match` | 성냥 | a half-open small cardboard matchbox, plain muted red, with four thick red-tipped wooden matches sticking out |
 | 9 | `Arrow` | 화살 | one hunting arrow placed diagonally, thick wooden shaft, gray steel arrowhead at the upper right, two cream feather vanes at the lower left |
+| 추가 | `BrokenArrow` | 부러진 화살 | one hunting arrow snapped in two at the middle, the halves lying at an angle, thick wooden shaft with pale splintered break, blunt gray steel arrowhead on one half, two cream feather vanes on the other |
+| 추가 | `SewingKit` | 바느질도구 | one wooden spool wound with red thread, a thick blunt-tipped steel sewing needle resting against it with the thread through its eye |
+| 추가 | `Mugwort` | 쑥 | one small bunch of mugwort, pale silvery-green lobed leaves on three upright stems, tiny cream buds at the tips |
+| 추가 | `Fishwort` | 어성초 | one low fishwort plant, dark green heart-shaped leaves, two small white four-petal flowers with yellow cone centers |
+| 추가 | `Comfrey` | 접골초 | one comfrey plant, long broad green leaves at the base, two arching stems with drooping purple bell flowers |
 
 ## 시트 2. 음식
 
@@ -95,6 +101,16 @@ Cells, left to right, top to bottom:
 | 7 | `Meat` | 날고기 | one thick raw red steak with a cream fat edge and a round white bone in the middle |
 | 8 | `CookedMeat` | 구운 고기 | one roasted piece of meat on a thick bone, glossy golden-brown with two dark grill marks |
 | 9 | `Berry` | 베리 | a cluster of five plump dark-blue winter berries with two small green leaves |
+| 추가 | `TunaCan` | 참치캔 | one flat round tin can with a pull ring, plain blue band with a simple white fish shape |
+| 추가 | `BeanCan`, `HotBeans` | 콩 통조림 | one tin can, plain green band with a cream stripe and three brown beans |
+| 추가 | `FruitCan` | 과일 통조림 | one tin can, plain yellow band with one round orange peach and a green leaf |
+| 추가 | `HamCan`, `HotHam` | 햄 통조림 | one rounded rectangular tin with an opening key on top, navy band with a pink ham slice |
+| 추가 | `Jerky` | 진공포장 육포 | one flat clear vacuum pouch with three dark red-brown jerky strips and a red header |
+| 추가 | `Hardtack` | 건빵 | one tan paper pack with an olive band, opened at one end showing square biscuits |
+| 추가 | `JamJar` | 딸기잼 병 | one small jar of dark red jam, white label with one strawberry, red lid |
+| 추가 | `PeanutButter` | 땅콩버터 병 | one round jar of light brown peanut butter, yellow label with one peanut, blue lid |
+| 추가 | `RetortStew`, `HotStew` | 레토르트 스튜 | one orange stand-up foil pouch with a silver sealed top and a simple bowl of stew on the front |
+| 추가 | `FieldRation` | 전투식량 | one olive-green ration box tied with two tan straps and a small blank cream label |
 
 ## 시트 3. 작물과 미끼
 
@@ -123,7 +139,7 @@ Cells, left to right, top to bottom:
 | 3 | `Carrot` | 당근 | one thick orange carrot placed diagonally with a short tuft of green leaves |
 | 4 | `RoastedCorn` | 구운 옥수수 | one husked ear of corn on a wooden stick, deep golden kernels with clear dark charred patches, no green husk |
 | 5 | `BakedPotato` | 구운 감자 | one baked potato split open on top, browned skin, fluffy pale-yellow inside, one small wisp of steam |
-| 6 | `Bait` | 미끼 | one plump pink earthworm curled in an S shape on a simple steel fishing hook |
+| 6 | `Bait` | 고기 미끼 | one wavy strip of dark reddish-brown beef jerky with thin pale fat streaks and rounded ends |
 | 7 | `Shrimp` | 민물새우 | one small raw freshwater shrimp, curled, translucent gray-green body with long antennae |
 | 8 | `FancyBait` | 화려한 미끼 | one luxurious fishing lure, shiny gold fish-shaped body with magenta and turquoise feathers, a steel hook and two small sparkles |
 | 9 | `Seaweed` | 해초 | a bunch of three broad wavy dark-green kelp blades tied at the base |
@@ -316,6 +332,7 @@ Cells, left to right, top to bottom:
 | 4 | `Axe` | 도끼 | one felling axe placed diagonally, wide blue-gray steel head with a bright edge at the upper left, curved brown handle with a dark leather-wrapped grip |
 | 5 | `Knife` | 서바이벌 나이프 | one broad survival knife placed diagonally, blue-gray blade pointing up, small gold guard, dark leather-wrapped grip |
 | 6 | `Hammer` | 망치 | one claw hammer placed diagonally, silver face and curved claw, dark metal collar, brown handle with a dark wrapped grip |
+| 추가 | `Pickaxe` | 곡괭이 | one pickaxe placed diagonally, curved double-ended blue-gray steel head with a sharp point and a flat chisel end, brown handle with a dark leather-wrapped grip |
 | 7 | `Torch` | 횃불 | one lit wooden torch, thick brown handle, cloth-wrapped head, bold orange and yellow flame |
 | 8 | `FishingRod` | 낚싯대 | one short thick fishing rod placed diagonally, brown rod with metal line guides, a large round dark-brown reel near the grip, a short line with a small red and white float |
 | 9 | `Gear` | 장비 1·2·3 빈칸 | a crossed axe and hammer, simple and bold, blue-gray steel heads and brown handles |

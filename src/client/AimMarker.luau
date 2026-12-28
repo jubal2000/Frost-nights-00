@@ -1,0 +1,274 @@
+-- StarterPlayer -> StarterPlayerScripts -> AimMarker (ModuleScript)
+-- 로컬 파일: src/client/AimMarker.luau
+--
+-- 가까운 동물(늑대와 곰도)에 달라붙는 겨누는 표시. 돌 던지기(ThrowAim)와 권총·활(Hunting)이 함께 사용
+--   new(이름, 터치 버튼의 글자, 쏘는 함수): Gui 를 켜고 끄고, 겨누는 동안 매 프레임 Update 를 부름. FireButton, CancelButton 은 터치용
+--   겨누는 동안 오른쪽 클릭(터치는 FireButton)하면 쏘는 함수를 부름. 오른쪽 버튼을 누른 채 끌면 평소처럼 카메라만 돌아감
+--   SetHint: 화면 아래쪽에 나오는 조작 안내
+--   SetReady: 쏠 준비가 됐는지. false 면(활에 화살을 거는 동안) 표시와 조작 안내를 감추고 쏠 수 없음. 몸은 계속 겨눈 쪽으로 돎
+--   Point: 마지막 Update 에서 표시가 가리킨 곳
+--   표시가 보이는 동안에는 마우스 커서를 감춤
+--   겨누는 동안 내 캐릭터가 표시가 있는 쪽으로 좌우로 돌아서 계속 바라봄 (걷는 중에도)
+-- 표시의 색: 초록 = 닿는 거리, 빨강 = 너무 멀어 닿지 않음 (명중률 0%), 흰색 = 겨눈 동물이 없음
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+local SNAP = if isTouch then 170 else 80 -- 겨눈 곳에서 이만큼(픽셀) 안에 있는 동물에 달라붙음
+local CLICK_SECONDS = 0.3 -- 오른쪽 버튼을 이보다 오래 누르면 클릭이 아니라 카메라를 돌리는 것
+local SEE_RANGE = 4 -- 닿는 거리의 이 배수까지는 멀리 있는 동물도 빨간 표시로 보여 줌
+local TURN_SPEED = 14 -- 표시를 따라 몸을 돌리는 빠르기 (클수록 빠름)
+local WHITE = Color3.new(1, 1, 1)
+local GREEN = Color3.fromRGB(74, 222, 128)
+local RED = Color3.fromRGB(248, 113, 113)
+
+local AimMarker = {}
+
+local function addCorner(instance: Instance, radius: UDim)
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = radius
+	corner.Parent = instance
+end
+
+-- 겨눈 곳(화면의 픽셀)에서 가장 가까이 보이는 동물. 나무나 언덕에 가린 것은 뺌
+local function findTarget(eye: Vector3, pointer: Vector2, range: number): BasePart?
+	local animals = workspace:FindFirstChild("Animals")
+	if not animals then
+		return nil
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character :: Model, animals }
+	local camera = workspace.CurrentCamera
+	local best, bestOffset = nil, SNAP
+	for _, model in animals:GetChildren() do
+		local root = model:FindFirstChild("Root")
+		if not root or model:GetAttribute("State") == "Dead" or (root.Position - eye).Magnitude > range * SEE_RANGE then
+			continue
+		end
+		local point, isOnScreen = camera:WorldToViewportPoint(root.Position)
+		local offset = (Vector2.new(point.X, point.Y) - pointer).Magnitude
+		if isOnScreen and offset < bestOffset and not workspace:Raycast(eye, root.Position - eye, params) then
+			best, bestOffset = root, offset
+		end
+	end
+	return best
+end
+
+-- 표시가 가리키는 곳. 동물에 달라붙지 않았으면 마우스가 가리키는 땅이나 사물 (내 몸은 지나침)
+local function getAimPoint(eye: Vector3, pointer: Vector2, target: BasePart?): Vector3
+	local camera = workspace.CurrentCamera
+	if target then
+		return target.Position
+	elseif isTouch then
+		return eye + camera.CFrame.LookVector * 100 -- 화면 가운데
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { player.Character :: Model }
+	local ray = camera:ViewportPointToRay(pointer.X, pointer.Y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+	return if hit then hit.Position else ray.Origin + ray.Direction * 1000
+end
+
+function AimMarker.new(name: string, fireText: string, onFire: () -> ())
+	local gui = Instance.new("ScreenGui")
+	gui.Name = name
+	gui.ResetOnSpawn = false
+	gui.IgnoreGuiInset = true
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+	gui.DisplayOrder = 9
+	gui.Enabled = false
+	gui.Parent = player:WaitForChild("PlayerGui")
+
+	-- 겨누는 표시: 동그라미, 네 방향의 눈금, 가운데 점
+	local ring = Instance.new("Frame")
+	ring.AnchorPoint = Vector2.new(0.5, 0.5)
+	ring.BackgroundTransparency = 1
+	ring.Parent = gui
+	addCorner(ring, UDim.new(0.5, 0))
+	local ringLine = Instance.new("UIStroke")
+	ringLine.Thickness = 3
+	ringLine.Parent = ring
+	local marks: { Frame } = {}
+	local function addMark(x: number, y: number, width: number, height: number)
+		local mark = Instance.new("Frame")
+		mark.AnchorPoint = Vector2.new(0.5, 0.5)
+		mark.Position = UDim2.fromScale(x, y)
+		mark.Size = UDim2.fromOffset(width, height)
+		mark.BorderSizePixel = 0
+		mark.Parent = ring
+		table.insert(marks, mark)
+	end
+	addMark(0.5, 0, 3, 14)
+	addMark(0.5, 1, 3, 14)
+	addMark(0, 0.5, 14, 3)
+	addMark(1, 0.5, 14, 3)
+	addMark(0.5, 0.5, 5, 5)
+	local label = Instance.new("TextLabel")
+	label.AnchorPoint = Vector2.new(0.5, 0)
+	label.Position = UDim2.new(0.5, 0, 1, 12)
+	label.Size = UDim2.fromOffset(260, 50)
+	label.BackgroundTransparency = 1
+	label.Font = Enum.Font.GothamBold
+	label.TextSize = 20
+	label.TextYAlignment = Enum.TextYAlignment.Top
+	label.TextStrokeTransparency = 0.2
+	label.Parent = ring
+
+	-- 터치용 버튼
+	local buttons = Instance.new("Frame")
+	buttons.AnchorPoint = Vector2.new(0.5, 1)
+	buttons.Position = UDim2.new(0.5, 0, 0.8, 0)
+	buttons.Size = UDim2.fromOffset(250, 48)
+	buttons.BackgroundTransparency = 1
+	buttons.Visible = isTouch
+	buttons.Parent = gui
+	local function addButton(text: string, x: number, width: number, color: Color3): TextButton
+		local button = Instance.new("TextButton")
+		button.Position = UDim2.fromOffset(x, 0)
+		button.Size = UDim2.new(0, width, 1, 0)
+		button.BackgroundColor3 = color
+		button.Font = Enum.Font.GothamBold
+		button.TextSize = 17
+		button.TextColor3 = WHITE
+		button.Text = text
+		button.Parent = buttons
+		addCorner(button, UDim.new(0, 10))
+		return button
+	end
+	local marker: any = { Gui = gui, Point = Vector3.zero, FireButton = addButton(fireText, 0, 150, Color3.fromRGB(37, 99, 235)), CancelButton = addButton("취소", 160, 90, Color3.fromRGB(51, 60, 76)) }
+
+	local isReady = true
+	marker.FireButton.Activated:Connect(function()
+		if isReady then
+			onFire()
+		end
+	end)
+
+	local rightAt: number? = nil -- 겨누는 동안 오른쪽 버튼을 누른 시각
+	UserInputService.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then
+			rightAt = if gui.Enabled then os.clock() else nil
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton2 then
+			return
+		end
+		local isClick = rightAt ~= nil and os.clock() - rightAt <= CLICK_SECONDS
+		rightAt = nil
+		if isClick and gui.Enabled and isReady then
+			onFire()
+		end
+	end)
+
+	local hint = Instance.new("TextLabel")
+	hint.AnchorPoint = Vector2.new(0.5, 0.5)
+	hint.Position = UDim2.fromScale(0.5, 0.76)
+	hint.AutomaticSize = Enum.AutomaticSize.X
+	hint.Size = UDim2.fromOffset(0, 34)
+	hint.BackgroundColor3 = Color3.fromRGB(18, 24, 34)
+	hint.BackgroundTransparency = 0.25
+	hint.Font = Enum.Font.GothamBold
+	hint.TextSize = 15
+	hint.TextColor3 = WHITE
+	hint.RichText = true
+	hint.Visible = false
+	hint.Parent = gui
+	addCorner(hint, UDim.new(0, 8))
+	local hintPadding = Instance.new("UIPadding")
+	hintPadding.PaddingLeft, hintPadding.PaddingRight = UDim.new(0, 14), UDim.new(0, 14)
+	hintPadding.Parent = hint
+	function marker.SetHint(text: string)
+		hint.Text = text
+		hint.Visible = isReady and not isTouch -- 터치는 버튼이 있음
+	end
+
+	-- 마우스 커서: 표시와 겹치지 않게 감춤. 내가 감췄을 때만 되돌림 (소총의 조준경도 커서를 감추므로)
+	local isCursorHidden = false
+	local function updateCursor()
+		local shouldHide = gui.Enabled and isReady and not isTouch
+		if shouldHide ~= isCursorHidden then
+			isCursorHidden = shouldHide
+			UserInputService.MouseIconEnabled = not shouldHide
+		end
+	end
+	function marker.SetReady(newReady: boolean)
+		if newReady == isReady then
+			return
+		end
+		isReady = newReady
+		ring.Visible = isReady
+		hint.Visible = isReady and not isTouch
+		marker.FireButton.BackgroundTransparency = if isReady then 0 else 0.6
+		marker.FireButton.TextTransparency = if isReady then 0 else 0.6
+		updateCursor()
+	end
+
+	-- 몸 돌리기. 겨누는 동안은 걷는 쪽이 아니라 표시 쪽을 보도록 자동 회전을 꺼 둠
+	local turning: Humanoid? = nil
+	local turnedAt = 0
+	local function turnTo(point: Vector3)
+		local now = os.clock()
+		local dt = math.min(now - turnedAt, 0.1)
+		turnedAt = now
+		local character = player.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if not root or not humanoid or root.Anchored or UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter then
+			return -- 쉬거나 짓는 중, 시점 고정(Shift Lock) 중
+		end
+		turning = humanoid
+		humanoid.AutoRotate = false
+		local offset = (point - root.Position) * Vector3.new(1, 0, 1)
+		if offset.Magnitude > 1 then -- 바로 발밑을 가리키면 그대로
+			root.CFrame = root.CFrame:Lerp(CFrame.lookAt(root.Position, root.Position + offset), 1 - math.exp(-dt * TURN_SPEED))
+		end
+	end
+	gui:GetPropertyChangedSignal("Enabled"):Connect(function()
+		updateCursor()
+		if not gui.Enabled and turning then -- 겨누기를 마치면 다시 걷는 쪽을 봄
+			turning.AutoRotate = true
+			turning = nil
+		end
+	end)
+
+	-- 표시를 그리고, 달라붙은 동물의 몸통을 돌려줌. 터치는 화면 가운데로 겨눔
+	-- getChance: 닿는 거리에서 얼마나 먼지(0~1)로 명중률(0~1)을 계산
+	function marker.Update(eye: Vector3, range: number, getChance: (number) -> number): BasePart?
+		local camera = workspace.CurrentCamera
+		local pointer = if isTouch then camera.ViewportSize / 2 else UserInputService:GetMouseLocation()
+		local target = findTarget(eye, pointer, range)
+		local position, size, color, text = pointer, 40, WHITE, ""
+		if target then
+			local point = camera:WorldToViewportPoint(target.Position)
+			position = Vector2.new(point.X, point.Y)
+			size = math.clamp(4000 / math.max(point.Z, 1), 44, 110) -- 가까울수록 크게
+			local distance = (target.Position - eye).Magnitude
+			local animalName = (target.Parent :: Instance):GetAttribute("DisplayName") or "동물"
+			if distance > range then
+				color, text = RED, animalName .. "\n명중률 0% · 너무 멀어요"
+			else
+				color, text = GREEN, string.format("%s\n명중률 %d%%", animalName, math.round(getChance(distance / range) * 100))
+			end
+		end
+		ring.Position = UDim2.fromOffset(position.X, position.Y)
+		ring.Size = UDim2.fromOffset(size, size)
+		ringLine.Color = color
+		for _, mark in marks do
+			mark.BackgroundColor3 = color
+		end
+		label.Text, label.TextColor3 = text, color
+		marker.Point = getAimPoint(eye, pointer, target)
+		turnTo(marker.Point)
+		return target
+	end
+
+	return marker
+end
+
+return AimMarker

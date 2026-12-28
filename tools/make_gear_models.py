@@ -4,12 +4,13 @@
 #         assets/gear_preview_*.png (미리보기. 뒤에 "-- preview" 를 붙이면 만듦)
 # 좌표는 Roblox 와 같음: 위 +Y, 앞 -Z, 캐릭터의 왼쪽 -X. 옷은 표준 R15 몸의 부위 가운데가 (0, 0, 0), 장비는 손이 (0, 0, 0)
 # 모델의 이름은 "모양_부위_색" (장비는 "모양_색"). 색은 게임에서 등급에 맞춰 칠하므로 여기서는 색마다 모델을 나눔
+# 제작 규칙: 무기와 도구의 날과 끝은 뾰족하거나 날카롭지 않게, 두껍고 둥글게 만듦 (CLAUDE.md 의 모델 제작 규칙)
 import bpy, bmesh, math, random, os, sys
 from mathutils import Vector, Matrix, noise
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 random.seed(7)
-MARK = 'Mark_V9'  # 모델을 바꿔 다시 가져와야 하면 숫자를 올리고 GearMeshes 의 VERSION 도 같이 고침 (옛 모델과 섞이지 않게)
+MARK = 'Mark_V10'  # 모델을 바꿔 다시 가져와야 하면 숫자를 올리고 GearMeshes 의 VERSION 도 같이 고침 (옛 모델과 섞이지 않게)
 PARTS = {}  # 이름 → [(꼭짓점, 면), ...]
 pi, sin, cos = math.pi, math.sin, math.cos
 
@@ -172,17 +173,11 @@ def grip(name, y0, y1, rx, rz, turns, bend=lambda y: 0):
 
 handle('Axe_Wood', -0.78, 2.12, 0.1, 0.145, 0.06, 0.55)
 grip('Axe_Leather', -0.55, 0.3, 0.135, 0.18, 9, lambda y: 0.06 * sin((y + 0.78) / 2.9 * 2 * pi))
-head = [(0.34, 0.15, 0.2, 0), (0.3, 0.17, 0.23, 0), (0.12, 0.18, 0.24, 0), (-0.12, 0.18, 0.24, 0), (-0.28, 0.13, 0.25, -0.01), (-0.42, 0.09, 0.33, -0.05), (-0.56, 0.065, 0.45, -0.09), (-0.68, 0.045, 0.55, -0.11)]
-loft('Axe_Steel', [zring(z, hx, hy, 5, cy=1.85 + c, seg=32) for z, hx, hy, c in head][::-1])
-def edge(z0, z1, hx, hy, c, bulge):
-    rings = []
-    for i in range(7):
-        t = i / 6; ring = []
-        for x, y, z in zring(0, hx * (1 - t) + 0.006, hy * (1 + 0.1 * t), 5, seg=32):
-            ring.append((x, y + 1.85 + c, z0 + (z1 - z0) * t + bulge * t * (y / hy) ** 2))
-        rings.append(ring)
-    loft('Axe_Edge', rings[::-1])
-edge(-0.675, -0.88, 0.047, 0.555, -0.11, 0.09)
+# 날과 끝은 모두 둥글고 뭉툭하게 (제작 규칙): arc 는 날의 두께와 너비를 원처럼 둥글게 닫음
+def arc(n=8): return [(sin(pi / 2 * i / n), max(0.16, cos(pi / 2 * i / n))) for i in range(n + 1)]  # (나아간 만큼, 남은 굵기)
+head = [(0.34, 0.14, 0.17, 0), (0.29, 0.17, 0.21, 0), (0.12, 0.18, 0.23, 0), (-0.12, 0.18, 0.23, 0), (-0.28, 0.15, 0.25, -0.01), (-0.42, 0.13, 0.32, -0.04), (-0.54, 0.115, 0.39, -0.07), (-0.62, 0.11, 0.41, -0.08)]
+loft('Axe_Steel', [zring(z, hx, hy, 4, cy=1.85 + c, seg=32) for z, hx, hy, c in head][::-1])
+loft('Axe_Edge', [zring(-0.615 - 0.24 * s, 0.109 * k, 0.409 * (0.5 + 0.5 * k), 4, cy=1.77, seg=32) for s, k in arc()][::-1])
 rbox('Axe_Brass', (0.07, 0.09, 0.24), (0, 2.13, 0.0), 0.02); cyl('Axe_Brass', (-0.2, 1.85, 0), (0.2, 1.85, 0), 0.05, 0.05, 12)
 
 handle('Hammer_Wood', -0.5, 1.72, 0.1, 0.125, 0.02, 0.45)
@@ -190,21 +185,15 @@ grip('Hammer_Leather', -0.42, 0.36, 0.135, 0.16, 8)
 loft('Hammer_Black', [zring(z, a, b, n, cy=1.6, seg=28) for z, a, b, n in ((0.3, 0.1, 0.13, 4), (0.26, 0.16, 0.19, 5), (-0.18, 0.18, 0.2, 5), (-0.24, 0.13, 0.14, 3), (-0.34, 0.13, 0.13, 2))][::-1])
 loft('Hammer_Steel', [zring(z, a, a, 2, cy=1.6, seg=28) for z, a in ((-0.3, 0.12), (-0.36, 0.2), (-0.4, 0.225), (-0.56, 0.225))][::-1])
 loft('Hammer_Edge', [zring(z, a, a, 2, cy=1.6, seg=28) for z, a in ((-0.55, 0.215), (-0.6, 0.21), (-0.635, 0.17))][::-1])
-for x in (-1, 1):
-    loft('Hammer_Steel', [zring(0.24 + 0.62 * t, 0.075 - 0.035 * t, 0.15 * (1 - t) + 0.018, 4, x * (0.075 + 0.05 * t), 1.64 - 0.34 * t ** 2, 16) for t in [i / 10 for i in range(11)]][::-1])
+for x in (-1, 1):  # 못뽑이: 끝이 둥근 두 갈래
+    claw = [(t, 1) for t in [i / 10 for i in range(10)]] + [(0.9 + 0.12 * s, k) for s, k in arc(6)]
+    loft('Hammer_Steel', [zring(0.24 + 0.52 * t, (0.078 - 0.012 * t) * k, (0.15 - 0.085 * t) * k, 3, x * (0.075 + 0.03 * t), 1.64 - 0.26 * t ** 2, 16) for t, k in claw][::-1])
 
 grip('Knife_Leather', -0.34, 0.36, 0.115, 0.155, 8)
 ball('Knife_Steel', (0, -0.41, 0), (0.12, 0.1, 0.15))
-rings = []
-for i in range(17):
-    t = i / 16; y = 0.4 + 1.28 * t; k = 1 if t < 0.6 else max(0.02, 1 - ((t - 0.6) / 0.4) ** 1.7)
-    rings.append([(x, y, z) for x, _, z in yring(0, 0.045 * (0.35 + 0.65 * k), 0.17 * k, 2.2, 0, 0.0 + 0.1 * (1 - k), 16)])
-loft('Knife_Steel', rings)
-rings = []
-for i in range(17):
-    t = i / 16; y = 0.46 + 1.21 * t; k = 1 if t < 0.58 else max(0.02, 1 - ((t - 0.58) / 0.42) ** 1.7)
-    front = -0.17 * k + 0.1 * (1 - k); rings.append(yring(y, 0.02, 0.05 * (0.3 + 0.7 * k), 2, 0, front, 10))
-loft('Knife_Edge', rings)
+blade = [(0.4 + 0.86 * i / 8, 1) for i in range(8)] + [(1.26 + 0.24 * s, k) for s, k in arc(10)]  # 버터나이프처럼 끝이 둥근 날
+loft('Knife_Steel', [yring(y, 0.07 * (0.4 + 0.6 * k), 0.17 * k, 2.6, 0, 0.04 * (1 - k), 18) for y, k in blade])
+loft('Knife_Edge', [yring(y + (0.03 if y < 1 else -0.04 * (1 - k)), 0.05 * (0.4 + 0.6 * k), 0.05 * (0.4 + 0.6 * k), 2, 0, -0.155 * k + 0.04 * (1 - k), 12) for y, k in blade])
 tube('Knife_Brass', [(0, 0.36, -0.33), (0, 0.39, -0.2), (0, 0.4, 0), (0, 0.39, 0.2), (0, 0.44, 0.32)], lambda t: 0.055 + 0.02 * abs(2 * t - 1), 12)
 
 def gun_stock(name, sections, n=3.2): loft(name, [zring(z, hx, hy, n, cy=cy, seg=26) for z, cy, hy, hx in sections][::-1])
@@ -322,6 +311,8 @@ with open(ROOT + '/src/replicated/GearMeshData.luau', 'w') as f:
         s, c = DATA[n]; f.write('\t%s = { V(%.4f, %.4f, %.4f), V(%.4f, %.4f, %.4f) },\n' % (n, *s, *c))
     f.write('}\n')
 
+import runpy; runpy.run_path(ROOT + '/tools/make_icon_bounds.py')  # 아이템 그림의 범위
+
 # ==== 미리보기 ====
 if 'preview' in sys.argv:
     # 부위: 부모, 부모에서의 관절, 자기에서의 관절 (표준 R15 의 RigAttachment)
@@ -415,7 +406,7 @@ if 'preview' in sys.argv:
             for v in (1, 2, 3): dressed((tier - 1) * 3 + v - 1, tier, v, ('Hat', 'Face', 'Coat', 'OuterPants'), 90, {'RightUpperArm': 15, 'RightLowerArm': 70, 'LeftUpperLeg': 25, 'LeftLowerLeg': -30}, 3.2)
         shot('gear_preview_side.png', Vector((22.4, 0, 0.1)), Vector((0, 20, 3)), 48, 2400, 330)
         clear()
-    g = open(ROOT + '/src/server/GearBuilder.luau').read()
+    g = open(ROOT + '/src/replicated/ItemLooks.luau').read()
     gc = {k: tuple(map(int, v)) for k, *v in re.findall(r'(\w+) = Color3\.fromRGB\((\d+), (\d+), (\d+)\)', g)}
     ROLE = {'Wood': ('WOOD', 0, .7), 'DarkWood': ('DARK_WOOD', 0, .7), 'Steel': ('STEEL', .5, .4), 'Black': ('BLACK', .2, .5), 'Edge': ('EDGE', .5, .25), 'Brass': ('BRASS', .5, .35), 'Leather': ('LEATHER', 0, .9), 'Olive': ('OLIVE', 0, .7)}
     def tool_look(k, role):
@@ -427,3 +418,5 @@ if 'preview' in sys.argv:
         k = n.split('_')[0]
         if k in spots: c, me_, ro = tool_look(k, n.split('_')[1]); show(n, spots[k], material(c, me_, ro), rot=side)
     shot('gear_preview_tools.png', Vector((6.5, 0, -0.6)), Vector((1, 20, 5)), 18, 1500, 760)
+
+import subprocess; subprocess.run(['python3', ROOT + '/tools/make_item_icons.py'])  # 모델을 PNG 로 바꿔 게임에 적용 (실패해도 모델은 만들어져 있음)

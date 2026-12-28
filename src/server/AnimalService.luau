@@ -8,7 +8,7 @@
 --   동물끼리: 늑대(무리)와 곰은 배가 고프면 초식동물을 쫓아가 잡아먹고, 초식동물은 그들을 보면 달아남.
 --            사냥하거나 먹는 중에도 사람이 다가오면 위협이 먼저
 --   총소리: 넓은 범위의 동물이 모두(늑대와 곰도) 잠깐 반대쪽으로 달아남. 총에 맞은 늑대와 곰은 반격
---   생기는 곳: 곰은 동굴 입구 근처, 늑대는 숲 근처, 초식동물은 늑대와 곰이 가까이 없는 곳(섬 안쪽에 많고 해변 근처에는 적게) (GameConfig.Animals.Spawn)
+--   생기는 곳: 곰은 동굴 입구 근처, 늑대는 숲 근처(둘 다 시작 지점에서 먼 곳), 토끼는 마른풀밭 안, 초식동물은 늑대와 곰이 가까이 없는 곳(섬 안쪽에 많고 해변 근처에는 적게). 사슴과 토끼는 절반이 해변에 생김 (GameConfig.Animals.Spawn)
 --   비행기 근처(PlaneRadius), 집 주변, 플레이어가 지은 바닥, 동굴 길, 얼음 위로는 오지 못함
 -- 동물마다 Workspace.Animals 안의 Model: 보이지 않는 Root 파트, 속성 State(Idle/Walk/Run/Warn/Eat/Dead)
 
@@ -18,6 +18,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 
 local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
 local BuildService = require(ServerScriptService:WaitForChild("BuildService"))
+local FieldService = require(ServerScriptService:WaitForChild("FieldService"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
 local WorldBuilder = require(ServerScriptService:WaitForChild("WorldBuilder"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
@@ -173,6 +174,42 @@ local function spawnAt(kind: string, position: Vector3): Animal
 	return animal
 end
 
+-- 마른풀밭 하나를 골라 그 안의 무작위 자리. 풀밭이 없으면 nil
+local function pickGrassPoint(): Vector3?
+	local fields = {}
+	for _, field in FieldService.GetAll() do
+		if field.Kind == "Grass" then
+			table.insert(fields, field)
+		end
+	end
+	if #fields == 0 then
+		return nil
+	end
+	local field = fields[math.random(#fields)]
+	local corners = field.Corners
+	local count = #corners // 2
+	local low, high = Vector2.one * math.huge, Vector2.one * -math.huge
+	for i = 1, count do
+		local corner = Vector2.new(corners[i * 2 - 1], corners[i * 2])
+		low, high = low:Min(corner), high:Max(corner)
+	end
+	for _ = 1, 20 do
+		local x, z = low.X + math.random() * (high.X - low.X), low.Y + math.random() * (high.Y - low.Y)
+		local isInside = false
+		for i = 1, count do
+			local j = i % count + 1
+			local x1, z1, x2, z2 = corners[i * 2 - 1], corners[i * 2], corners[j * 2 - 1], corners[j * 2]
+			if (z1 > z) ~= (z2 > z) and x < x1 + (z - z1) / (z2 - z1) * (x2 - x1) then
+				isInside = not isInside
+			end
+		end
+		if isInside then
+			return field.Part.CFrame:PointToWorldSpace(Vector3.new(x, 0, z))
+		end
+	end
+	return nil
+end
+
 -- 생길 자리의 후보 하나를 무작위로 고름. 알맞은 자리인지는 isGoodSpawn 이 확인
 local function pickSpawnPoint(near: string?): Vector3
 	local function around(center: Vector3, range: { number }): Vector3
@@ -182,6 +219,22 @@ local function pickSpawnPoint(near: string?): Vector3
 		local entrances = LandscapeBuilder.GetCaveEntrances()
 		if #entrances > 0 then
 			return around(entrances[math.random(#entrances)], Config.Spawn.Cave)
+		end
+	elseif near == "Grass" then
+		local point = pickGrassPoint()
+		if point then
+			return point
+		end
+	elseif near == "Shore" then
+		local center, range = GameConfig.World.Center, Config.Spawn.Shore
+		for _ = 1, 40 do
+			-- 해안선이 들쭉날쭉하므로 바깥쪽 둘레에서 고른 뒤, 해안에서 떨어진 거리가 맞는지 확인
+			local distance = GameConfig.World.Coast.Distance + GameConfig.World.Coast.Bay - math.random() * (range[2] + GameConfig.World.Coast.Bay * 2)
+			local point = Vector3.new(center.X, 0, center.Z) + randomDirection() * distance
+			local inland = LandscapeBuilder.GetInland(point.X, point.Z)
+			if inland >= range[1] and inland <= range[2] then
+				return point
+			end
 		end
 	elseif near == "Forest" then
 		local _, forests = WorldBuilder.GetTrees()
@@ -195,7 +248,8 @@ local function pickSpawnPoint(near: string?): Vector3
 	return Vector3.new(island.Center.X, 0, island.Center.Z) + randomDirection() * math.sqrt(math.random()) * island.Coast.Distance
 end
 
-local function isGoodSpawn(kind: string, point: Vector3): boolean
+-- isShore: 해변에 생길 차례인지. 해변이라서 드물게 하는 규칙을 쓰지 않음
+local function isGoodSpawn(kind: string, point: Vector3, isShore: boolean): boolean
 	local config = Config.Kinds[kind]
 	if flat(point).Magnitude < (config.MinDistance or Config.MinDistance) or not getStandPoint(point.X, point.Z) then
 		return false
@@ -206,12 +260,16 @@ local function isGoodSpawn(kind: string, point: Vector3): boolean
 			return false
 		end
 	end
-	if config.Damage then
-		return true
+	if config.Damage then -- 늑대와 곰은 시작 지점에서 먼 곳에만
+		return flat(WorldBuilder.GetStart().Position - point).Magnitude >= Config.Spawn.StartDistance
 	end
 	-- 초식동물: 늑대와 곰이 가까이 없는 곳. 해변 근처는 후보의 일부만 받아들여서 섬 안쪽보다 드물게 생김
 	local inland, beach = LandscapeBuilder.GetInland(point.X, point.Z), Config.Spawn.Beach
-	if inland < beach.Inland or (inland < Config.Spawn.Inland and math.random() >= beach.Chance) then
+	if isShore then
+		if inland > Config.Spawn.Shore[2] then -- 해변 자리를 찾지 못해 섬 전체에서 고른 후보
+			return false
+		end
+	elseif inland < beach.Inland or (inland < Config.Spawn.Inland and math.random() >= beach.Chance) then
 		return false
 	end
 	for _, other in animals do
@@ -225,9 +283,10 @@ end
 -- 무리를 짓는 동물은 가까이에 함께 생김. 돌려주는 값: 만든 수
 local function spawnGroup(kind: string): number
 	local config = Config.Kinds[kind]
+	local isShore = math.random() < (config.ShoreChance or 0)
 	for _ = 1, 60 do
-		local point = pickSpawnPoint(config.Near)
-		if isGoodSpawn(kind, point) then
+		local point = pickSpawnPoint(if isShore then "Shore" else config.Near)
+		if isGoodSpawn(kind, point, isShore) then
 			local count = if config.Pack then math.random(config.Pack[1], config.Pack[2]) else 1
 			local made = 0
 			for index = 1, count do
@@ -901,27 +960,6 @@ function AnimalService.FindKind(kind: string, position: Vector3, range: number, 
 		end
 	end
 	return best
-end
-
--- origin 에서 look 쪽(좌우만 봄)을 겨눴을 때 살아 있는 kind 가 보이는지
-function AnimalService.IsSpotted(kind: string, origin: Vector3, look: Vector3, range: number): boolean
-	local forward = flat(look)
-	if forward.Magnitude < 0.01 then
-		return false
-	end
-	for _, animal in animals do
-		if animal.Kind == kind and not animal.Dead then
-			local offset = flat(animal.Position - origin)
-			local distance = offset.Magnitude
-			if distance > 1 and distance <= range then
-				local angle = math.acos(math.clamp(forward.Unit:Dot(offset.Unit), -1, 1))
-				if angle <= math.max(math.rad(3), math.atan(3 / distance)) and canSee(origin, getCenter(animal)) then
-					return true
-				end
-			end
-		end
-	end
-	return false
 end
 
 return AnimalService

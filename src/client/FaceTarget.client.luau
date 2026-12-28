@@ -2,7 +2,7 @@
 -- 로컬 파일: src/client/FaceTarget.client.luau
 --
 -- 상호작용할 때 내 캐릭터가 그쪽으로 몸을 돌림
---   줍기·열기·문·땔감 넣기: 프롬프트를 누르기 시작할 때
+--   줍기·열기·문·나무토막 넣기: 프롬프트를 누르기 시작할 때
 --   도끼질·때리기: 클릭한 쪽 (걷는 중에도). 맞힌 나무나 동물이 다른 쪽이면 서버가 GameEvent "Face" 로 알려 준 쪽
 --   총·활: 클릭한 곳
 
@@ -89,16 +89,21 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	end
 end)
 
+-- 클릭한 곳. 로컬 LLM 테스터는 마우스 대신 속성 TesterAim 으로 겨눔
+local function getAim(): Vector3
+	return player:GetAttribute("TesterAim") or mouse.Hit.Position
+end
+
 -- 총과 활, 근접 도구
 local function watchTool(tool: Instance)
 	if tool:IsA("Tool") then
 		tool.Activated:Connect(function()
 			if tool:GetAttribute("Ranged") then
-				faceTo(mouse.Hit.Position)
+				faceTo(getAim())
 			else
 				local motion = SwingMotions[Inventory.GetKind(tool.Name)]
 				if motion then
-					faceTo(mouse.Hit.Position, motion.Follow)
+					faceTo(getAim(), motion.Follow)
 				end
 			end
 		end)

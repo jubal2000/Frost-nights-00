@@ -1,11 +1,11 @@
 -- StarterPlayer -> StarterPlayerScripts -> GearBar (LocalScript)
 -- 로컬 파일: src/client/GearBar.client.luau
 --
--- 화면 중앙 아래의 장비 1·2·3 칸 (표시와 요청만)
+-- 화면 중앙 아래의 장비 1·2·3 칸 (표시와 요청만). 권총 홀스터를 차면 권총만 넣는 4번 칸이 더 생김
 --   낚싯대는 고른 미끼(속성 BaitChoice)의 그림과 남은 개수를 보여 줌
 --   총과 활은 오른쪽 아래에 남은 총알·화살 수, 맨 아래에 내구도 막대. 손에 든 칸은 노란 테두리
 --   창문이나 가구를 두 손으로 들고 있으면 위에 안내가 나오고, G 를 다시 누르거나 칸을 누르면 바닥에 내려놓음
---   칸을 누르면 그 장비를 들거나 내림 (숫자 키 1·2·3 은 EquipmentUI 가 처리)
+--   칸을 누르면 그 장비를 들거나 내림 (숫자 키 1~4 는 EquipmentUI 가 처리)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -15,13 +15,17 @@ local player = Players.LocalPlayer
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local ButtonLock = require(script.Parent:WaitForChild("ButtonLock")) -- 임무 중에는 필요한 장비만 누를 수 있음
+local DurabilityBar = require(script.Parent:WaitForChild("DurabilityBar"))
 local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
+local SlotMark = require(script.Parent:WaitForChild("SlotMark")) -- 칸의 종류 표시와 등급 배경색
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
+local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
 
 local SLOT, GAP = 84, 8
-local BAR_WIDTH = SLOT * 3 + GAP * 2
-local SIDE_SPACE = 424 -- 오른쪽 아래 버튼들이 차지하는 너비
+local barWidth = SLOT * 3 + GAP * 2 -- 홀스터를 차면 한 칸 넓어짐
+local SIDE_SPACE = MenuButtons.Width -- 오른쪽 아래 버튼들이 차지하는 너비
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(248, 113, 113)
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
@@ -34,14 +38,15 @@ gui.Parent = player:WaitForChild("PlayerGui")
 local bar = Instance.new("Frame")
 bar.Name = "Bar" -- PromptBar 가 이 위에 안내를 놓음
 bar.AnchorPoint = Vector2.new(0.5, 1)
-bar.Size = UDim2.fromOffset(BAR_WIDTH, SLOT)
+bar.Size = UDim2.fromOffset(barWidth, SLOT)
 bar.BackgroundTransparency = 1
 bar.Parent = gui
+MissionReveal.Add(bar, "GearBar")
 local function fitScreen()
 	-- 화면이 좁으면 양옆 표시와 겹치지 않게 그 위로 올림 (터치 기기는 양옆 표시가 이미 위에 있음)
 	local held = Inventory.Items[(Inventory.GetEquipped(player, player:GetAttribute("HeldSlot") or ""))]
 	local baitSpace = if held and held.IsRod then GAP + SLOT else 0 -- 낚싯대를 들면 오른쪽에 미끼 버튼(BaitPicker)이 붙음
-	local isNarrow = gui.AbsoluteSize.X / 2 - BAR_WIDTH / 2 - baitSpace < SIDE_SPACE + 8
+	local isNarrow = gui.AbsoluteSize.X / 2 - barWidth / 2 - baitSpace < SIDE_SPACE + 8
 	bar.Position = UDim2.new(0.5, 0, 1, if isNarrow and not isTouch then -200 else -16)
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScreen)
@@ -102,21 +107,16 @@ local function addSlot(index: number, info: any): () -> ()
 	local number = addText(UDim2.fromOffset(7, 4), UDim2.fromOffset(20, 16), 14, slot)
 	number.Text = tostring(index)
 	number.TextXAlignment = Enum.TextXAlignment.Left
-	local icon = addText(UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 40), 30, slot)
+	number.ZIndex = 2 -- 큰 그림과 겹치면 글자가 위
+	local icon = addText(UDim2.fromOffset(0, 3), UDim2.new(1, 0, 0, 56), 36, slot)
 	local name = addText(UDim2.fromOffset(4, 58), UDim2.new(1, -8, 0, 14), 11, slot)
 	name.TextTruncate = Enum.TextTruncate.AtEnd
+	name.ZIndex = 2
 	local ammo = addText(UDim2.fromOffset(0, 40), UDim2.new(1, -6, 0, 18), 15, slot)
 	ammo.TextXAlignment = Enum.TextXAlignment.Right
 	ammo.TextStrokeTransparency = 0.3
-	local wearBack = Instance.new("Frame")
-	wearBack.Position = UDim2.new(0, 8, 1, -9)
-	wearBack.Size = UDim2.new(1, -16, 0, 4)
-	wearBack.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
-	wearBack.BorderSizePixel = 0
-	wearBack.Parent = slot
-	local wear = Instance.new("Frame")
-	wear.BorderSizePixel = 0
-	wear.Parent = wearBack
+	ammo.ZIndex = 2
+	local setWear = DurabilityBar.Add(slot, 5)
 
 	local lock = ButtonLock.AddCover(slot, 10)
 	slot.Activated:Connect(function()
@@ -127,10 +127,11 @@ local function addSlot(index: number, info: any): () -> ()
 	end)
 
 	return function()
+		slot.Visible = Inventory.HasSlot(player, info.Id)
 		local id, durability = Inventory.GetEquipped(player, info.Id)
 		local item = Inventory.Items[id]
 		local isHeld = item ~= nil and player:GetAttribute("HeldSlot") == info.Id
-		slot.BackgroundColor3 = if isHeld then Color3.fromRGB(58, 74, 98) elseif item then Color3.fromRGB(40, 56, 84) else Inventory.EmptySlotColor
+		slot.BackgroundColor3 = if item then SlotMark.GetBackground(item, if isHeld then Color3.fromRGB(58, 74, 98) else Color3.fromRGB(40, 56, 84)) else Inventory.EmptySlotColor
 		slot.BackgroundTransparency = if isHeld then 0.1 elseif item then 0.15 else Inventory.EmptySlotTransparency
 		lock.Visible = ButtonLock.IsGearLocked(id)
 		slot.AutoButtonColor = item ~= nil and not lock.Visible
@@ -155,12 +156,7 @@ local function addSlot(index: number, info: any): () -> ()
 			ammo.TextColor3 = if count > 0 then WHITE else RED
 		end
 
-		wearBack.Visible = item ~= nil
-		if item then
-			local ratio = math.clamp(durability / item.Durability, 0, 1)
-			wear.Size = UDim2.fromScale(ratio, 1)
-			wear.BackgroundColor3 = if ratio <= 0.25 then RED else Color3.fromRGB(134, 239, 172)
-		end
+		setWear(id, durability)
 	end
 end
 
@@ -175,13 +171,15 @@ local function refresh()
 	for _, update in updates do
 		update()
 	end
+	barWidth = if Inventory.HasSlot(player, "Gear4") then SLOT * 4 + GAP * 3 else SLOT * 3 + GAP * 2
+	bar.Size = UDim2.fromOffset(barWidth, SLOT)
 	fitScreen()
 end
 -- 장비, 든 칸, 가방(총알·화살)이 바뀌면 다시 그림. 한꺼번에 여러 개 바뀌어도 한 번만
 local refreshQueued = false
 ButtonLock.OnChange(refresh)
 player.AttributeChanged:Connect(function(attribute)
-	local isRelated = attribute == "HeldSlot" or attribute == "BaitChoice" or attribute == "FancyBait" or string.match(attribute, "^Equip_Gear") or string.match(attribute, "^Slot%d")
+	local isRelated = attribute == "HeldSlot" or attribute == "BaitChoice" or attribute == "FancyBait" or string.match(attribute, "^Equip_Gear") or string.match(attribute, "^Equip_Waist") or string.match(attribute, "^Slot%d")
 	if refreshQueued or not isRelated then
 		return
 	end

@@ -9,15 +9,14 @@
 
 local RunService = game:GetService("RunService")
 
+local LowSpec = require(script.Parent:WaitForChild("LowSpec")) -- 그리는 거리와 파트의 최대 개수 (저사양 모드에서 줄어듦)
+
 local world = workspace:WaitForChild("FrostWorld")
 local fields = world:WaitForChild("Fields")
 local crops = world:WaitForChild("Crops")
 
 local CELL = 24              -- 넓은 밭을 이 크기의 칸으로 나눠, 가까운 칸만 심음 (흙 이랑 한 토막의 길이 6 의 배수)
-local SHOW_DISTANCE, HIDE_DISTANCE = 110, 130
-local NEAR_DISTANCE = 45     -- 이보다 먼 칸은 여섯 프레임에 한 번만 흔듦
-local STILL_DISTANCE = 85    -- 이보다 먼 칸은 흔들지 않음
-local MAX_PARTS = 11000      -- 심는 파트의 최대 개수. 넘으면 먼 칸부터 비움 (느려지면 줄이기)
+local PART_SLACK = 400       -- 최대 개수(LowSpec 의 FieldParts)를 이만큼 넘으면 먼 칸을 치움. 한 칸의 파트 수보다 커야 심고 치우기를 되풀이하지 않음
 local PLANTS_PER_STEP = 30   -- 한 프레임에 심는 부들의 포기 수 (끊기지 않게 나눠서)
 local CROPS_PER_STEP = 10    -- 한 프레임에 그리는 작물의 포기 수
 
@@ -32,12 +31,13 @@ type Plant = {
 	Lower: { { Part: BasePart, Offset: CFrame } },
 	Upper: { { Part: BasePart, Offset: CFrame } },
 }
--- 밭 한 칸, 또는 작물 한 포기(Crop 이 true. 이때 Field 는 그 포기의 파트). Frame: 밭의 가운데 (X 가 이랑 방향), X0·Z0: Frame 에서 잰 칸의 시작, Corners: Frame 에서 잰 밭의 꼭짓점들
+-- 밭 한 칸, 또는 작물 한 포기(Crop 이 true. 이때 Field 는 그 포기의 파트). Frame: 밭의 가운데 (X 가 이랑 방향), X0·Z0: Frame 에서 잰 칸의 시작, Corners: Frame 에서 잰 밭의 꼭짓점들, Mountains: 부들이 자라지 않는 바위산들의 꼭짓점 (실제 자리)
 type Cell = {
 	Field: BasePart,
 	Crop: boolean?,
 	Frame: CFrame,
 	Corners: { Vector2 },
+	Mountains: { { Vector2 } }?,
 	X0: number,
 	Z0: number,
 	Center: Vector3,
@@ -75,13 +75,15 @@ end
 local groundParams = RaycastParams.new()
 groundParams.FilterType = Enum.RaycastFilterType.Include
 groundParams.FilterDescendantsInstances = { workspace.Terrain }
--- 그 자리의 땅. 물이거나, 얼음인데 얼음에 자라지 않는 것이면 nil
-local function getGround(position: Vector3, canGrowOnIce: boolean): Vector3?
+-- 바위지대의 재질. 부들이 자라지 않음 (서버의 LandscapeBuilder 의 ROCKY 와 같게)
+local ROCKY: { [Enum.Material]: boolean } = { [Enum.Material.Rock] = true, [Enum.Material.Cobblestone] = true }
+-- 그 자리의 땅과 재질. 물이거나, 얼음인데 얼음에 자라지 않는 것이면 nil
+local function getGround(position: Vector3, canGrowOnIce: boolean): (Vector3?, Enum.Material?)
 	local hit = workspace:Raycast(position + Vector3.new(0, 150, 0), Vector3.new(0, -300, 0), groundParams)
 	if not hit or hit.Material == Enum.Material.Water or (hit.Material == Enum.Material.Ice and not canGrowOnIce) then
-		return nil
+		return nil, nil
 	end
-	return hit.Position
+	return hit.Position, hit.Material
 end
 
 -- 포기의 모양 ------------------------------------------------------------------
@@ -170,6 +172,16 @@ local function isInside(corners: { Vector2 }, x: number, z: number): boolean
 	return result
 end
 
+-- 바위산 위인지
+local function isOnMountain(cell: Cell, position: Vector3): boolean
+	for _, mountain in cell.Mountains or {} do
+		if isInside(mountain, position.X, position.Z) then
+			return true
+		end
+	end
+	return false
+end
+
 local function flat(position: Vector3): Vector3
 	return position * Vector3.new(1, 0, 1)
 end
@@ -200,6 +212,16 @@ local function addField(field: Instance)
 		table.insert(corners, corner)
 		low, high = low:Min(corner), high:Max(corner)
 	end
+	local mountains: { { Vector2 } } = {}
+	for _, shape in string.split(field:GetAttribute("Mountains") or "", ";") do
+		local numbers, mountain = string.split(shape, ","), {}
+		for i = 1, #numbers - 1, 2 do
+			table.insert(mountain, Vector2.new(tonumber(numbers[i]) or 0, tonumber(numbers[i + 1]) or 0))
+		end
+		if #mountain >= 3 then
+			table.insert(mountains, mountain)
+		end
+	end
 	for x0 = low.X, high.X, CELL do
 		for z0 = low.Y, high.Y, CELL do
 			cellCount += 1
@@ -207,6 +229,7 @@ local function addField(field: Instance)
 				Field = field,
 				Frame = frame,
 				Corners = corners,
+				Mountains = mountains,
 				X0 = x0,
 				Z0 = z0,
 				Center = flat((frame * CFrame.new(x0 + CELL / 2, 0, z0 + CELL / 2)).Position),
@@ -316,9 +339,9 @@ local function build(cell: Cell)
 			if not isInside(cell.Corners, plantX, plantZ) or random:NextNumber() < 0.07 then
 				continue -- 영역 밖이거나, 드문드문 비어 있는 자리
 			end
-			local position = getGround((cell.Frame * CFrame.new(plantX, 0, plantZ)).Position, kind == "Reed")
-			if not position then
-				continue -- 자랄 수 없는 땅
+			local position, material = getGround((cell.Frame * CFrame.new(plantX, 0, plantZ)).Position, kind == "Reed")
+			if not position or (material and ROCKY[material]) or isOnMountain(cell, position) then
+				continue -- 자랄 수 없는 땅 (물, 바위지대)
 			end
 			grow(cell, shape, position, random, folder)
 			built += 1
@@ -388,9 +411,10 @@ RunService.RenderStepped:Connect(function(dt)
 	local lean, swing = math.min(0.42, speed * 0.014), math.min(0.26, 0.03 + speed * 0.009)
 
 	local parts, cframes, eye = {}, {}, flat(camera.CFrame.Position)
+	local near, still = LowSpec.Get("SwayNear"), LowSpec.Get("SwayStill")
 	for _, cell in cells do
 		local distance = (cell.Center - eye).Magnitude
-		if #cell.Plants == 0 or distance > STILL_DISTANCE or (distance > NEAR_DISTANCE and (frame + cell.Index) % 6 ~= 0) then
+		if #cell.Plants == 0 or distance > still or (distance > near and (frame + cell.Index) % 6 ~= 0) then
 			continue
 		end
 		for _, plant in cell.Plants do
@@ -420,14 +444,15 @@ end)
 local grown = 0
 while true do
 	local camera = workspace.CurrentCamera
-	local nearest: Cell?, nearestDistance = nil, SHOW_DISTANCE
+	local nearest: Cell?, nearestDistance = nil, LowSpec.Get("FieldShow")
 	local farthest: Cell?, farthestDistance = nil, 0
+	local hide, limit = LowSpec.Get("FieldHide"), LowSpec.Get("FieldParts")
 	if camera then
 		local eye = flat(camera.CFrame.Position)
 		for _, cell in cells do
 			local distance = (cell.Center - eye).Magnitude
 			if cell.Folder then
-				if distance > HIDE_DISTANCE then
+				if distance > hide then
 					clear(cell)
 				elseif distance > farthestDistance then
 					farthest, farthestDistance = cell, distance
@@ -437,7 +462,12 @@ while true do
 			end
 		end
 	end
-	if nearest and partCount >= MAX_PARTS then
+	if farthest and partCount > limit + PART_SLACK then -- 저사양 모드를 켜서 최대 개수가 줄어듦
+		clear(farthest)
+		task.wait()
+		continue
+	end
+	if nearest and partCount >= limit then
 		if farthest and farthestDistance > nearestDistance + CELL then
 			clear(farthest) -- 더 가까운 칸을 심을 자리를 냄
 		else

@@ -6,3 +6,6 @@
 tools/.map_saved
 *.json.bak
 tools/map_backups/
+tools/tester_logs/
+tools/.roblox_upload.json
+assets/icons/

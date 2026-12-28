@@ -7,7 +7,8 @@
 --   Turn: Edge 는 0 = X 쪽 경계선, 1 = Z 쪽 경계선 / Inside 는 0~3 방향 (계단은 올라가는 쪽, 벽난로와 공용상자는 붙는 쪽)
 --   Cost: 1레벨 기준 재료, Seconds: 1레벨 기준 짓는 시간
 --   재료의 Window 는 부서진 집에서 떼어 와 공용상자에 넣어 둔 창문
---   UpgradeFrom: 이 부품이 서 있는 자리에는 UpgradeCost 만 내고 바꿔 지을 수 있음
+--   IsStone: 돌이나 화강암으로 지은 부품, IsGranite: 그 가운데 화강암
+--   UpgradeFrom: 이 부품들이 서 있는 자리에는 UpgradeCost 만 내고 바꿔 지을 수 있음
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -40,13 +41,21 @@ BuildCatalog.List = {
 	{ Id = "SharedChest", Name = "공용상자", Icon = "📦", Place = "Storage", Cost = { { "Wood", 6 } }, Seconds = 5 },
 	{ Id = "Fireplace", Name = "벽난로", Icon = "🔥", Place = "Inside", IsStone = true, Cost = { { "Stone", 6 } }, Seconds = 7 },
 	{ Id = "Chimney", Name = "굴뚝", Icon = "🏭", Place = "Chimney", IsStone = true, Cost = { { "Stone", 3 } }, Seconds = 4 },
-	{ Id = "StoneWall", Name = "돌 벽", Icon = "🧱", Place = "Edge", IsStone = true, Cost = { { "Stone", 5 } }, Seconds = 7, UpgradeFrom = "Wall", UpgradeCost = { { "Stone", 3 } } },
-	{ Id = "StoneDoor", Name = "돌벽 문", Icon = "🚪", Place = "Edge", IsStone = true, Cost = { { "Stone", 5 }, { "Wood", 1 } }, Seconds = 8, UpgradeFrom = "DoorWall", UpgradeCost = { { "Stone", 3 } } },
-	{ Id = "StoneWindow", Name = "돌벽 창문", Icon = "🪟", Place = "Edge", IsStone = true, Cost = { { "Stone", 5 }, { "Wood", 1 }, { "Window", 1 } }, Seconds = 8, UpgradeFrom = "WindowWall", UpgradeCost = { { "Stone", 3 } } },
+	{ Id = "StoneWall", Name = "돌 벽", Icon = "🧱", Place = "Edge", IsStone = true, Cost = { { "Stone", 5 } }, Seconds = 7, UpgradeFrom = { "Wall" }, UpgradeCost = { { "Stone", 3 } } },
+	{ Id = "StoneDoor", Name = "돌벽 문", Icon = "🚪", Place = "Edge", IsStone = true, Cost = { { "Stone", 5 }, { "Wood", 1 } }, Seconds = 8, UpgradeFrom = { "DoorWall" }, UpgradeCost = { { "Stone", 3 } } },
+	{ Id = "StoneWindow", Name = "돌벽 창문", Icon = "🪟", Place = "Edge", IsStone = true, Cost = { { "Stone", 5 }, { "Wood", 1 }, { "Window", 1 } }, Seconds = 8, UpgradeFrom = { "WindowWall" }, UpgradeCost = { { "Stone", 3 } } },
+	{ Id = "GraniteWall", Name = "화강암 벽", Icon = "🧱", Place = "Edge", IsStone = true, IsGranite = true, Cost = { { "Granite", 4 } }, Seconds = 8, UpgradeFrom = { "Wall", "StoneWall" }, UpgradeCost = { { "Granite", 3 } } },
+	{ Id = "GraniteDoor", Name = "화강암 문", Icon = "🚪", Place = "Edge", IsStone = true, IsGranite = true, Cost = { { "Granite", 4 }, { "Wood", 1 } }, Seconds = 9, UpgradeFrom = { "DoorWall", "StoneDoor" }, UpgradeCost = { { "Granite", 3 } } },
+	{ Id = "GraniteWindow", Name = "화강암 창문", Icon = "🪟", Place = "Edge", IsStone = true, IsGranite = true, Cost = { { "Granite", 4 }, { "Wood", 1 }, { "Window", 1 } }, Seconds = 9, UpgradeFrom = { "WindowWall", "StoneWindow" }, UpgradeCost = { { "Granite", 3 } } },
 } :: { any }
 BuildCatalog.ById = {} :: { [string]: any }
 for _, info in BuildCatalog.List do
 	BuildCatalog.ById[info.Id] = info
+end
+
+-- 무엇으로 짓는 부품인지: "Wood", "Stone", "Granite" (건축 메뉴의 쪽)
+function BuildCatalog.GetMaterial(info: any): string
+	return if info.IsGranite then "Granite" elseif info.IsStone then "Stone" else "Wood"
 end
 
 -- 놓여 있는 부품. 서버는 표로 갖고 있고, 클라이언트는 모델의 속성을 읽어서 같은 모양으로 만듦
@@ -54,7 +63,7 @@ export type Piece = { Kind: string, X: number, Z: number, Level: number, Turn: n
 export type Pieces = { [string]: any }
 
 -- 공용상자 ------------------------------------------------------------------
--- 건축 재료로 쓰이는 아이템인지 (땔감, 돌, 창문). 공용상자에는 이것과 떼어 온 가구만 들어감
+-- 건축 재료로 쓰이는 아이템인지 (나무토막, 돌, 화강암, 창문). 공용상자에는 이것과 떼어 온 가구만 들어감
 local materials: { [string]: boolean } = {}
 for _, info in BuildCatalog.List do
 	for _, entry in info.Cost do
@@ -191,9 +200,9 @@ BuildCatalog.ChestFrame = CFrame.new(0, 0, -4) * CFrame.Angles(0, math.pi, 0) --
 BuildCatalog.Boxes = {
 	SharedChest = { { Vector3.new(4.7, 2.4, 3), CFrame.new(0, 1.2, -4), "Chest" } },
 	Floor = { { Vector3.new(CELL, 1, CELL), CFrame.new(0, -0.5, 0), "Slab" } },
-	Wall = WALL, StoneWall = WALL,
-	DoorWall = DOOR, StoneDoor = DOOR,
-	WindowWall = WINDOW, StoneWindow = WINDOW,
+	Wall = WALL, StoneWall = WALL, GraniteWall = WALL,
+	DoorWall = DOOR, StoneDoor = DOOR, GraniteDoor = DOOR,
+	WindowWall = WINDOW, StoneWindow = WINDOW, GraniteWindow = WINDOW,
 	UpperFloor = SLAB, -- 지붕과 굴뚝은 주변에 따라 달라져서 아래의 GetBoxes 가 계산
 	Stairs = { { Vector3.new(5, 0.8, RAMP), CFrame.new(0, LEVEL_HEIGHT / 2, 0) * CFrame.Angles(RAMP_ANGLE, 0, 0) * CFrame.new(0, -0.4, 0), "Ramp" } },
 	Fireplace = {
@@ -451,7 +460,7 @@ function BuildCatalog.GetMissingSupport(pieces: Pieces, info: any, x: number, z:
 		return if isTopSupported(pieces, x, z, level) then nil else "받쳐 줄 벽이 있어야 해요"
 	elseif info.Id == "Fireplace" then
 		local wall = BuildCatalog.GetWall(pieces, x, z, level, SIDES[turn + 1])
-		return if wall and (wall.Kind == "Wall" or wall.Kind == "StoneWall") then nil else "문과 창문이 없는 벽에 붙여야 해요"
+		return if wall and (wall.Kind == "Wall" or wall.Kind == "StoneWall" or wall.Kind == "GraniteWall") then nil else "문과 창문이 없는 벽에 붙여야 해요"
 	elseif info.Id == "Chimney" then
 		local inside = pieces[getKey("Inside", x, z, level, 0)]
 		local below = if level == 2 then pieces[getKey("Chimney", x, z, 1, 0)] else nil
@@ -461,7 +470,7 @@ function BuildCatalog.GetMissingSupport(pieces: Pieces, info: any, x: number, z:
 	return nil
 end
 
--- 놓을 수 있는지. 돌려주는 값: 이유(놓을 수 있으면 nil), 1층 바닥 높이(모르면 nil), 나무에서 바꿔 짓는 것인지
+-- 놓을 수 있는지. 돌려주는 값: 이유(놓을 수 있으면 nil), 1층 바닥 높이(모르면 nil), 다른 재료의 벽에서 바꿔 짓는 것인지
 function BuildCatalog.Check(pieces: Pieces, info: any, x: number, z: number, level: number, turn: number): (string?, number?, boolean)
 	local current = pieces[getKey(info.Place, x, z, level, turn)]
 	if info.Place == "Floor" then
@@ -481,7 +490,7 @@ function BuildCatalog.Check(pieces: Pieces, info: any, x: number, z: number, lev
 		return if info.Place == "Edge" then "먼저 바닥이 있어야 벽을 세울 수 있어요" else "아래에 바닥이 있어야 해요", nil, false
 	end
 	if current then
-		if info.UpgradeFrom and current.Kind == info.UpgradeFrom then
+		if info.UpgradeFrom and table.find(info.UpgradeFrom, current.Kind) then
 			return nil, floor.Base, true
 		end
 		return "이미 지은 자리예요", floor.Base, false

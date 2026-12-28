@@ -97,7 +97,7 @@ local function shake(strength: number)
 	end
 	humanoid.CameraOffset = Vector3.zero
 end
-local SHAKES = { Hammer = 0.4, Axe = 0.28, Torch = 0.18, Knife = 0.12 }
+local SHAKES = { Hammer = 0.4, Axe = 0.28, Pickaxe = 0.36, Torch = 0.18, Knife = 0.12 }
 
 -- 총알이 박힌 자리: 쏜 사람을 향해 퍼지는 고리, 번쩍임, 튀는 불티. power 가 클수록 큼
 local function showBulletHit(position: Vector3, from: Vector3, power: number)
@@ -213,7 +213,7 @@ local function showShot(payload: any)
 	local flightSeconds: number = payload.Seconds
 	if payload.IsArrow then
 		local offset = CFrame.lookAt(from, to)
-		local arrow = makePart(Vector3.new(0.12, 0.12, 2.4), offset, WOOD, Enum.Material.Wood, flightSeconds + 0.4)
+		local arrow = makePart(Vector3.new(0.12, 0.12, 2.4), offset, WOOD, Enum.Material.Wood, flightSeconds + (if payload.IsHit then 0.4 else 0.05)) -- 빗맞은 화살은 서버가 바닥에 놓아 줌
 		TweenService:Create(arrow, TweenInfo.new(flightSeconds, Enum.EasingStyle.Linear), { CFrame = offset - from + to }):Play()
 	else
 		burst(from, SPARK, Color3.fromRGB(255, 205, 90), 10, 0.8, 9, 0.12, false)
@@ -344,6 +344,10 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 			showSlash(payload.Position, payload.From, 30, 4, Color3.fromRGB(255, 240, 214))
 			scatterChips(payload.Position, WOOD, 9)
 			burst(payload.Position, SMOKE, Color3.fromRGB(196, 164, 128), 4, 0.5, 5, 0.5, false)
+		elseif payload.Kind == "Mine" then -- 곡괭이로 화강암을 침
+			scatterChips(payload.Position, Color3.fromRGB(150, 141, 140), if payload.IsLoose then 14 else 6)
+			burst(payload.Position, SPARK, Color3.fromRGB(255, 226, 150), 10, 0.3, 14, 0.3, true)
+			burst(payload.Position, SMOKE, Color3.fromRGB(176, 170, 168), if payload.IsLoose then 9 else 4, 0.7, 5, 0.6, false)
 		elseif payload.Kind == "Fell" then
 			for step = 1, 4 do -- 쓰러진 줄기를 따라 눈이 튐
 				burst(payload.Position + payload.Direction * step * 4, SMOKE, SNOW, 8, 1.4, 9, 0.9, false)

@@ -2,8 +2,8 @@
 -- 로컬 파일: src/client/BuildUI.client.luau
 --
 -- 건축 모드: X 키나 스킬 창의 "건축하기"로 켜고 끔 (내 플레이어 속성 BuildMode)
---   먼저 재료(나무, 돌)를 고르면 그 재료의 부품 목록이 나옴. "뒤로"를 누르면 재료 고르기로 돌아감
---   아래 목록에서 부품을 고르면 놓일 자리에 미리보기가 보임. 초록 = 지을 수 있음, 파랑 = 돌로 바꾸기, 빨강 = 안 됨
+--   먼저 재료(나무, 돌, 화강암)를 고르면 그 재료의 부품 목록이 나옴. "뒤로"를 누르면 재료 고르기로 돌아감
+--   아래 목록에서 부품을 고르면 놓일 자리에 미리보기가 보임. 초록 = 지을 수 있음, 파랑 = 돌이나 화강암으로 바꾸기, 빨강 = 안 됨
 --   망치를 손에 들어야 함. 켜면 장비 칸의 망치를 자동으로 듦
 --   왼쪽 클릭: 짓기(철거), R: 돌리기(계단). 터치 기기는 버튼으로. 층은 내가 서 있는 층을 따라감
 --   짓는 중 오른쪽 클릭: 취소 (누른 채 시점을 돌리는 것은 취소가 아님)
@@ -19,6 +19,7 @@ local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local BuildCatalog = require(ReplicatedStorage:WaitForChild("BuildCatalog"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
 local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
 local folder = workspace:WaitForChild("Buildings")
 
@@ -58,8 +59,8 @@ local scale = Instance.new("UIScale")
 scale.Parent = panel
 local function fitScreen()
 	-- 장비 칸 위에 놓음. 화면이 좁으면 장비 칸이 위로 올라가 있으므로 함께 올림 (GearBar 와 같은 기준)
-	local isNarrow = gui.AbsoluteSize.X / 2 - 134 < 432 and not isTouch
-	local isBesideButtons = gui.AbsoluteSize.X / 2 - PANEL.X / 2 < 432 -- 양옆 아래의 버튼과 겹치면 그 위로
+	local isNarrow = gui.AbsoluteSize.X / 2 - 134 < MenuButtons.Width + 8 and not isTouch
+	local isBesideButtons = gui.AbsoluteSize.X / 2 - PANEL.X / 2 < MenuButtons.Width + 8 -- 양옆 아래의 버튼과 겹치면 그 위로
 	panel.Position = UDim2.new(0.5, 0, 1, if isNarrow then -292 elseif isBesideButtons then -208 else -108)
 	scale.Scale = math.clamp((gui.AbsoluteSize.X - 16) / PANEL.X, 0.4, 1)
 end
@@ -130,7 +131,7 @@ local function stop()
 	player:SetAttribute("BuildMode", false)
 end
 
--- 메뉴 두 단계: 처음(Home)에서 재료를 고르면 그 재료의 부품 목록(Wood, Stone)이 나옴
+-- 메뉴 두 단계: 처음(Home)에서 재료를 고르면 그 재료의 부품 목록(Wood, Stone, Granite)이 나옴
 local openPage: (string) -> ()
 function openPage(page: string)
 	for _, button in buttons do
@@ -140,8 +141,8 @@ function openPage(page: string)
 	buttonCount = 0
 	local first = ""
 	local isHome = page == "Home"
-	-- 첫 화면은 정사각형 버튼 4개(나무, 돌, 철거, 끝내기)에 맞춰 창을 좁힘
-	panel.Size = UDim2.fromOffset(if isHome then 4 * (SQUARE + GAP) + GAP + 8 else PANEL.X, PANEL.Y)
+	-- 첫 화면은 정사각형 버튼 5개(나무, 돌, 화강암, 철거, 끝내기)에 맞춰 창을 좁힘
+	panel.Size = UDim2.fromOffset(if isHome then 5 * (SQUARE + GAP) + GAP + 8 else PANEL.X, PANEL.Y)
 	if isHome then
 		addButton("Wood", "🪵\n나무 건축", function()
 			openPage("Wood")
@@ -149,12 +150,15 @@ function openPage(page: string)
 		addButton("Stone", "🪨\n돌 건축", function()
 			openPage("Stone")
 		end, true)
+		addButton("Granite", "🗿\n화강암 건축", function()
+			openPage("Granite")
+		end, true)
 	else
 		addButton("Back", "◀\n뒤로", function()
 			openPage("Home")
 		end)
 		for _, piece in BuildCatalog.List do
-			if (piece.IsStone == true) == (page == "Stone") then
+			if BuildCatalog.GetMaterial(piece) == page then
 				first = if first == "" then piece.Id else first
 				addButton(piece.Id, piece.Icon .. "\n" .. piece.Name, function()
 					select(piece.Id)
@@ -344,7 +348,7 @@ end
 -- 창문이 필요한 부품의 버튼에는 가까운 공용상자에 있는 창문 수를 표시
 local function refreshWindowCount(position: Vector3)
 	local count: number? = nil
-	for _, id in { "WindowWall", "StoneWindow" } do
+	for _, id in { "WindowWall", "StoneWindow", "GraniteWindow" } do
 		local button = buttons[id]
 		if button then
 			count = count or BuildCatalog.CountIn(BuildCatalog.GetSources(player, position), "Window")
@@ -374,7 +378,7 @@ local function refresh()
 		local kind = demolishTarget and BuildCatalog.ById[demolishTarget:GetAttribute("Kind") or ""]
 		local hasTool = BuildCatalog.IsHoldingTool(player)
 		info.TextColor3 = if hasTool then WHITE else RED
-		info.Text = if not hasTool then "망치를 손에 들어야 철거할 수 있어요" elseif kind then string.format("철거: %s · 쓴 재료의 절반을 돌려받아요", kind.Name) else "철거할 부품을 가리키세요"
+		info.Text = if not hasTool then "망치를 손에 들어야 철거할 수 있어요" elseif kind then string.format("철거: %s · 쓴 재료의 3분의 2를 돌려받아요", kind.Name) else "철거할 부품을 가리키세요"
 		return
 	end
 	outline.Enabled = false
@@ -391,7 +395,7 @@ local function refresh()
 	local reason, base, isUpgrade = BuildCatalog.Check(pieces, piece, at.X, at.Z, at.Level, at.Turn)
 	local level = SkillCatalog.GetLevel(player, "Build")
 	local costText, missing = describeCost(BuildCatalog.GetCost(piece, level, isUpgrade), root.Position)
-	info.Text = string.format("%s%s · %s · %.1f초%s", piece.Name, if isUpgrade then " (돌로 바꾸기)" else "", costText, BuildCatalog.GetSeconds(piece, level) / BuildCatalog.GetToolWork(player),
+	info.Text = string.format("%s%s · %s · %.1f초%s", piece.Name, if isUpgrade then (if piece.IsGranite then " (화강암으로 바꾸기)" else " (돌로 바꾸기)") else "", costText, BuildCatalog.GetSeconds(piece, level) / BuildCatalog.GetToolWork(player),
 		if not hasTool then " · 망치를 손에 들어야 해요" elseif reason then " · " .. reason elseif missing == "Window" then " · 공용상자에 창문이 없어요" elseif missing then " · 재료가 모자라요" else "")
 	local isBad = reason ~= nil or missing ~= nil or not hasTool
 	info.TextColor3 = if isBad then RED else WHITE
@@ -487,7 +491,7 @@ UserInputService.InputBegan:Connect(function(input, handled)
 	end
 	if input.KeyCode == Enum.KeyCode.R then
 		rotate()
-	elseif input.UserInputType == Enum.UserInputType.MouseButton1 then
+	elseif input.UserInputType == Enum.UserInputType.MouseButton1 and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then -- 오른쪽 버튼을 누른 채면 전진 (MoveControl)
 		act()
 	end
 end)
@@ -524,7 +528,11 @@ RunService.Heartbeat:Connect(function(dt)
 	end
 	if left > 0 then
 		info.TextColor3 = WHITE
-		info.Text = if isTouch then "짓는 중 · 취소 버튼을 누르면 멈춰요" else "짓는 중 · 오른쪽 클릭: 취소"
+		if selected == "Demolish" then
+			info.Text = if isTouch then "부수는 중 · 취소 버튼을 누르면 멈춰요" else "부수는 중 · 오른쪽 클릭: 취소"
+		else
+			info.Text = if isTouch then "짓는 중 · 취소 버튼을 누르면 멈춰요" else "짓는 중 · 오른쪽 클릭: 취소"
+		end
 		progress.Size = UDim2.fromScale(math.clamp(1 - left / math.max(0.1, player:GetAttribute("BuildSeconds") or 1), 0, 1), 1)
 		return -- 짓는 동안 미리보기는 그 자리에 둠
 	end

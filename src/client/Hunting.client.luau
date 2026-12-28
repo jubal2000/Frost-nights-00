@@ -1,11 +1,16 @@
 -- StarterPlayer -> StarterPlayerScripts -> Hunting (LocalScript)
 -- 로컬 파일: src/client/Hunting.client.luau
 --
--- 총과 활: 클릭(터치)한 곳을 서버로 보냄. 맞았는지는 서버가 판단
---   왼쪽 버튼을 길게 누르면 조준: 십자선이 있는 조준경으로 확대해서 봄. 가운데 원이 초록색이면 가장 정확함
+-- 총과 활: 겨눈 곳을 서버로 보냄. 맞았는지는 서버가 판단
+-- 권총과 활: 돌 던지기(ThrowAim)와 같은 표시(AimMarker)가 가까운 동물에 달라붙고, 이름과 명중률이 나옴
+--   왼쪽 버튼을 누르고 있는 동안 겨누고, 오른쪽 클릭하면 쏨 (조준은 유지). 떼면 쏘지 않고 조준만 풀림. 오래 겨눌수록 명중률이 오름
+--   터치: 화면을 누르면 화면 가운데로 겨누기 시작하고, "발사"나 "취소" 버튼을 누름
+--   겨누는 동안 내 화면의 속성 Shooting 이 true
+--   활은 화살을 시위에 다 건 뒤에 표시가 나오고 쏠 수 있음. 쏠 때마다 다음 화살을 다시 검 (동작은 AimPose)
+-- 소총: 왼쪽 버튼을 길게 누르면 십자선이 있는 조준경으로 확대해서 봄. 가운데 원이 초록색이면 가장 정확함
 --   조준 중에는 오른쪽 클릭으로 발사 (조준은 유지). 왼쪽 버튼을 떼면 쏘지 않고 조준만 풀림
 --   가운데가 사정거리 밖이면 조준점이 빨간 X 로 바뀌고, 4등급 이상 소총은 거리도 보임
--- 돌 던지기: H 키를 누르면 마우스로 가리킨 곳을 서버로 보냄 (터치는 가방 메뉴의 던지기)
+--   동물을 겨누면 조준점 아래에 이름과 명중률이 나옴 (서버와 같은 식)
 -- 동물추적: 서버가 알려 준 대략적인 위치에 잠깐 표시를 띄움
 
 local Players = game:GetService("Players")
@@ -17,12 +22,16 @@ local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
+local FoodEffects = require(ReplicatedStorage:WaitForChild("FoodEffects"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
+local AimMarker = require(script.Parent:WaitForChild("AimMarker"))
+local AimPose = require(script.Parent:WaitForChild("AimPose"))
 local FireTarget = require(script.Parent:WaitForChild("FireTarget"))
 
 local HOLD_SECONDS = 0.25 -- 이보다 길게 누르면 조준
 local RANGEFINDER_ZOOM = 10 -- 4등급 이상 소총
-local ZOOM = { Rifle = 14, Bow = 26, Pistol = 32 } -- 조준경 안의 시야각 (작을수록 크게 확대. 평소에는 70)
+local ZOOM = 14 -- 소총의 조준경 안의 시야각 (작을수록 크게 확대. 평소에는 70)
 local TURN_PER_PIXEL = math.rad(0.25) -- 마우스 1픽셀에 도는 각도 (확대한 만큼 느려짐)
 
 -- 조준경 화면: 가운데 동그라미만 보이고 바깥은 검은색
@@ -136,6 +145,19 @@ distanceLabel.TextXAlignment = Enum.TextXAlignment.Left
 distanceLabel.TextStrokeTransparency = 0.4
 distanceLabel.Parent = lens
 
+-- 겨눈 동물의 이름과 명중률
+local chanceLabel = Instance.new("TextLabel")
+chanceLabel.AnchorPoint = Vector2.new(0.5, 0)
+chanceLabel.Position = UDim2.new(0.5, 0, 0.5, 56)
+chanceLabel.Size = UDim2.fromOffset(260, 50)
+chanceLabel.BackgroundTransparency = 1
+chanceLabel.Font = Enum.Font.GothamBold
+chanceLabel.TextSize = 20
+chanceLabel.TextColor3 = Color3.fromRGB(74, 222, 128)
+chanceLabel.TextStrokeTransparency = 0.2
+chanceLabel.Text = ""
+chanceLabel.Parent = lens
+
 -- 조작 안내
 local guide = Instance.new("TextLabel")
 guide.AnchorPoint = CENTER
@@ -158,7 +180,7 @@ guidePadding.PaddingLeft = UDim.new(0, 14)
 guidePadding.PaddingRight = UDim.new(0, 14)
 guidePadding.Parent = guide
 
-local pressed: Tool? = nil -- 버튼을 누른 채 들고 있는 총이나 활
+local pressed: Tool? = nil -- 버튼을 누른 채 들고 있는 소총
 local pressedAt = 0
 local isAiming = false
 local lastShot = 0 -- 마지막으로 쏜 시각. 다시 쏠 수 있을 때까지 가운데 원이 벌어졌다 줄어듦
@@ -176,14 +198,14 @@ local function getLook(): CFrame
 	return CFrame.Angles(0, yaw, 0) * CFrame.Angles(pitch, 0, 0)
 end
 
--- 조준경 가운데에 있는 것까지의 거리. 아무것도 없으면(하늘) nil
+-- 조준경 가운데에 있는 것까지의 거리. 아무것도 없으면(하늘) nil. 동물이면 그 모델도 돌려줌
 -- 서버의 판정(AnimalService.FindTarget)과 같이, 가운데에서 조금 벗어난 동물도 겨눈 것으로 봄
-local function getAimDistance(eye: Vector3, direction: Vector3): number?
+local function getAimDistance(eye: Vector3, direction: Vector3): (number?, Model?)
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { player.Character :: Model }
 	local animals = workspace:FindFirstChild("Animals")
-	local best, bestAngle = nil, math.huge
+	local best, bestModel, bestAngle = nil, nil, math.huge
 	for _, model in if animals then animals:GetChildren() else {} do
 		local root = model:FindFirstChild("Root")
 		if not root or model:GetAttribute("State") == "Dead" then
@@ -198,15 +220,15 @@ local function getAimDistance(eye: Vector3, direction: Vector3): number?
 		if angle <= math.max(math.rad(3), math.atan(3 / distance)) and angle < bestAngle then
 			local hit = workspace:Raycast(eye, offset, params)
 			if not hit or hit.Distance > distance - 6 then -- 앞이 나무나 언덕에 가리지 않았을 때
-				best, bestAngle = distance, angle
+				best, bestModel, bestAngle = distance, model, angle
 			end
 		end
 	end
 	if best then
-		return best
+		return best, bestModel
 	end
 	local hit = workspace:Raycast(eye, direction * 2000, params)
-	return if hit then hit.Distance else nil
+	return if hit then hit.Distance else nil, nil
 end
 
 local function stopAiming()
@@ -272,9 +294,7 @@ UserInputService.InputEnded:Connect(function(input)
 	if isAiming then
 		cancel() -- 조준만 풀고 쏘지 않음
 	else
-		stopAiming()
-		lastShot = os.clock()
-		PlayerAction:FireServer("Shoot", mouse.Hit.Position) -- 짧게 눌렀으면 바로 쏨
+		stopAiming() -- 조준하기 전에 뗌
 	end
 end)
 -- 조준 중 오른쪽 클릭: 조준경 가운데로 쏨
@@ -288,11 +308,6 @@ UserInputService.InputBegan:Connect(function(input)
 	end
 	lastShot = os.clock()
 	PlayerAction:FireServer("Shoot", eye + getLook().LookVector * 1000)
-end)
-UserInputService.InputBegan:Connect(function(input, typing)
-	if not typing and input.KeyCode == Enum.KeyCode.H and not isAiming and not player:GetAttribute("BuildMode") then
-		PlayerAction:FireServer("Throw", mouse.Hit.Position)
-	end
 end)
 UserInputService.WindowFocusReleased:Connect(cancel) -- 다른 창으로 넘어가면 버튼을 뗀 것을 알 수 없음
 
@@ -322,13 +337,14 @@ RunService:BindToRenderStep("Scope", Enum.RenderPriority.Camera.Value + 1, funct
 	camera.CFrame = CFrame.new(eye) * getLook()
 	camera.Focus = camera.CFrame
 	local item = Inventory.Items[pressed.Name]
-	local goal = if item.Rangefinder then RANGEFINDER_ZOOM else ZOOM[item.Kind] or 30
+	local goal = if item.Rangefinder then RANGEFINDER_ZOOM else ZOOM
 	camera.FieldOfView += (goal - camera.FieldOfView) * (1 - math.exp(-dt * 16))
 	for _, part in hidden do
 		part.LocalTransparencyModifier = 1
 	end
 
 	local steady = math.clamp((os.clock() - pressedAt - HOLD_SECONDS) / (pressed:GetAttribute("AimSeconds") or 0.8), 0, 1)
+	local aimed = steady -- 명중률은 조준한 시간만 봄
 	steady = math.min(steady, (os.clock() - lastShot) / math.max(0.1, pressed:GetAttribute("Cooldown") or 0.1))
 	local size = 90 - 66 * steady
 	steadyRing.Size = UDim2.fromOffset(size, size)
@@ -336,11 +352,17 @@ RunService:BindToRenderStep("Scope", Enum.RenderPriority.Camera.Value + 1, funct
 	steadyLine.Color, dot.BackgroundColor3 = color, color
 
 	-- 사정거리 밖이면 조준점 대신 빨간 X
-	local distance = getAimDistance(eye, camera.CFrame.LookVector)
+	local distance, animal = getAimDistance(eye, camera.CFrame.LookVector)
 	local isTooFar = distance == nil or distance > item.Range
 	dot.Visible, steadyRing.Visible = not isTooFar, not isTooFar
 	for _, mark in crossMarks do
 		mark.Visible = isTooFar
+	end
+	if animal and distance and not isTooFar then
+		local chance = FoodEffects.Boost(player, "Aim", SkillCatalog.GetShotChance(item.Skill, SkillCatalog.GetLevel(player, item.Skill), distance / item.Range, (pressed:GetAttribute("MissReduction") or 0) * aimed))
+		chanceLabel.Text = string.format("%s\n명중률 %d%%", animal:GetAttribute("DisplayName") or "", math.round(chance * 100))
+	else
+		chanceLabel.Text = ""
 	end
 	distanceLabel.Visible = item.Rangefinder == true
 	distanceLabel.Text = if distance then string.format("%dm", distance) else "---"
@@ -353,16 +375,112 @@ RunService:BindToRenderStep("Scope", Enum.RenderPriority.Camera.Value + 1, funct
 	end
 end)
 
+-- 권총과 활의 겨누기 ---------------------------------------------------------
+local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local fireMarker: () -> ()
+local marker = AimMarker.new("ShootAim", "🎯 발사", function()
+	fireMarker()
+end)
+marker.SetHint('🖱️ <font color="#FDE047">오른쪽 클릭: 발사</font>   ·   왼쪽 버튼 놓기: 조준 해제')
+local aiming: Tool? = nil -- 겨누고 있는 권총이나 활
+local aimingAt = 0 -- 겨누기 시작한 시각
+local target: BasePart? = nil -- 표시가 달라붙은 동물의 몸통
+
+local function stopMarker()
+	if not aiming then
+		return
+	end
+	aiming, target = nil, nil
+	marker.Gui.Enabled = false
+	player:SetAttribute("Shooting", nil)
+	PlayerAction:FireServer("Aim", false)
+end
+
+local function canUseMarker(tool: Tool): boolean
+	return tool.Parent == player.Character and getEye() ~= nil and not player:GetAttribute("Downed") and not player:GetAttribute("ModalOpen")
+		and not player:GetAttribute("BuildMode") and not player:GetAttribute("Editing") and not player:GetAttribute("Throwing") and workspace:GetAttribute("Phase") ~= "Over"
+end
+
+local function startMarker(tool: Tool)
+	if aiming or not canUseMarker(tool) then
+		return
+	end
+	local item = Inventory.Items[tool.Name]
+	if item.Ammo and Inventory.Count(player, item.Ammo) <= 0 then
+		PlayerAction:FireServer("Shoot", mouse.Hit.Position) -- 총알이나 화살이 없다는 알림은 서버가 보냄
+		return
+	end
+	aiming, aimingAt = tool, os.clock()
+	AimPose.Begin(player.Character :: Model, tool)
+	marker.SetReady(item.Kind ~= "Bow")
+	marker.Gui.Enabled = true
+	player:SetAttribute("Shooting", true)
+	PlayerAction:FireServer("Aim", true) -- 겨눈 시간은 서버가 직접 잼
+end
+
+function fireMarker()
+	local eye = getEye()
+	if not aiming or not eye or os.clock() - lastShot < (aiming:GetAttribute("Cooldown") or 0) then
+		return -- 아직 다시 쏠 수 없음
+	end
+	lastShot = os.clock()
+	AimPose.Release(player.Character :: Model)
+	local aim = if target and target.Parent then target.Position
+		elseif isTouch then eye + workspace.CurrentCamera.CFrame.LookVector * Inventory.Items[aiming.Name].Range
+		else mouse.Hit.Position
+	PlayerAction:FireServer("Shoot", aim) -- 겨눈 시간이 셈에 들어가게 조준을 풀기 전에 보냄
+	if isTouch then
+		stopMarker()
+	end
+end
+
+RunService:BindToRenderStep("ShootAim", Enum.RenderPriority.Camera.Value + 2, function()
+	local tool, eye = aiming, getEye()
+	if not tool then
+		return
+	elseif not eye or not canUseMarker(tool) then
+		stopMarker() -- 장비를 바꿨거나 기절했으면 쏘지 않고 취소
+		return
+	end
+	local item = Inventory.Items[tool.Name]
+	local character = player.Character :: Model
+	if item.Kind == "Bow" then
+		if AimPose.IsLoading(character) and Inventory.Count(player, item.Ammo) <= 0 then
+			stopMarker() -- 마지막 화살을 쐈음
+			return
+		end
+		marker.SetReady(AimPose.IsNocked(character))
+	end
+	target = marker.Update(eye, item.Range, function(reach)
+		local aimed = math.clamp((os.clock() - aimingAt) / (tool:GetAttribute("AimSeconds") or 0.8), 0, 1)
+		return FoodEffects.Boost(player, "Aim", SkillCatalog.GetShotChance(item.Skill, SkillCatalog.GetLevel(player, item.Skill), reach, (tool:GetAttribute("MissReduction") or 0) * aimed))
+	end)
+	local offset = marker.Point - eye
+	if offset.Magnitude > 1 then
+		AimPose.SetPitch(character, math.asin(math.clamp(offset.Unit.Y, -1, 1)))
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 and not isTouch then
+		stopMarker()
+	end
+end)
+UserInputService.WindowFocusReleased:Connect(stopMarker)
+marker.CancelButton.Activated:Connect(stopMarker)
+
 local function watchTool(tool: Instance)
 	if tool:IsA("Tool") then
 		tool.Activated:Connect(function()
 			if not tool:GetAttribute("Ranged") or FireTarget.GetUnderMouse() then
 				return -- 모닥불이나 난로를 누르면 쏘지 않고 메뉴(FireMenu)만 나옴
 			end
-			if UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+			local isPressed = UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1)
+			if Inventory.Items[tool.Name].Kind ~= "Rifle" and (isTouch or isPressed) then
+				startMarker(tool)
+			elseif isPressed then
 				pressed, pressedAt = tool, os.clock()
 			else
-				PlayerAction:FireServer("Shoot", mouse.Hit.Position) -- 터치와 게임패드는 바로 쏨
+				PlayerAction:FireServer("Shoot", mouse.Hit.Position) -- 게임패드와 터치로 쓰는 소총은 바로 쏨
 			end
 		end)
 	end
@@ -380,13 +498,13 @@ if player.Character then
 	watchCharacter(player.Character)
 end
 
-local marker: BasePart? = nil
+local trackPoint: BasePart? = nil
 GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	if eventType ~= "Track" then
 		return
 	end
-	if marker then
-		marker:Destroy()
+	if trackPoint then
+		trackPoint:Destroy()
 	end
 	local point = Instance.new("Part")
 	point.Name = "TrackMarker"
@@ -398,7 +516,7 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	point.Size = Vector3.one
 	point.Position = payload.Position + Vector3.new(0, 8, 0)
 	point.Parent = workspace
-	marker = point
+	trackPoint = point
 
 	local board = Instance.new("BillboardGui")
 	board.AlwaysOnTop = true
@@ -421,7 +539,7 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 		task.wait(0.2)
 	end
 	point:Destroy()
-	if marker == point then
-		marker = nil
+	if trackPoint == point then
+		trackPoint = nil
 	end
 end)

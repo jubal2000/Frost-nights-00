@@ -59,10 +59,11 @@ local border = Instance.new("UIStroke")
 border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 border.Thickness = 1.5
 border.Parent = button
-local icon = addText("TextLabel", UDim2.fromOffset(0, 8), UDim2.new(1, 0, 0, 40), 30, "", button)
+local icon = addText("TextLabel", UDim2.fromOffset(0, 5), UDim2.new(1, 0, 0, 56), 36, "", button)
 local countLabel = addText("TextLabel", UDim2.fromOffset(0, 40), UDim2.new(1, -6, 0, 18), 15, "", button)
 countLabel.TextXAlignment = Enum.TextXAlignment.Right
 countLabel.TextStrokeTransparency = 0.3
+countLabel.ZIndex = 2 -- 큰 그림과 겹치면 글자가 위
 addText("TextLabel", UDim2.fromOffset(4, 62), UDim2.new(1, -8, 0, 14), 11, "미끼 선택", button)
 
 -- 목록. 바깥을 누르면 닫히게 화면 전체를 투명한 버튼으로 덮음
@@ -94,7 +95,7 @@ local function addRow(index: number, id: string?, rowIcon: string, name: string,
 	row.BackgroundTransparency = 0
 	row.AutoButtonColor = id ~= nil
 	addCorner(row, 6)
-	ItemIcon.Set(addText("TextLabel", UDim2.fromOffset(6, 0), UDim2.new(0, 26, 1, 0), 17, "", row), id or "", rowIcon)
+	ItemIcon.Set(addText("TextLabel", UDim2.fromOffset(3, 1), UDim2.new(0, 33, 1, -2), 20, "", row), id or "", rowIcon)
 	local label = addText("TextLabel", UDim2.fromOffset(38, 0), UDim2.new(1, if count == "" then -44 else -128, 1, 0), 14, name, row)
 	label.TextXAlignment = Enum.TextXAlignment.Left
 	label.TextTruncate = Enum.TextTruncate.AtEnd
@@ -129,7 +130,7 @@ local function drawMenu()
 	end
 	if rows == 0 then
 		rows = 1
-		addRow(rows, nil, "🪱", "가진 미끼가 없어요", "")
+		addRow(rows, nil, "🥓", "가진 미끼가 없어요", "")
 	end
 	rows += 1
 	addRow(rows, "", "🚫", "미끼 없이", "")
@@ -156,7 +157,7 @@ local function refresh()
 	local count = if item then getCount(id) else 0
 	icon.TextTransparency = if item then 0 else 0.55
 	icon.TextColor3 = if item then WHITE else Color3.new(0, 0, 0) -- 고르지 않았으면 그림자 모양 (GearBar 의 빈 칸과 같음)
-	ItemIcon.Set(icon, if item then id else "Bait", if item then item.Icon else "🪱")
+	ItemIcon.Set(icon, if item then id else "Bait", if item then item.Icon else "🥓")
 	countLabel.Text = if item then tostring(count) else ""
 	countLabel.TextColor3 = if count > 0 then WHITE else RED
 	border.Color = if item then GOLD else Color3.fromRGB(96, 104, 116)

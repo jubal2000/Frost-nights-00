@@ -10,18 +10,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local GearMeshes = require(ReplicatedStorage:WaitForChild("GearMeshes"))
+local ItemLooks = require(ReplicatedStorage:WaitForChild("ItemLooks"))
 
 local GearBuilder = {}
 
-local WOOD = Color3.fromRGB(126, 88, 56)
-local STEEL = Color3.fromRGB(150, 158, 168)
-local BLACK = Color3.fromRGB(44, 47, 52)
-
-local DARK_WOOD = Color3.fromRGB(88, 58, 38)
-local BRASS = Color3.fromRGB(190, 154, 88)
-local LEATHER = Color3.fromRGB(92, 60, 40)
-local OLIVE = Color3.fromRGB(74, 86, 78)
-local EDGE = Color3.fromRGB(206, 212, 220) -- 갈아 둔 날
+-- 색은 가방의 그림과 함께 쓰므로 ItemLooks 에 있음
+local C = ItemLooks.GearColors
+local WOOD, DARK_WOOD, LEATHER, STEEL, EDGE, BLACK, BRASS, OLIVE = C.Wood, C.DarkWood, C.Leather, C.Steel, C.Edge, C.Black, C.Brass, C.Olive
 local V = Vector3.new
 local W, M, P, F = Enum.Material.Wood, Enum.Material.Metal, Enum.Material.SmoothPlastic, Enum.Material.Fabric
 
@@ -97,6 +92,18 @@ local SHAPES = {
 		{ V(0.08, 1.02, 0.16), V(0, 1.85, -0.74), EDGE, M },
 		{ V(0.28, 0.4, 0.14), V(0, 1.85, 0.24), STEEL, M }, -- 뒷머리
 		{ V(0.14, 0.12, 0.2), V(0, 2.13, 0), BRASS, M }, -- 박아 넣은 쐐기
+		{ V(0.28, 0.7, 0.28), V(0, -0.25, 0), LEATHER, F, 0, "Y" }, -- 가죽을 감은 손잡이
+		{ V(0.3, 0.16, 0.3), V(0, -0.7, 0), DARK_WOOD, W, 0, "Ball" },
+	},
+	Pickaxe = {
+		{ V(0.24, 3, 0.24), V(0, 0.8, 0), WOOD, W, 0, "Y" },
+		{ V(0.36, 0.42, 0.5), V(0, 2.1, 0), BLACK, M }, -- 자루를 끼운 가운데
+		{ V(0.24, 0.32, 0.75), V(0, 2.06, -0.52), STEEL, M, -12 }, -- 앞뒤로 휘어 내려가는 날
+		{ V(0.18, 0.24, 0.65), V(0, 1.86, -1.13), STEEL, M, -24 },
+		{ V(0.09, 0.14, 0.45), V(0, 1.62, -1.58), EDGE, M, -34 },
+		{ V(0.24, 0.32, 0.75), V(0, 2.06, 0.52), STEEL, M, 12 },
+		{ V(0.24, 0.2, 0.65), V(0, 1.86, 1.13), STEEL, M, 24 },
+		{ V(0.34, 0.1, 0.35), V(0, 1.66, 1.53), EDGE, M, 30 },
 		{ V(0.28, 0.7, 0.28), V(0, -0.25, 0), LEATHER, F, 0, "Y" }, -- 가죽을 감은 손잡이
 		{ V(0.3, 0.16, 0.3), V(0, -0.7, 0), DARK_WOOD, W, 0, "Ball" },
 	},
@@ -185,27 +192,14 @@ local MUZZLES = {
 	FishingRod = rod(6.5), -- 낚싯줄이 시작되는 끝
 }
 
--- 등급 색을 섞을 부분인지 (쇠, 갈아 둔 날, 황동)
-local function getColor(color: Color3, tier: number): Color3
-	if tier > 1 and (color == STEEL or color == EDGE or color == BRASS) then
-		return color:Lerp(Inventory.TierColors[tier], 0.55)
-	end
-	return color
-end
-
--- 모델 이름의 마지막 낱말 → 색과 재질
-local ROLES: { [string]: { any } } = {
-	Wood = { WOOD, W }, DarkWood = { DARK_WOOD, W }, Leather = { LEATHER, Enum.Material.Leather }, Steel = { STEEL, M }, Edge = { EDGE, M }, Black = { BLACK, M },
-	Brass = { BRASS, M }, Cloth = { Color3.fromRGB(100, 78, 56), F }, Olive = { OLIVE, P },
-	Glass = { Color3.fromRGB(110, 170, 220), Enum.Material.Glass }, String = { Color3.fromRGB(235, 235, 225), F },
-}
-
 -- 보이지 않는 손잡이에 Blender 모델을 붙임
 local function addMeshes(tool: Tool, handle: BasePart, shapeId: string, tier: number, gripPosition: Vector3)
 	for _, name in GearMeshes.GetNames(shapeId) do
 		local role = string.match(name, "_(%a+)$") :: string
-		local part, place = GearMeshes.Make(name, Vector3.one, getColor(ROLES[role][1], tier), ROLES[role][2])
+		local color, material = ItemLooks.GetGearLook(role, tier)
+		local part, place = GearMeshes.Make(name, Vector3.one, color, material)
 		part.Name = if role == "Cloth" then "ToolHead" else "ToolPart" -- 횃불의 불꽃은 천(ToolHead)에 붙음
+		part:SetAttribute("Role", role) -- 활의 시위(String)는 당길 때 클라이언트(AimPose)가 감춤
 		local weld = Instance.new("Weld")
 		weld.Part0 = handle
 		weld.Part1 = part
@@ -226,7 +220,7 @@ function GearBuilder.Build(id: string): Tool
 	local gripPosition = shapes[1][2]
 	tool.Grip = CFrame.new(-gripPosition) -- 손잡이의 가운데가 아니라 손 위치를 잡게 함
 	local handleSize = shapes[1][1]
-	local hasMeshes = GearMeshes.IsReady()
+	local hasMeshes = GearMeshes.Has(shapeId) -- 곡괭이의 모델은 FrostItems.glb, 나머지는 FrostGear.glb
 	for index, shape in shapes do
 		if hasMeshes and index > 1 then
 			break -- 모델을 쓰면 손잡이만 필요함
@@ -239,7 +233,7 @@ function GearBuilder.Build(id: string): Tool
 			part.Size = handleSize
 			part.Transparency = if shape[6] or shape[5] then 1 else 0 -- 손잡이는 손에 붙는 기준이라 돌릴 수 없음. 보이는 모양은 따로 붙임
 		end
-		part.Color = getColor(shape[3], item.Tier)
+		part.Color = ItemLooks.TintGear(shape[3], item.Tier)
 		part.Material = shape[4]
 		part.CanCollide = false
 		part.CanTouch = false
@@ -255,6 +249,9 @@ function GearBuilder.Build(id: string): Tool
 			weld.Part1 = part
 			weld.C0 = CFrame.new(shape[2] - gripPosition) * CFrame.Angles(math.rad(shape[5] or 0), 0, 0) * turn
 			weld.Parent = part
+			if shapeId == "Bow" and index == 8 then
+				part:SetAttribute("Role", "String")
+			end
 		end
 		part.Parent = tool
 	end

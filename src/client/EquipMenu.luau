@@ -2,7 +2,7 @@
 -- 로컬 파일: src/client/EquipMenu.luau
 --
 -- 장비 창의 칸을 오른쪽 클릭하면 뜨는 메뉴. EquipmentUI 가 사용 (표시와 요청만. 판단은 서버)
---   해제하기: 벗어서 가방에 넣음 / 수리하기: 천으로 옷을 수선함 (도구와 무기는 수리할 수 없음)
+--   해제하기: 벗어서 가방에 넣음 / 수리하기: 천으로 옷을 수선함. 바느질도구가 없으면 천이 두 배로 듦 (도구와 무기는 수리할 수 없음)
 --   바꾸기(테스트용, Studio 에서만): 그 칸에 넣을 수 있는 모든 아이템의 목록. 가지고 있지 않아도 고르면 바로 장착됨
 --     여러 개를 이어서 입어 볼 수 있게 고른 뒤에도 목록은 열려 있고, 바깥을 누르면 닫힘
 
@@ -140,7 +140,7 @@ end
 local function listItems(slotId: string): { any }
 	local items = {}
 	for _, item in Inventory.Items do
-		if item.Slots and table.find(item.Slots, slotId) then
+		if item.Slots and table.find(item.Slots, slotId) and (not item.Quality or item.Quality == 2.5) then -- 수제 옷은 가운데 성능만
 			table.insert(items, item)
 		end
 	end
@@ -167,8 +167,8 @@ local function openList(slotId: string, panel: GuiObject)
 		padding.PaddingLeft = UDim.new(0, 38)
 		padding.Parent = button
 		local icon = Instance.new("TextLabel")
-		icon.Position = UDim2.fromOffset(-34, 4)
-		icon.Size = UDim2.fromOffset(28, ROW - 10)
+		icon.Position = UDim2.fromOffset(-36, 1)
+		icon.Size = UDim2.fromOffset(33, ROW - 4)
 		icon.BackgroundTransparency = 1
 		icon.TextSize = 18
 		icon.TextColor3 = WHITE
@@ -186,7 +186,7 @@ local function openList(slotId: string, panel: GuiObject)
 		end)
 		buttons[item.Id] = button
 	end
-	if #items == 0 then -- 등, 허리
+	if #items == 0 then -- 등
 		addRow(1, "  이 칸의 아이템이 아직 없어요", GRAY).AutoButtonColor = false
 	end
 
@@ -220,13 +220,15 @@ function EquipMenu.Open(slotId: string, cell: GuiObject, panel: GuiObject)
 			EquipMenu.Close()
 			PlayerAction:FireServer("Unequip", slotId)
 		end)
-		if item.IsGear then
+		if item.IsWaist then
+			add(if item.BagSlots then string.format("🎒 가방 +%d칸", item.BagSlots) else "🔫 권총 칸 +1", GRAY) -- 닳지 않아서 수리할 것이 없음
+		elseif item.IsGear then
 			add("🧵 수리하기 · 도구는 안 돼요", GRAY)
 		elseif durability >= item.Durability then
 			add("🧵 수리하기 · 멀쩡해요", GRAY)
 		else
 			local cost = {}
-			for _, need in RecipeCatalog.RepairCost do
+			for _, need in RecipeCatalog.GetRepairCost(player) do -- 바느질도구가 없으면 두 배
 				local material = Inventory.Items[need[1]]
 				table.insert(cost, string.format("%s %s %d", material.Icon, material.Name, need[2]))
 			end

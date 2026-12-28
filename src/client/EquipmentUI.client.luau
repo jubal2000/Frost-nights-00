@@ -5,8 +5,8 @@
 --   입은 옷을 누르면 벗어서 가방에 넣고, 오른쪽 클릭하면 메뉴(EquipMenu: 해제·수리·바꾸기)가 나옴. 터치는 누르면 메뉴.
 --   마우스를 올리면 정보 패널이, 맨 아래에는 능력치 합계가 나옴
 --   열면 가방 창(InventoryUI)도 오른쪽에 함께 나옴
---   장비 1·2·3 칸의 것은 숫자 키 1·2·3 으로 손에 들고 내림. 든 칸은 이름 옆에 ✋
---   가운데에 내 캐릭터, 양옆에 장착 칸 (왼쪽 9개, 오른쪽 9개)
+--   장비 1·2·3 칸의 것은 숫자 키 1·2·3(권총집은 4)으로 손에 들고 내림. 든 칸은 이름 옆에 ✋
+--   가운데에 내 캐릭터, 양옆에 장착 칸 (왼쪽 9개, 오른쪽 9개). 권총 홀스터를 차면 캐릭터 아래에 권총집 칸이 나옴
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,11 +18,15 @@ local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local EquipMenu = require(script.Parent:WaitForChild("EquipMenu"))
 local ButtonLock = require(script.Parent:WaitForChild("ButtonLock"))
+local DurabilityBar = require(script.Parent:WaitForChild("DurabilityBar"))
 local GuideTarget = require(script.Parent:WaitForChild("GuideTarget"))
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
+local SlotMark = require(script.Parent:WaitForChild("SlotMark")) -- 칸의 종류 표시와 등급 배경색
 local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
+local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
 
 -- 로블록스 기본 도구 칸은 끔 (이 게임은 장비 칸으로 손에 듦)
 StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Backpack, false)
@@ -31,9 +35,10 @@ local BACKGROUND = Color3.fromRGB(18, 24, 34)
 local SLOT_COLOR = Color3.fromRGB(38, 48, 64)
 local WORN_COLOR = Color3.fromRGB(62, 92, 136) -- 착용한 칸
 
-local SLOT, GAP, COLUMNS = 84, 8, 3
-local SIDE_WIDTH = COLUMNS * SLOT + (COLUMNS - 1) * GAP
-local CENTER_WIDTH = 200
+local SLOT, GAP, COLUMNS = WindowLayout.Cell, WindowLayout.EquipmentGap, 3 -- 가방의 칸과 같은 크기
+local SIDE_WIDTH = COLUMNS * SLOT + (COLUMNS - 1) * GAP -- 3줄의 높이도 같음
+local CENTER_WIDTH, CENTER_HEIGHT = WindowLayout.PreviewWidth, WindowLayout.GetLength(4)
+local SIDE_TOP = 52 + (CENTER_HEIGHT - SIDE_WIDTH) / 2 -- 양쪽의 3줄은 가운데 캐릭터의 높이 가운데에
 local PANEL = WindowLayout.EquipmentSize
 
 local gui = Instance.new("ScreenGui")
@@ -61,16 +66,13 @@ local function addText(className: string, position: UDim2, size: UDim2, textSize
 	return label
 end
 
--- 여는 버튼: 인벤토리 칸 왼쪽에 같은 크기로 (SurvivalHUD 의 배치와 맞춤)
+-- 여는 버튼: 오른쪽 아래의 버튼 묶음에
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-local bottom = if isTouch then -190 else -16
-local openButton = addText("TextButton", UDim2.new(1, -224, 1, bottom), UDim2.fromOffset(96, 88), 15, if isTouch then "🧥\n장비" else "🧥\n장비 (C)", gui)
-openButton.AnchorPoint = Vector2.new(1, 1)
-openButton.BackgroundColor3 = BACKGROUND
-openButton.BackgroundTransparency = 0.3
-addCorner(openButton, 10)
+local openButton = addText("TextButton", UDim2.new(), UDim2.new(), 12, "", gui)
+MenuButtons.Place(openButton, "Equip", "🧥", "장비", "C")
 GuideTarget.Set(openButton, "OpenEquip")
 ButtonLock.Add(openButton, "OpenEquip")
+MissionReveal.Add(openButton, "Equip", "OpenEquip")
 
 -- 창
 local panel = Instance.new("Frame")
@@ -97,7 +99,7 @@ gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScreen)
 fitScreen()
 
 -- 맨 아래: 입은 옷과 손에 든 장비의 능력치 합계
-local totals = addText("TextLabel", UDim2.new(0, 18, 1, -42), UDim2.new(1, -36, 0, 32), 15, "", panel)
+local totals = addText("TextLabel", UDim2.new(0, 18, 1, -42), UDim2.new(1, -36, 0, 32), 14, "", panel)
 totals.RichText = true
 GuideTarget.Set(totals, "EquipTotals")
 local function updateTotals()
@@ -125,7 +127,7 @@ local function updateTooltip()
 end
 
 -- 장착 칸: 앞의 절반은 왼쪽, 나머지는 오른쪽
-local half = math.ceil(#EquipmentSlots / 2)
+local half = 9
 local nextPlace = 0 -- 지금 쪽에서 다음 칸이 놓일 자리 (0부터)
 for index, info in EquipmentSlots do
 	local onRight = index > half
@@ -138,7 +140,10 @@ for index, info in EquipmentSlots do
 	local place = nextPlace
 	nextPlace += 1
 	local x = 16 + place % COLUMNS * (SLOT + GAP) + (if onRight then SIDE_WIDTH + CENTER_WIDTH + 32 else 0)
-	local y = 52 + place // COLUMNS * (SLOT + GAP)
+	local y = SIDE_TOP + place // COLUMNS * (SLOT + GAP)
+	if info.NeedsHolster then -- 권총집: 가운데 캐릭터의 아래
+		x, y = SIDE_WIDTH + 32 + (CENTER_WIDTH - SLOT) / 2, 52 + CENTER_HEIGHT - SLOT
+	end
 
 	local slot = Instance.new("TextButton")
 	slot.Text = ""
@@ -147,27 +152,28 @@ for index, info in EquipmentSlots do
 	slot.Size = UDim2.fromOffset(SLOT, SLOT)
 	slot.BackgroundColor3 = SLOT_COLOR
 	slot.Parent = panel
-	addCorner(slot, 10)
+	addCorner(slot, 8)
 	GuideTarget.Set(slot, "EquipSlot:" .. info.Id)
 	local border = Instance.new("UIStroke")
 	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border -- 기본값은 글자의 테두리라서 칸에는 보이지 않음
 	border.Parent = slot
-	local title = addText("TextLabel", UDim2.fromOffset(0, 4), UDim2.new(1, 0, 0, 16), 13, info.Name, slot)
-	local icon = addText("TextLabel", UDim2.fromOffset(0, 20), UDim2.new(1, 0, 0, 38), 28, info.Icon, slot)
-	local itemName = addText("TextLabel", UDim2.new(0, 4, 0, 60), UDim2.new(1, -8, 0, 18), 12, "", slot)
-	itemName.TextTruncate = Enum.TextTruncate.AtEnd
+	local title = addText("TextLabel", UDim2.fromOffset(0, 2), UDim2.new(1, 0, 0, 13), 11, info.Name, slot)
+	local icon = addText("TextLabel", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 48), 34, info.Icon, slot)
+	title.ZIndex = 2 -- 큰 그림과 겹치면 글자가 위
+	title.TextStrokeTransparency = 0.5
+	local setWear = DurabilityBar.Add(slot, 2)
 
-	local lock = ButtonLock.AddCover(slot, 10)
+	local lock = ButtonLock.AddCover(slot, 8)
 	local attribute = "Equip_" .. info.Id
 	local function refresh()
 		local id, durability = Inventory.GetEquipped(player, info.Id)
 		local item = Inventory.Items[id]
 		local isHeld = item ~= nil and player:GetAttribute("HeldSlot") == info.Id
-		slot.BackgroundColor3 = if item then WORN_COLOR else Inventory.EmptySlotColor
+		slot.Visible = Inventory.HasSlot(player, info.Id)
+		slot.BackgroundColor3 = if item then SlotMark.GetBackground(item, WORN_COLOR) else Inventory.EmptySlotColor
 		slot.BackgroundTransparency = if item then 0 else Inventory.EmptySlotTransparency
 		title.Text = if isHeld then info.Name .. " ✋" else info.Name
-		itemName.Text = if item then item.Name else "비어 있음"
-		itemName.TextColor3 = if item then Inventory.GetColor(item) else Color3.fromRGB(140, 143, 148)
+		setWear(id, durability)
 		title.TextColor3 = if item then Color3.new(1, 1, 1) else Color3.fromRGB(165, 168, 174)
 		-- 이모지는 글자색과 곱해져서 그려지므로, 검은색이면 색이 모두 빠진 그림자 모양이 됨
 		icon.TextColor3 = if item then Color3.new(1, 1, 1) else Color3.new(0, 0, 0)
@@ -216,6 +222,10 @@ for index, info in EquipmentSlots do
 	end)
 	player:GetAttributeChangedSignal(attribute):Connect(refresh)
 	ButtonLock.OnChange(refresh)
+	if info.NeedsHolster then -- 홀스터를 차거나 풀면 나오고 사라짐
+		player:GetAttributeChangedSignal("Equip_Waist1"):Connect(refresh)
+		player:GetAttributeChangedSignal("Equip_Waist2"):Connect(refresh)
+	end
 	if string.match(info.Id, "^Gear") then
 		player:GetAttributeChangedSignal("HeldSlot"):Connect(refresh)
 	end
@@ -225,7 +235,12 @@ end
 -- 가운데: 내 캐릭터의 지금 모습
 local viewport = Instance.new("ViewportFrame")
 viewport.Position = UDim2.fromOffset(SIDE_WIDTH + 32, 52)
-viewport.Size = UDim2.fromOffset(CENTER_WIDTH, SIDE_WIDTH)
+local function fitViewport() -- 권총집 칸이 나오면 그만큼 짧아짐
+	viewport.Size = UDim2.fromOffset(CENTER_WIDTH, if Inventory.HasSlot(player, "Gear4") then CENTER_HEIGHT - SLOT - GAP else CENTER_HEIGHT)
+end
+player:GetAttributeChangedSignal("Equip_Waist1"):Connect(fitViewport)
+player:GetAttributeChangedSignal("Equip_Waist2"):Connect(fitViewport)
+fitViewport()
 viewport.BackgroundColor3 = SLOT_COLOR
 viewport.BackgroundTransparency = 0.4
 viewport.Ambient = Color3.fromRGB(170, 180, 195)
@@ -307,5 +322,7 @@ UserInputService.InputBegan:Connect(function(input, typing)
 		PlayerAction:FireServer("Hold", "Gear2")
 	elseif input.KeyCode == Enum.KeyCode.Three then
 		PlayerAction:FireServer("Hold", "Gear3")
+	elseif input.KeyCode == Enum.KeyCode.Four then
+		PlayerAction:FireServer("Hold", "Gear4") -- 홀스터가 없으면 서버가 무시함
 	end
 end)

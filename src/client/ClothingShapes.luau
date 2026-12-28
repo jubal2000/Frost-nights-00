@@ -82,7 +82,7 @@ ClothingShapes.GetPad = getPad
 function ClothingShapes.Build(item: any, kind: string, chestPad: number): { Piece }
 	local pieces: { Piece } = {}
 	local tier: number, name: string = item.Tier, item.Name
-	local variant = tonumber(string.sub(item.Id, -1)) or 1
+	local variant = if item.Quality then 3 else tonumber(string.sub(item.Id, -1)) or 1 -- 수제 옷은 튼튼형의 색
 	local main = shade(COLORS[variant][tier], SHADES[kind] or 1)
 	local dark = ACCENTS[variant][tier]
 	local material = if has(name, "가죽") then LEATHER elseif variant == 2 then SMOOTH else FABRIC
@@ -232,7 +232,7 @@ function ClothingShapes.GetPaint(item: any, kind: string): ({ string }?, Color3,
 		return nil, Color3.new(1, 1, 1), CLOTH
 	end
 	local variant = tonumber(string.sub(item.Id, -1)) or 1
-	return regions, Color3.fromHex(ClothingLooks.Paint[kind][item.Tier][variant]), if has(item.Name, "가죽") then LEATHER else CLOTH
+	return regions, Color3.fromHex(if item.Quality then ClothingLooks.Handmade[kind] else ClothingLooks.Paint[kind][item.Tier][variant]), if has(item.Name, "가죽") then LEATHER else CLOTH
 end
 
 -- ClothingLooks 에 적힌 재질의 이름
@@ -251,7 +251,7 @@ function ClothingShapes.GetModels(item: any, kind: string): { Model }
 	elseif kind == "Neck" then
 		grow = 1.06 -- 두툼한 외투의 깃 위로 보이게
 	end
-	for _, piece in ClothingLooks.Looks[item.Id] or {} do
+	for _, piece in ClothingLooks.Looks[item.Look or item.Id] or {} do
 		table.insert(list, {
 			Name = piece[1], Color = Color3.fromHex(piece[2]), Material = MATERIALS[piece[3] or ""] or CLOTH,
 			Grow = if kind == "Coat" and string.match(piece[1], "Arm_") then grow - 0.03 else grow, -- 소매까지 똑같이 두꺼우면 팔이 뭉툭해 보임

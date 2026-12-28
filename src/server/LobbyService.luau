@@ -22,6 +22,7 @@ local TextService = game:GetService("TextService")
 
 local Config = require(ServerScriptService:WaitForChild("GameConfig")).Lobby
 local RoomBoard = require(ServerScriptService:WaitForChild("RoomBoard"))
+local TesterService = require(ServerScriptService:WaitForChild("TesterService"))
 local LobbyEvent = ReplicatedStorage:WaitForChild("LobbyEvent")
 
 local LobbyService = {}
@@ -562,7 +563,7 @@ end
 -- 이 서버가 로비인지: 공개 서버와 비공개(VIP) 서버. Studio 에서는 설정에 따름
 local function isLobby(): boolean
 	if isStudio then
-		return Config.ShowInStudio
+		return Config.ShowInStudio or TesterService.IsActive() -- 테스터들은 방에 모여서 함께 시작함
 	end
 	return not RoomBoard.IsGameServer()
 end

@@ -11,6 +11,7 @@
 --   Slots: 입을 수 있는 장착 칸 (양말은 두 칸 모두 가능)
 --   Salvage: 분해하면 나오는 재료. 이름에 가죽이나 모피가 들어가면 가죽, 나머지는 천
 --   Volume: 옷의 부피. 분해하면 나오는 재료의 개수이고, 재봉에 드는 천도 부피만큼 늘어남 (RecipeCatalog)
+-- 수제 가죽 옷 5종은 맨 아래의 HANDMADE. 만들 때마다 성능이 2~3등급 사이에서 무작위로 정해짐
 -- 능력치가 게임에 주는 효과의 크기는 GameConfig.Clothing 에 있음
 
 local VARIANTS = {
@@ -141,6 +142,13 @@ local TYPES = {
 	},
 }
 
+-- 말린 가죽으로 만드는 옷. 보관함이나 상자에서는 나오지 않음 (속성 Quality 가 있는 옷은 뽑기에서 빼는 것으로 구분)
+--   한 종류가 성능만 다른 아이템 9개(예: Coat91 ~ Coat99)이고, 만들 때 그중 하나가 나옴. Quality: 성능 (2 ~ 3등급)
+--   세 능력치는 방한형·방풍형·튼튼형의 배율 없이 종류의 기본값 그대로
+--   Look: 옷의 모양과 색, 그림의 이름 (ClothingLooks)
+local HANDMADE = { Gloves = "수제 가죽 장갑", Hat = "수제 가죽 모자", Shoes = "수제 가죽 신발", OuterPants = "수제 가죽 바지", Coat = "수제 가죽 외투" }
+local HANDMADE_STEPS = 9
+
 local clothes = {}
 for _, kind in TYPES do
 	for tier, names in kind.Names do
@@ -165,6 +173,27 @@ for _, kind in TYPES do
 				Durability = math.round((BASE_DURABILITY + DURABILITY_PER_TIER * tier) * scale.Durability),
 			})
 		end
+	end
+	for step = 1, if HANDMADE[kind.Id] then HANDMADE_STEPS else 0 do
+		local ratio = (step - 1) / (HANDMADE_STEPS - 1)
+		local quality = 2 + ratio
+		table.insert(clothes, {
+			Id = kind.Id .. "9" .. step,
+			Look = kind.Id .. "90",
+			Name = HANDMADE[kind.Id],
+			Icon = kind.Icon,
+			Stack = 1,
+			Slots = kind.Slots,
+			Tier = math.round(quality), -- 이름의 색
+			Quality = quality,
+			Volume = kind.Volume,
+			Salvage = { Id = "Hide", Count = kind.Volume },
+			MainStat = "Warmth",
+			Warmth = math.max(MIN_WARMTH, math.round(kind.Warmth * (WARMTH_PER_TIER[2] + (WARMTH_PER_TIER[3] - WARMTH_PER_TIER[2]) * ratio) * 10) / 10),
+			Windproof = math.round(kind.Windproof * WINDPROOF_SCALE * quality * 10) / 10,
+			Defense = math.round(kind.Defense * DEFENSE_SCALE * quality * 10) / 10,
+			Durability = math.round(BASE_DURABILITY + DURABILITY_PER_TIER * quality),
+		})
 	end
 end
 return clothes

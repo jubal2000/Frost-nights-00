@@ -4,7 +4,7 @@
 -- 임무의 버튼 안내(TutorialUI)가 가리킬 버튼의 이름표. 각 화면이 버튼을 만들 때 Set 으로 이름을 붙이고, TutorialUI 가 Find 로 찾음
 --   이름: OpenBag, CloseBag, OpenCraft, OpenSkills, OpenBuild, "Bag:아이템", "Menu:요청:아이템", "TakeAll:상자", "Tab:탭", "Recipe:제작법",
 --         OpenEquip, CloseEquip, EquipTotals(능력치 합계), "EquipSlot:장착 칸",
---         "Skill:스킬", "Fire:일", "Gear:장비"(손에 들지 않은 것), "Build:부품", "Selected:부품"(고른 부품)
+--         "Throw"(터치로 돌을 겨눌 때의 던지기), "Skill:스킬", "Fire:일"(불 메뉴의 줄), "Prompt:Fire"(타고 있는 불의 "불 다루기" 안내), "Prompt:BurntFire"(꺼진 모닥불의 안내), "Prompt:아이템"(바닥의 아이템 줍기 안내), "Gear:장비"(손에 들지 않은 것), "Build:부품", "Selected:부품"(고른 부품)
 --   어떤 단계에서 무엇을 가리킬지는 ReplicatedStorage 의 TutorialSteps 의 Guide
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

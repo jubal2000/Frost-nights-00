@@ -2,7 +2,7 @@
 -- 로컬 파일: src/client/FireTarget.luau
 --
 -- 마우스가 가리키는 불(작은 모닥불, 난로, 벽난로) 찾기. FireMenu 와 Hunting 이 함께 사용
--- 서버가 불마다 "FireSource" 태그와 속성 Lit(타고 있는지), FireName(이름), NeedsMatch(켤 때 성냥이 필요한지)를 붙여 둠
+-- 서버가 불마다 "FireSource" 태그와 속성 Lit(타고 있는지), FireName(이름), NeedsMatch(성냥으로 붙일 수 있는지), IgniteWood(꺼진 모닥불을 다시 피우는 데 드는 나무토막)를 붙여 둠
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")

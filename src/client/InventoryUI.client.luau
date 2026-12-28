@@ -1,13 +1,16 @@
 -- StarterPlayer -> StarterPlayerScripts -> InventoryUI (LocalScript)
 -- 로컬 파일: src/client/InventoryUI.client.luau
 --
--- 내 가방(5x4칸)과 수납 가구 창 (표시와 요청만. 판단은 서버)
+-- 내 가방(6x5칸)과 수납 가구 창 (표시와 요청만. 판단은 서버)
 --   가방: B 키 또는 오른쪽 아래 "가방" 버튼으로 열고 닫음
 --   가구를 열면 왼쪽에 가구 칸, 오른쪽에 가방이 함께 나옴. 칸을 누르면 그 칸의 아이템이 반대쪽으로 옮겨짐
 --   창은 화면 오른쪽에 나오고, 장비 창(EquipmentUI)을 열면 장비는 왼쪽, 가방은 오른쪽에 함께 나옴
 --   가구를 열지 않았을 때 옷을 누르면 입음. 아이템에 마우스를 올리면 정보 패널이 나옴
 --   가방의 아이템을 오른쪽 클릭하면 메뉴가 나옴: 먹기·사용하기·장착하기, 굽기, 분해하기, 버리기 (할 수 있는 것만)
---   미끼는 메뉴의 "미끼 사용"으로 고름. 화려한 미끼는 가방 칸을 차지하지 않고 맨 앞에 따로 나옴 (버리거나 옮길 수 없음)
+--   칸의 왼쪽 위에는 종류 표시(옷, 식량, 탄환, 도구, 조리법, 제작 재료, 약초, 미끼, 치료), 오른쪽 위에는 개수. 2등급부터는 칸의 배경색이 등급을 나타냄 (SlotMark)
+--   위쪽의 필터 탭을 누르면 그 종류의 아이템만 보임. 종류가 없는 것(부러진 화살, 가구)은 "전체"에서만
+--   가방 제목 옆의 "정돈" 버튼은 같은 아이템끼리 모으고 앞 칸부터 채움
+--   미끼는 메뉴의 "미끼 사용"으로 고름. 화려한 미끼는 가방 칸을 차지하지 않고 맨 아래의 "구매 아이템" 줄에 따로 나옴 (버리거나 옮길 수 없음)
 --   낚시로 건진 상자(속성 VanishAt)는 칸 아래에 곧 사라진다는 경고와 남은 시간이 나옴
 --   가구 창은 멀어지거나 기절하거나 판이 끝나면 저절로 닫힘
 
@@ -21,26 +24,27 @@ local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local ButtonLock = require(script.Parent:WaitForChild("ButtonLock")) -- 임무 중에는 필요한 아이템만 누를 수 있음
+local DurabilityBar = require(script.Parent:WaitForChild("DurabilityBar"))
 local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
+local SlotMark = require(script.Parent:WaitForChild("SlotMark")) -- 칸의 종류 표시와 등급 배경색
 local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
 
 local BACKGROUND = Color3.fromRGB(18, 24, 34)
 local EMPTY_COLOR = Color3.fromRGB(30, 38, 52)
 local FILLED_COLOR = Color3.fromRGB(58, 74, 98)
-local CELL, GAP, ROWS = 72, 8, 4
+local CELL, GAP, COLUMNS, ROWS = WindowLayout.Cell, WindowLayout.Gap, WindowLayout.BagColumns, WindowLayout.BagRows -- 장비 창의 칸과 같은 크기
 local MARGIN = 18
 
-local function gridLength(cells: number): number
-	return cells * CELL + (cells - 1) * GAP
-end
+local gridLength = WindowLayout.GetLength
 local SCROLLBAR = 10
 local BOX_WIDTH = gridLength(4) + SCROLLBAR -- 가구는 한 줄에 4칸
-local BAG_WIDTH = gridLength(5) + SCROLLBAR -- 가방은 한 줄에 5칸
-local AREA_HEIGHT = gridLength(ROWS) + 58
+local BAG_WIDTH = gridLength(COLUMNS) + SCROLLBAR -- 가방은 한 줄에 6칸
+local AREA_HEIGHT = gridLength(ROWS) + 58 + WindowLayout.TabHeight + WindowLayout.PaidHeight
 
-type Cell = { Button: TextButton, Icon: TextLabel, Name: TextLabel, Count: TextLabel, Upgrade: TextLabel }
+type Cell = { Button: TextButton, Icon: TextLabel, Name: TextLabel, Count: TextLabel, Upgrade: TextLabel, SetWear: (string, number?, number?) -> (), SetKind: (string) -> (), Lock: Frame, SetUsing: (boolean) -> () }
 type Area = { Frame: Frame, Title: TextLabel, Hint: TextLabel, Grid: ScrollingFrame, Cells: { Cell } }
 
 local container: Model? = nil -- 지금 열어 둔 가구 (가방만 열었으면 nil)
@@ -72,14 +76,12 @@ local function addCorner(instance: Instance, radius: number)
 	corner.Parent = instance
 end
 
--- 여는 버튼: 건설·제작 버튼 바로 위 (SkillUI 의 배치와 맞춤)
+-- 여는 버튼: 오른쪽 아래의 버튼 묶음에. 맨 아래에 찬 칸 수를 작게 보여 줌
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-local bottom = if isTouch then -190 else -16
-local openButton = addText("TextButton", UDim2.new(1, -16, 1, bottom - 96), UDim2.fromOffset(200, 28), 15, "", gui)
-openButton.AnchorPoint = Vector2.new(1, 1)
-openButton.BackgroundColor3 = BACKGROUND
-openButton.BackgroundTransparency = 0.3
-addCorner(openButton, 8)
+local openButton = addText("TextButton", UDim2.new(), UDim2.new(), 12, "", gui)
+MenuButtons.Place(openButton, "Bag", "🎒", "가방", "B")
+local usedLabel = addText("TextLabel", UDim2.new(0, 0, 1, -14), UDim2.new(1, 0, 0, 12), 10, "", openButton)
+usedLabel.TextColor3 = Color3.fromRGB(165, 180, 200)
 
 local panel = Instance.new("Frame")
 WindowLayout.Dock(panel, false) -- 화면 오른쪽
@@ -132,8 +134,9 @@ local function addArea(width: number): Area
 end
 local boxArea = addArea(BOX_WIDTH)
 boxArea.Hint.Text = "누르면 가방으로 꺼내기"
-boxArea.Title.Size = UDim2.new(1, -120, 0, 30)
-local takeAllButton = addText("TextButton", UDim2.new(1, -110, 0, 4), UDim2.fromOffset(100, 34), 15, "모두 획득", boxArea.Frame)
+boxArea.Title.Size = UDim2.new(1, -94, 0, 30)
+boxArea.Title.TextSize = 16
+local takeAllButton = addText("TextButton", UDim2.new(1, -94, 0, 2), UDim2.fromOffset(84, 28), 14, "모두 획득", boxArea.Frame)
 takeAllButton.BackgroundTransparency = 0
 addCorner(takeAllButton, 8)
 takeAllButton.Activated:Connect(function()
@@ -146,7 +149,47 @@ local vanishWarning = addText("TextLabel", UDim2.fromOffset(0, 58 + gridLength(1
 vanishWarning.TextColor3 = Color3.fromRGB(253, 186, 116)
 local vanishTime = addText("TextLabel", UDim2.fromOffset(0, 58 + gridLength(1) + 58), UDim2.fromOffset(gridLength(4), 24), 18, "", boxArea.Frame)
 local bagArea = addArea(BAG_WIDTH)
+bagArea.Title.Size = UDim2.new(1, -120, 0, 30)
+local sortButton = addText("TextButton", UDim2.new(1, -112, 0, 1), UDim2.fromOffset(76, 27), 14, "정돈", bagArea.Frame) -- 오른쪽 위의 닫기 버튼 왼쪽
+sortButton.BackgroundTransparency = 0
+sortButton.BackgroundColor3 = FILLED_COLOR
+addCorner(sortButton, 8)
+sortButton.Activated:Connect(function()
+	PlayerAction:FireServer("SortBag")
+end)
 local hovered: { Holder: Instance, Slot: number }? = nil -- 마우스를 올린 칸
+
+-- 종류별 필터 탭: 고른 종류의 칸만 앞으로 모아 보여 줌 (물건의 자리는 바뀌지 않음). 가방을 열 때마다 "전체"로 돌아감
+local filter: string? = nil -- 보고 있는 종류 (nil 이면 전체)
+local bagHint = "" -- 전체를 볼 때의 안내
+local filterTabs: { { Kind: string?, Button: TextButton, Border: UIStroke } } = {}
+local setFilter: (string?) -> () -- 아래에서 정의
+bagArea.Grid.Position = UDim2.fromOffset(0, 58 + WindowLayout.TabHeight)
+local emptyText = addText("TextLabel", UDim2.fromOffset(0, 58 + WindowLayout.TabHeight + 24), UDim2.fromOffset(gridLength(COLUMNS), 30), 15, "이 종류의 아이템이 없어요.", bagArea.Frame)
+emptyText.TextColor3 = Color3.fromRGB(165, 180, 200)
+emptyText.Visible = false
+local function addFilterTab(kind: string?)
+	local width, height = 36, 30
+	local tab = addText("TextButton", UDim2.fromOffset(#filterTabs * (width + 4), 54), UDim2.fromOffset(width, height), 12, if kind then "" else "전체", bagArea.Frame)
+	tab.BackgroundTransparency = 0
+	addCorner(tab, 6)
+	if kind then
+		local size = 16
+		SlotMark.DrawIcon(tab, kind, (width - size) / 2, (height - size) / 2, size)
+	end
+	local border = Instance.new("UIStroke")
+	border.Color = Color3.fromRGB(120, 144, 176)
+	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	border.Parent = tab
+	table.insert(filterTabs, { Kind = kind, Button = tab, Border = border })
+	tab.Activated:Connect(function()
+		setFilter(kind)
+	end)
+end
+addFilterTab(nil)
+for _, kind in SlotMark.Kinds do
+	addFilterTab(kind.Id)
+end
 local closeButton = addText("TextButton", UDim2.new(1, -44, 0, 8), UDim2.fromOffset(34, 34), 20, "X", panel)
 GuideTarget.Set(openButton, "OpenBag")
 GuideTarget.Set(closeButton, "CloseBag")
@@ -155,7 +198,7 @@ local menuCover = Instance.new("TextButton") -- 메뉴 바깥을 누르면 닫�
 
 -- 화려한 미끼는 가방이 아니라 속성 FancyBait 로 세므로, 0번 칸인 것처럼 다룸
 local FANCY_SLOT = 0
-local function readSlot(holder: Instance, slot: number): (string, number, number)
+local function readSlot(holder: Instance, slot: number): (string, number, number, number?)
 	if holder == player and slot == FANCY_SLOT then
 		local count = player:GetAttribute("FancyBait") or 0
 		return if count > 0 then "FancyBait" else "", count, 0
@@ -166,15 +209,15 @@ end
 -- 마우스를 올린 칸의 아이템 정보 패널
 local function updateTooltip()
 	if hovered and panel.Visible and not menuCover.Visible then -- 메뉴를 가리지 않게
-		local id, _, durability = readSlot(hovered.Holder, hovered.Slot)
-		ItemTooltip.Show("Inventory", id, durability)
+		local id, count, durability, expire = readSlot(hovered.Holder, hovered.Slot)
+		ItemTooltip.Show("Inventory", id, durability, count, expire)
 	else
 		ItemTooltip.Hide("Inventory")
 	end
 end
 
 -- 오른쪽 클릭 메뉴
-local MENU_WIDTH, MENU_ROW = 230, 36
+local MENU_WIDTH, MENU_ROW = 264, 36
 local menuItemId, menuSlot = "", 0 -- 메뉴를 연 아이템과 가방 칸
 menuCover.Text = ""
 menuCover.AutoButtonColor = false
@@ -201,11 +244,14 @@ menuCover.MouseButton2Click:Connect(closeMenu)
 
 -- 가방 slot 번째 칸의 메뉴를 cell 옆에 띄움
 local function openMenu(slot: number, cell: GuiObject)
-	local id = readSlot(player, slot)
+	local id, _, _, expire = readSlot(player, slot)
 	local item = Inventory.Items[id]
+	local isSpoiled = Inventory.IsSpoiled(id, expire)
 	if not item then
 		return -- 빈칸
-	elseif ButtonLock.IsItemLocked(id) then
+	elseif player:GetAttribute("Using" .. slot) then
+		return -- 쓰거나 굽는 중
+	elseif ButtonLock.IsItemLocked(id) and not isSpoiled then
 		return -- 임무 중에는 지금 쓸 것만
 	end
 	for _, child in menu:GetChildren() do
@@ -225,13 +271,22 @@ local function openMenu(slot: number, cell: GuiObject)
 		GuideTarget.Set(button, "Menu:" .. action .. ":" .. GuideTarget.GetItemName(id))
 		button.Activated:Connect(function()
 			closeMenu()
+			if action == "Throw" then
+				player:SetAttribute("OpenWindow", "") -- 가방을 닫고 겨누기 시작 (ThrowAim)
+				player:SetAttribute("ThrowAim", true)
+				return
+			end
 			PlayerAction:FireServer(action, slot, value or id) -- 할 수 있는지는 서버가 다시 확인
 		end)
 		rows += 1
 	end
 	local white = Color3.new(1, 1, 1)
-	if item.Hunger then
-		if item.IsRaw then -- 날고기와 날생선
+	if isSpoiled then -- 못쓰게 된 음식은 버리기만
+		addRow("🗑️ 버리기 · 사라짐", "Drop", Color3.fromRGB(252, 165, 165))
+	elseif item.Hunger then
+		if Inventory.IsRisky(id, expire) then
+			addRow("🍴 먹기 · ⚠️ 식중독 위험", "EatSlot", Color3.fromRGB(253, 186, 116))
+		elseif item.IsRaw then -- 날고기와 날생선
 			addRow("🍴 먹기 · ⚠️ 감염 주의", "EatSlot", Color3.fromRGB(253, 186, 116))
 		else
 			addRow("🍴 먹기", "EatSlot", white)
@@ -251,14 +306,19 @@ local function openMenu(slot: number, cell: GuiObject)
 	if id == "Stone" then
 		addRow(if isTouch then "🪨 던지기" else "🪨 던지기 (H)", "Throw", white)
 	end
-	if item.CooksTo then
-		addRow("🔥 굽기 · 불 옆에서", "Cook", white)
+	if item.CooksTo and not isSpoiled then
+		addRow(if item.IsHeated then "🔥 데우기 · 불 옆에서" else "🔥 굽기 · 불 옆에서", "Cook", white)
 	end
 	if item.Salvage then
 		local material = Inventory.Items[item.Salvage.Id]
-		addRow(string.format("✂️ 분해하기 · %s %s %d", material.Icon, material.Name, item.Salvage.Count), "Salvage", white)
+		local _, count = Inventory.Read(player, slot)
+		local text = string.format("✂️ 분해하기 · %s %s %d", material.Icon, material.Name, item.Salvage.Count * count)
+		if item.Salvage.Chance then
+			text ..= string.format(" (%s%d%%)", if count > 1 then "각각 " else "", math.round(item.Salvage.Chance * 100))
+		end
+		addRow(text, "Salvage", white)
 	end
-	if slot ~= FANCY_SLOT then
+	if slot ~= FANCY_SLOT and not isSpoiled then
 		addRow("🗑️ 버리기", "Drop", Color3.fromRGB(252, 165, 165))
 	end
 
@@ -275,18 +335,38 @@ local function openMenu(slot: number, cell: GuiObject)
 	updateTooltip()
 end
 
--- 화려한 미끼 칸: 가지고 있을 때만 가방 맨 앞에 나옴
-local fancyCell = addText("TextButton", UDim2.new(), UDim2.new(), 14, "", bagArea.Grid)
-fancyCell.LayoutOrder = FANCY_SLOT
-fancyCell.BackgroundColor3 = Color3.fromRGB(72, 66, 34)
-fancyCell.BackgroundTransparency = 0
-fancyCell.Visible = false
-addCorner(fancyCell, 8)
-ItemIcon.Set(addText("TextLabel", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 38), 30, "", fancyCell), "FancyBait", Inventory.Items.FancyBait.Icon)
-local fancyCount = addText("TextLabel", UDim2.new(0, 6, 0, 3), UDim2.new(1, -12, 0, 16), 14, "", fancyCell)
+-- 구매 아이템 줄: 가방 칸과 따로 맨 아래에 있고 스크롤되지 않음. 첫 칸이 화려한 미끼 (구매 아이템이 늘면 다음 칸에)
+local paidY = 58 + WindowLayout.TabHeight + gridLength(ROWS) + 10
+local paidLine = Instance.new("Frame")
+paidLine.Position = UDim2.fromOffset(0, paidY)
+paidLine.Size = UDim2.fromOffset(gridLength(COLUMNS), 1)
+paidLine.BackgroundColor3 = Color3.fromRGB(96, 104, 116)
+paidLine.BorderSizePixel = 0
+paidLine.Parent = bagArea.Frame
+local paidTitle = addText("TextLabel", UDim2.fromOffset(0, paidY + 4), UDim2.fromOffset(gridLength(COLUMNS), 16), 13, "구매 아이템", bagArea.Frame)
+paidTitle.TextXAlignment = Enum.TextXAlignment.Left
+paidTitle.TextColor3 = Color3.fromRGB(250, 214, 120)
+local function addPaidCell(column: number): TextButton
+	local cell = addText("TextButton", UDim2.fromOffset((column - 1) * (CELL + GAP), paidY + 22), UDim2.fromOffset(CELL, CELL), 14, "", bagArea.Frame)
+	cell.BackgroundColor3 = Inventory.EmptySlotColor
+	cell.BackgroundTransparency = Inventory.EmptySlotTransparency
+	cell.AutoButtonColor = false
+	addCorner(cell, 8)
+	return cell
+end
+local fancyCell = addPaidCell(1)
+for column = 2, COLUMNS do
+	addPaidCell(column)
+end
+local fancyIcon = addText("TextLabel", UDim2.fromOffset(0, 1), UDim2.new(1, 0, 0, 44), 28, "", fancyCell)
+local setFancyKind = SlotMark.Add(fancyCell)
+local fancyCount = addText("TextLabel", UDim2.new(0, 5, 0, 2), UDim2.new(1, -10, 0, 14), 12, "", fancyCell)
 fancyCount.TextXAlignment = Enum.TextXAlignment.Right
-local fancyName = addText("TextLabel", UDim2.new(0, 2, 1, -22), UDim2.new(1, -4, 0, 18), 12, Inventory.Items.FancyBait.Name, fancyCell)
+fancyCount.ZIndex = 2
+fancyCount.TextStrokeTransparency = 0.4
+local fancyName = addText("TextLabel", UDim2.new(0, 2, 1, -20), UDim2.new(1, -4, 0, 15), 11, Inventory.Items.FancyBait.Name, fancyCell)
 fancyName.TextTruncate = Enum.TextTruncate.AtEnd
+fancyName.ZIndex = 2
 local function openFancyMenu()
 	openMenu(FANCY_SLOT, fancyCell)
 end
@@ -304,6 +384,27 @@ fancyCell.MouseLeave:Connect(function()
 	end
 end)
 
+-- 쓰는 데 시간이 걸리는 아이템(구급상자, 굽는 음식)을 쓰는 동안 칸을 덮는 모래시계. 1초마다 뒤집힘
+local function addHourglass(button: GuiObject): (boolean) -> ()
+	local cover = ButtonLock.AddCover(button, 8)
+	cover.ZIndex = 6
+	local glass = addText("TextLabel", UDim2.new(), UDim2.fromScale(1, 1), 28, "⏳", cover)
+	glass.ZIndex = 7
+	local flip = TweenService:Create(glass, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut, -1, false, 0.6), { Rotation = 180 })
+	return function(isUsing: boolean)
+		if cover.Visible == isUsing then
+			return
+		end
+		cover.Visible = isUsing
+		if isUsing then
+			glass.Rotation = 0
+			flip:Play()
+		else
+			flip:Cancel()
+		end
+	end
+end
+
 -- holder(가구 또는 플레이어)의 칸을 그대로 그림. 돌려주는 값: 사용 중인 칸 수
 local function drawCells(area: Area, holder: Instance, action: string): number
 	local cells = area.Cells
@@ -316,24 +417,32 @@ local function drawCells(area: Area, holder: Instance, action: string): number
 		button.LayoutOrder = index
 		button.BackgroundTransparency = 0
 		addCorner(button, 8)
-		local count = addText("TextLabel", UDim2.new(0, 6, 0, 3), UDim2.new(1, -12, 0, 16), 14, "", button)
+		local count = addText("TextLabel", UDim2.new(0, 5, 0, 2), UDim2.new(1, -10, 0, 14), 12, "", button)
+		count.ZIndex = 2 -- 큰 그림과 겹치면 글자가 위
+		count.TextStrokeTransparency = 0.4
+		count.TextXAlignment = Enum.TextXAlignment.Right -- 왼쪽 위는 종류 표시 자리
 		-- 장착한 것보다 주 스탯이 높으면 보이는 녹색 삼각형 (오른쪽 위)
-		local upgrade = addText("TextLabel", UDim2.new(1, -22, 0, 2), UDim2.fromOffset(18, 18), 16, "▲", button)
+		local upgrade = addText("TextLabel", UDim2.new(1, -18, 0, 1), UDim2.fromOffset(16, 16), 14, "▲", button)
 		upgrade.TextColor3 = Color3.fromRGB(74, 222, 128)
 		upgrade.TextStrokeTransparency = 0.5
+		upgrade.ZIndex = 2
 		upgrade.Visible = false
-		local name = addText("TextLabel", UDim2.new(0, 2, 1, -22), UDim2.new(1, -4, 0, 18), 12, "", button)
+		local name = addText("TextLabel", UDim2.new(0, 2, 1, -20), UDim2.new(1, -4, 0, 15), 11, "", button)
 		name.TextTruncate = Enum.TextTruncate.AtEnd
+		name.ZIndex = 2
 		cells[index] = {
 			Button = button,
-			Icon = addText("TextLabel", UDim2.fromOffset(0, 10), UDim2.new(1, 0, 0, 38), 30, "", button),
+			Icon = addText("TextLabel", UDim2.fromOffset(0, 1), UDim2.new(1, 0, 0, 44), 28, "", button),
 			Name = name,
 			Count = count,
 			Upgrade = upgrade,
+			SetWear = DurabilityBar.Add(button, 2),
+			SetKind = SlotMark.Add(button),
 			Lock = ButtonLock.AddCover(button, 8),
+			SetUsing = addHourglass(button),
 		}
 		button.Activated:Connect(function()
-			if action == "PutItem" and ButtonLock.IsItemLocked((Inventory.Read(player, index))) then
+			if action == "PutItem" and (ButtonLock.IsItemLocked((Inventory.Read(player, index))) or player:GetAttribute("Using" .. index)) then
 				return
 			end
 			if container then
@@ -368,23 +477,28 @@ local function drawCells(area: Area, holder: Instance, action: string): number
 
 	local used = 0
 	for index, cell in cells do
-		local id, count, durability = Inventory.Read(holder, index)
+		local id, count, durability, expire = Inventory.Read(holder, index)
 		local item = Inventory.Items[id]
-		ItemIcon.Set(cell.Icon, id, if item then item.Icon else "")
-		cell.Name.Text = if item then item.Name else ""
-		cell.Count.Text = if item and item.Tier then item.Tier .. "등급" elseif item and item.Uses then durability .. "회" elseif count > 1 then "x" .. count else ""
-		-- 등급은 왼쪽 위, 겹친 개수는 오른쪽 위
-		cell.Count.TextXAlignment = if item and item.Tier then Enum.TextXAlignment.Left else Enum.TextXAlignment.Right
+		local isSpoiled = Inventory.IsSpoiled(id, expire)
+		ItemIcon.Set(cell.Icon, id, if item then item.Icon else "", count)
+		cell.Name.Text = if isSpoiled then "못쓰게됨" elseif item then item.Name else ""
+		cell.SetWear(id, durability, expire)
+		cell.SetKind(id)
+		cell.Button.Visible = action ~= "PutItem" or not filter or SlotMark.GetKind(id) == filter
+		cell.Count.Text = if item and item.DriesTo and holder.Name == "DryingRack" then (holder:GetAttribute("DryLeft" .. index) or 1) .. "일" -- 다 마를 때까지 남은 날
+			elseif item and item.Uses then durability .. "회" elseif count > 1 then "x" .. count else ""
 		cell.Upgrade.Visible = holder == player and Inventory.IsUpgrade(player, id, durability)
-		local color = if item then Inventory.GetColor(item) else Color3.new(1, 1, 1)
+		local color = if isSpoiled then Color3.fromRGB(248, 113, 113) elseif item then Inventory.GetColor(item) else Color3.new(1, 1, 1)
 		cell.Count.TextColor3, cell.Name.TextColor3 = color, color
-		cell.Button.BackgroundColor3 = if item then FILLED_COLOR else Inventory.EmptySlotColor
+		cell.Button.BackgroundColor3 = if item then SlotMark.GetBackground(item, FILLED_COLOR) else Inventory.EmptySlotColor
 		cell.Button.BackgroundTransparency = if item then 0 else Inventory.EmptySlotTransparency
 		local isLocked = holder == player and ButtonLock.IsItemLocked(id)
-		cell.Lock.Visible = isLocked
-		cell.Button.AutoButtonColor = item ~= nil and not isLocked
+		local isUsing = holder == player and item ~= nil and player:GetAttribute("Using" .. index) == true
+		cell.Lock.Visible = isLocked and not isUsing
+		cell.SetUsing(isUsing)
+		cell.Button.AutoButtonColor = item ~= nil and not isLocked and not isUsing
 		if holder == player then -- 터치 기기에서 가구를 열어 두면 누를 때 메뉴 대신 가구로 옮겨지므로 가리키지 않음
-			GuideTarget.Set(cell.Button, if item and not (isTouch and container) then "Bag:" .. GuideTarget.GetItemName(id) else nil)
+			GuideTarget.Set(cell.Button, if item and not isUsing and not (isTouch and container) then "Bag:" .. GuideTarget.GetItemName(id) else nil)
 		end
 		used += if item then 1 else 0
 	end
@@ -404,17 +518,40 @@ local function updateVanish()
 end
 
 local function refresh()
-	if menuCover.Visible and readSlot(player, menuSlot) ~= menuItemId then
-		closeMenu() -- 메뉴를 연 아이템이 없어짐
+	if menuCover.Visible and (readSlot(player, menuSlot) ~= menuItemId or player:GetAttribute("Using" .. menuSlot)) then
+		closeMenu() -- 메뉴를 연 아이템이 없어졌거나 쓰는 중
 	end
 	local used = drawCells(bagArea, player, "PutItem")
 	local fancy = player:GetAttribute("FancyBait") or 0
-	fancyCell.Visible = fancy > 0
-	fancyCount.Text = "x" .. fancy
-	fancyLock.Visible = ButtonLock.IsItemLocked("FancyBait")
+	local fancyId = if fancy > 0 then "FancyBait" else "" -- 없으면 빈칸으로 보임
+	fancyCell.BackgroundColor3 = if fancy > 0 then Color3.fromRGB(72, 66, 34) else Inventory.EmptySlotColor
+	fancyCell.BackgroundTransparency = if fancy > 0 then 0 else Inventory.EmptySlotTransparency
+	fancyCell.AutoButtonColor = fancy > 0
+	ItemIcon.Set(fancyIcon, fancyId, if fancy > 0 then Inventory.Items.FancyBait.Icon else "")
+	setFancyKind(fancyId)
+	fancyName.Visible = fancy > 0
+	fancyCount.Text = if fancy > 0 then "x" .. fancy else ""
+	fancyLock.Visible = fancy > 0 and ButtonLock.IsItemLocked("FancyBait")
+	local filterName: string? = nil
+	for _, kind in SlotMark.Kinds do
+		if kind.Id == filter then
+			filterName = kind.Name
+		end
+	end
+	bagArea.Hint.Text = if filterName then filterName .. "만 보는 중" else bagHint
+	for _, tab in filterTabs do
+		local isOn = tab.Kind == filter
+		tab.Button.BackgroundColor3 = if isOn then FILLED_COLOR else EMPTY_COLOR -- 창의 배경과 같은 계열
+		tab.Border.Enabled = isOn
+	end
+	local hasShown = false
+	for _, cell in bagArea.Cells do
+		hasShown = hasShown or cell.Button.Visible
+	end
+	emptyText.Visible = not hasShown
 	local capacity = Inventory.GetCapacity(player)
 	bagArea.Title.Text = string.format("🎒 내 가방  %d / %d칸", used, capacity)
-	openButton.Text = string.format("🎒 가방%s  %d / %d칸", if isTouch then "" else " (B)", used, capacity)
+	usedLabel.Text = string.format("%d/%d", used, capacity)
 	if container then
 		used = drawCells(boxArea, container, "TakeItem")
 		boxArea.Title.Text = string.format("%s  %d / %d칸", container:GetAttribute("DisplayName") or "", used, #boxArea.Cells)
@@ -428,10 +565,17 @@ local function refresh()
 	updateTooltip()
 end
 
+function setFilter(kind: string?)
+	filter = kind
+	hovered = nil -- 칸이 옮겨지거나 사라짐
+	bagArea.Grid.CanvasPosition = Vector2.zero
+	refresh()
+end
+
 -- 속성이 한꺼번에 여러 개 바뀌어도 한 번만 다시 그림
 local refreshQueued = false
 local function queueRefresh(attribute: string)
-	if refreshQueued or not (attribute == "Lock" or attribute == "Capacity" or attribute == "FancyBait" or string.match(attribute, "^Slot%d") or string.match(attribute, "^Equip_")) then
+	if refreshQueued or not (attribute == "Lock" or attribute == "Capacity" or attribute == "FancyBait" or string.match(attribute, "^Slot%d") or string.match(attribute, "^DryLeft%d") or string.match(attribute, "^Using%d") or string.match(attribute, "^Equip_")) then
 		return
 	end
 	refreshQueued = true
@@ -445,19 +589,9 @@ ButtonLock.OnChange(function()
 	queueRefresh("Lock")
 end)
 
--- 문·서랍·뚜껑 움직이기 (내 화면에서만 보임)
-local function animate(model: Model, state: string)
-	for _, part in model:GetChildren() do
-		local target = part:GetAttribute(state)
-		if part.Name == "Moving" and target then
-			TweenService:Create(part, TweenInfo.new(0.35, Enum.EasingStyle.Quad), { CFrame = target }):Play()
-		end
-	end
-end
-
 local function hide()
 	if container then
-		animate(container, "Closed")
+		container:SetAttribute("Opened", nil) -- 문은 ContainerDoors 가 닫음 (비어 있으면 열린 채로 둠)
 	end
 	if containerConnection then
 		containerConnection:Disconnect()
@@ -478,9 +612,11 @@ local function show(opened: Model?, withEquipment: boolean)
 	boxArea.Frame.Visible = opened ~= nil
 	local bagX = if opened then BOX_WIDTH + MARGIN * 2 else MARGIN
 	bagArea.Frame.Position = UDim2.fromOffset(bagX, 10)
-	bagArea.Hint.Text = if opened and opened.Name == "SharedChest"
-		then "누르면 넣기 (땔감과 돌만) · 오른쪽 클릭: 메뉴"
+	filter = nil
+	bagHint = if opened and opened.Name == "SharedChest"
+		then "누르면 넣기 (나무토막, 돌, 화강암만) · 오른쪽 클릭: 메뉴"
 		elseif opened and opened.Name == "Sled" then "누르면 썰매에 싣기 · 오른쪽 클릭: 메뉴"
+		elseif opened and opened.Name == "DryingRack" then "누르면 건조대에 걸기 (힘줄·고기·생선·가죽) · 오른쪽 클릭: 메뉴"
 		elseif opened
 		then "누르면 가구에 넣기 · 오른쪽 클릭: 메뉴"
 		elseif isTouch then "누르면 메뉴"
@@ -490,7 +626,7 @@ local function show(opened: Model?, withEquipment: boolean)
 	fitScreen()
 	if opened then
 		containerConnection = opened.AttributeChanged:Connect(queueRefresh)
-		animate(opened, "Open")
+		opened:SetAttribute("Opened", true) -- 내 화면에서만. 문·서랍·뚜껑은 ContainerDoors 가 엶
 	end
 	refresh()
 	panel.Visible = true
@@ -532,12 +668,19 @@ end)
 GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	if eventType == "OpenContainer" and payload.Container then
 		open(payload.Container)
+	elseif eventType == "CraftEnd" and payload.CloseBag and panel.Visible and not container then
+		close() -- 구급상자를 다 씀. 그사이에 가구를 열었으면 그대로 둠
 	end
 end)
 refresh()
 
+local sinceRefresh = 0
 while true do
-	task.wait(0.2)
+	sinceRefresh += task.wait(0.2)
+	if sinceRefresh >= 3 and panel.Visible then -- 음식의 내구도는 속성이 바뀌지 않아도 줄어듦
+		sinceRefresh = 0
+		refresh()
+	end
 	if container then
 		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
 		local isNear = root and container.Parent and (root.Position - container:GetPivot().Position).Magnitude <= 11

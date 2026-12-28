@@ -4,7 +4,9 @@
 -- 칸으로 나뉜 보관 공간. 플레이어의 가방과 수납 가구가 똑같이 사용
 -- holder(플레이어 또는 가구 Model)의 속성에 저장: Capacity = 칸 수, Slot1 ~ SlotN = "아이템Id:개수" (빈칸은 "")
 -- 옷은 남은 내구도까지 "아이템Id:1:내구도". 입은 옷은 플레이어 속성 "Equip_칸이름" 에 같은 형식으로 저장
--- 바꾸는 함수(Setup, Write, Add, Remove, SetEquipped)는 서버에서만 사용. 클라이언트는 읽기만 함
+-- 상하는 음식(ItemCatalog 의 Fresh)은 못쓰게 되는 때까지 "아이템Id:개수:내구도:때". 내구도가 없으면 "Meat:3::1500"
+--   때는 Workspace 속성 FoodClock(사람이 있을 때만 가는 시계, SpoilService) 기준. 0 이면 건조대에 걸려 있어서 상하지 않음
+-- 바꾸는 함수(Setup, Write, Add, Remove, Sort, SetEquipped)는 서버에서만 사용. 클라이언트는 읽기만 함
 
 local ItemCatalog = require(script.Parent:WaitForChild("ItemCatalog"))
 local EquipmentSlots = require(script.Parent:WaitForChild("EquipmentSlots"))
@@ -12,8 +14,10 @@ local EquipmentSlots = require(script.Parent:WaitForChild("EquipmentSlots"))
 local Inventory = {}
 
 Inventory.Items = {} -- 아이템 Id → 아이템 정보
-for _, item in ItemCatalog do
+local order: { [string]: number } = {} -- 아이템 Id → 목록에서의 순서 (정돈할 때 씀)
+for index, item in ItemCatalog do
 	Inventory.Items[item.Id] = item
+	order[item.Id] = index
 end
 
 -- 손에 드는 장비의 종류 이름 (예: "Axe3" → "Axe"). 장비가 아니면 Id 그대로
@@ -31,25 +35,81 @@ function Inventory.GetCapacity(holder: Instance): number
 	return holder:GetAttribute("Capacity") or 0
 end
 
-local function decode(value: string?): (string, number, number?)
-	local id, count, durability = string.match(value or "", "^(%w+):(%d+):?(%d*)$")
-	return id or "", tonumber(count) or 0, tonumber(durability)
+-- 돌려주는 값: Id, 개수, 내구도, 못쓰게 되는 때
+local function decode(value: string?): (string, number, number?, number?)
+	local id, count, durability, expire = string.match(value or "", "^(%w+):(%d+):?(%d*):?(%d*)$")
+	return id or "", tonumber(count) or 0, tonumber(durability), tonumber(expire)
 end
 
-local function encode(id: string, count: number, durability: number?): string
+local function encode(id: string, count: number, durability: number?, expire: number?): string
 	if count <= 0 then
 		return ""
 	end
-	return id .. ":" .. count .. (if durability then ":" .. durability else "")
+	local item = Inventory.Items[id]
+	local wear = if durability and item and item.Durability then ":" .. durability else ""
+	if item and item.Fresh and expire then
+		return string.format("%s:%d%s:%d", id, count, if wear == "" then ":" else wear, math.max(0, math.round(expire)))
+	end
+	return id .. ":" .. count .. wear
 end
 
--- 칸의 아이템 Id, 개수, 남은 내구도(옷만). 빈칸이면 "", 0
-function Inventory.Read(holder: Instance, slot: number): (string, number, number?)
+-- 상하는 음식 ----------------------------------------------------------------
+-- 지금부터 새 음식이 못쓰게 되는 때. 상하지 않는 아이템이면 nil
+function Inventory.GetNewExpire(id: string): number?
+	local fresh = Inventory.Items[id].Fresh
+	return if fresh then (workspace:GetAttribute("FoodClock") or 0) + (workspace:GetAttribute("Fresh" .. fresh) or 1) else nil
+end
+
+-- 음식의 남은 내구도 (0~1) 와 남은 날. 상하지 않는 아이템이거나 건조대에 걸려 있으면 nil
+function Inventory.GetFreshness(id: string, expire: number?): (number?, number)
+	local item = Inventory.Items[id]
+	if not item or not item.Fresh or not expire or expire == 0 then
+		return nil, 0
+	end
+	local left = math.max(0, expire - (workspace:GetAttribute("FoodClock") or 0))
+	return math.min(1, left / (workspace:GetAttribute("Fresh" .. item.Fresh) or 1)), left / (workspace:GetAttribute("FreshDay") or 1)
+end
+
+-- 못쓰게 된 음식인지. 버리는 것 말고는 아무것도 할 수 없음
+function Inventory.IsSpoiled(id: string, expire: number?): boolean
+	return Inventory.GetFreshness(id, expire) == 0
+end
+
+-- 먹으면 식중독에 걸릴 수 있는지
+function Inventory.IsRisky(id: string, expire: number?): boolean
+	local ratio = Inventory.GetFreshness(id, expire)
+	return ratio ~= nil and ratio <= (workspace:GetAttribute("PoisonBelow") or 0)
+end
+
+-- 칸의 아이템 Id, 개수, 남은 내구도(옷과 나눠 쓰는 것만), 못쓰게 되는 때(상하는 음식만). 빈칸이면 "", 0
+function Inventory.Read(holder: Instance, slot: number): (string, number, number?, number?)
 	return decode(holder:GetAttribute("Slot" .. slot))
 end
 
-function Inventory.Write(holder: Instance, slot: number, id: string, count: number, durability: number?)
-	holder:SetAttribute("Slot" .. slot, encode(id, count, durability))
+-- expire 를 생략하면 같은 음식의 개수만 바꿀 때는 그대로 두고, 새로 담을 때는 새 음식
+function Inventory.Write(holder: Instance, slot: number, id: string, count: number, durability: number?, expire: number?)
+	if count > 0 and not expire and Inventory.Items[id].Fresh then
+		local oldId, _, _, oldExpire = Inventory.Read(holder, slot)
+		expire = if oldId == id and oldExpire then oldExpire else Inventory.GetNewExpire(id)
+	end
+	holder:SetAttribute("Slot" .. slot, encode(id, count, durability, expire))
+end
+
+-- 가방에서 먹을 칸을 고름: 상하지 않은 것부터, 그중에서는 이미 뜯어서 조금 남은 것부터. 못쓰게 된 것은 고르지 않음
+-- 돌려주는 값: 칸 번호(없으면 nil), 식중독 위험이 있는지
+function Inventory.FindFood(player: Player, id: string): (number?, boolean)
+	local best, isRisky, fewest = nil, true, math.huge
+	for slot = 1, Inventory.GetCapacity(player) do
+		local slotId, _, left, expire = Inventory.Read(player, slot)
+		if slotId ~= id or player:GetAttribute("Using" .. slot) or Inventory.IsSpoiled(id, expire) then
+			continue
+		end
+		local risky = Inventory.IsRisky(id, expire)
+		if not best or (isRisky and not risky) or (risky == isRisky and (left or 1) < fewest) then
+			best, isRisky, fewest = slot, risky, left or 1
+		end
+	end
+	return best, best ~= nil and isRisky
 end
 
 -- 장착 칸에 입은 옷의 Id 와 남은 내구도. 비어 있으면 "", 0
@@ -60,6 +120,22 @@ end
 
 function Inventory.SetEquipped(player: Player, slotId: string, id: string, durability: number)
 	player:SetAttribute("Equip_" .. slotId, encode(id, if id == "" then 0 else 1, durability))
+end
+
+-- 허리에 이것을 차고 있으면 그 칸의 Id. field: ItemCatalog 의 "BagSlots" 또는 "IsHolster"
+function Inventory.FindWaist(player: Player, field: string): string?
+	for _, slotId in { "Waist1", "Waist2" } do
+		local item = Inventory.Items[(Inventory.GetEquipped(player, slotId))]
+		if item and item[field] then
+			return slotId
+		end
+	end
+	return nil
+end
+
+-- 지금 쓸 수 있는 장착 칸인지. 권총집(Gear4)은 홀스터를 찼을 때만 있음
+function Inventory.HasSlot(player: Player, slotId: string): boolean
+	return slotId ~= "Gear4" or Inventory.FindWaist(player, "IsHolster") ~= nil
 end
 
 -- 주 스탯 값(옷은 방한). 내구도가 0 이면 효과가 없으므로 0
@@ -80,6 +156,9 @@ function Inventory.GetEquipTarget(player: Player, id: string): string?
 	end
 	local target, lowest = nil, math.huge
 	for _, slotId in item.Slots do
+		if not Inventory.HasSlot(player, slotId) then
+			continue
+		end
 		local wornId, wornDurability = Inventory.GetEquipped(player, slotId)
 		local value = if wornId == "" then -1 else getMainStat(wornId, wornDurability)
 		if value < lowest then
@@ -142,12 +221,12 @@ function Inventory.Setup(holder: Instance, capacity: number)
 	end
 end
 
--- 아이템의 총 개수
+-- 아이템의 총 개수. 못쓰게 된 음식은 재료로도 쓸 수 없으므로 세지 않음
 function Inventory.Count(holder: Instance, id: string): number
 	local total = 0
 	for slot = 1, Inventory.GetCapacity(holder) do
-		local slotId, count = Inventory.Read(holder, slot)
-		total += if slotId == id then count else 0
+		local slotId, count, _, expire = Inventory.Read(holder, slot)
+		total += if slotId == id and not Inventory.IsSpoiled(id, expire) then count else 0
 	end
 	return total
 end
@@ -172,19 +251,22 @@ local function getStack(holder: Instance, id: string): number
 end
 
 -- 넣기: 같은 아이템이 있는 칸을 먼저 채우고, 그다음 빈칸을 사용. 돌려주는 값: 자리가 없어 남은 개수.
--- durability 는 옷의 남은 내구도. 생략하면 새 옷
-function Inventory.Add(holder: Instance, id: string, amount: number, durability: number?): number
+-- durability 는 옷의 남은 내구도. 생략하면 새 옷. expire 는 음식이 못쓰게 되는 때. 생략하면 새 음식
+-- 오래된 음식과 새 음식을 겹치면 내구도는 개수만큼 평균이 됨. 못쓰게 된 것은 멀쩡한 것과 겹치지 않음
+function Inventory.Add(holder: Instance, id: string, amount: number, durability: number?, expire: number?): number
 	local stack = getStack(holder, id)
 	durability = durability or Inventory.Items[id].Durability
+	expire = expire or Inventory.GetNewExpire(id)
 	for _, target in { id, "" } do
 		for slot = 1, Inventory.GetCapacity(holder) do
 			if amount <= 0 then
 				return 0
 			end
-			local slotId, count = Inventory.Read(holder, slot)
+			local slotId, count, _, oldExpire = Inventory.Read(holder, slot)
 			local moved = math.min(amount, stack - count)
-			if slotId == target and moved > 0 then
-				Inventory.Write(holder, slot, id, count + moved, durability)
+			if slotId == target and moved > 0 and (slotId == "" or Inventory.IsSpoiled(id, oldExpire) == Inventory.IsSpoiled(id, expire)) then
+				local mixed = if expire and oldExpire then (expire * moved + oldExpire * count) / (moved + count) else expire
+				Inventory.Write(holder, slot, id, count + moved, durability, mixed)
 				amount -= moved
 			end
 		end
@@ -192,22 +274,84 @@ function Inventory.Add(holder: Instance, id: string, amount: number, durability:
 	return amount
 end
 
+-- 정돈: 나뉘어 있는 같은 아이템을 한 칸에 모으고, 아이템 목록의 순서대로 앞 칸부터 채움. 빈칸은 뒤로 감
+-- 내구도나 남은 횟수가 있는 것은 합치지 않고 많이 남은 것부터 놓음. 시작 재료처럼 한도를 넘게 담긴 칸은 나누지 않음
+function Inventory.Sort(holder: Instance)
+	local entries: { { Id: string, Count: number, Durability: number?, Expire: number? } } = {}
+	local foods: { [string]: { { Count: number, Expire: number } } } = {} -- 합칠 음식. 내구도가 비슷한 것끼리 모음
+	local loose: { [string]: number } = {} -- 합칠 아이템의 개수
+	local capacity = Inventory.GetCapacity(holder)
+	for slot = 1, capacity do
+		local id, count, durability, expire = Inventory.Read(holder, slot)
+		if id == "" then
+			continue
+		elseif durability or not order[id] or count >= getStack(holder, id) then
+			table.insert(entries, { Id = id, Count = count, Durability = durability, Expire = expire })
+		elseif expire then
+			foods[id] = foods[id] or {}
+			table.insert(foods[id], { Count = count, Expire = expire })
+		else
+			loose[id] = (loose[id] or 0) + count
+		end
+	end
+	for id, total in loose do
+		local stack = getStack(holder, id)
+		while total > 0 do
+			table.insert(entries, { Id = id, Count = math.min(total, stack), Durability = nil })
+			total -= stack
+		end
+	end
+	for id, piles in foods do
+		table.sort(piles, function(a, b)
+			return a.Expire < b.Expire
+		end)
+		local stack = getStack(holder, id)
+		local current: any = nil -- 지금 채우는 칸
+		for _, pile in piles do
+			while pile.Count > 0 do
+				if not current or current.Count >= stack or Inventory.IsSpoiled(id, current.Expire) ~= Inventory.IsSpoiled(id, pile.Expire) then
+					current = { Id = id, Count = 0, Expire = 0 }
+					table.insert(entries, current)
+				end
+				local moved = math.min(pile.Count, stack - current.Count)
+				current.Expire = (current.Expire * current.Count + pile.Expire * moved) / (current.Count + moved)
+				current.Count += moved
+				pile.Count -= moved
+			end
+		end
+	end
+	table.sort(entries, function(a, b)
+		if a.Id ~= b.Id then
+			return (order[a.Id] or math.huge) < (order[b.Id] or math.huge)
+		elseif a.Count ~= b.Count then
+			return a.Count > b.Count
+		elseif a.Durability ~= b.Durability then
+			return (a.Durability or 0) > (b.Durability or 0)
+		end
+		return (a.Expire or 0) > (b.Expire or 0)
+	end)
+	for slot = 1, capacity do
+		local entry = entries[slot]
+		Inventory.Write(holder, slot, if entry then entry.Id else "", if entry then entry.Count else 0, if entry then entry.Durability else nil, if entry then entry.Expire else nil)
+	end
+end
+
 -- 이 아이템을 몇 개까지 더 넣을 수 있는지
 function Inventory.GetRoom(holder: Instance, id: string): number
 	local stack = getStack(holder, id)
 	local room = 0
 	for slot = 1, Inventory.GetCapacity(holder) do
-		local slotId, count = Inventory.Read(holder, slot)
-		room += if slotId == "" or slotId == id then math.max(0, stack - count) else 0 -- 시작 재료처럼 한도를 넘게 담긴 칸은 0
+		local slotId, count, _, expire = Inventory.Read(holder, slot)
+		room += if slotId == "" or (slotId == id and not Inventory.IsSpoiled(id, expire)) then math.max(0, stack - count) else 0 -- 시작 재료처럼 한도를 넘게 담긴 칸은 0
 	end
 	return room
 end
 
--- 빼기: 뒤쪽 칸부터. 가진 개수가 충분한지는 Count 로 먼저 확인
+-- 빼기: 뒤쪽 칸부터. 못쓰게 된 음식은 건너뜀. 가진 개수가 충분한지는 Count 로 먼저 확인
 function Inventory.Remove(holder: Instance, id: string, amount: number)
 	for slot = Inventory.GetCapacity(holder), 1, -1 do
-		local slotId, count = Inventory.Read(holder, slot)
-		if slotId == id and amount > 0 then
+		local slotId, count, _, expire = Inventory.Read(holder, slot)
+		if slotId == id and amount > 0 and not Inventory.IsSpoiled(id, expire) then
 			local taken = math.min(amount, count)
 			Inventory.Write(holder, slot, id, count - taken)
 			amount -= taken

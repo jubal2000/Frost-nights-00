@@ -13,6 +13,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local BuildCatalog = require(ReplicatedStorage:WaitForChild("BuildCatalog"))
 local ContainerBuilder = require(script.Parent:WaitForChild("ContainerBuilder"))
+local DryingService = require(script.Parent:WaitForChild("DryingService"))
 local StaminaService = require(script.Parent:WaitForChild("StaminaService"))
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
 local LandscapeBuilder = require(script.Parent:WaitForChild("LandscapeBuilder"))
@@ -25,7 +26,7 @@ local PropService = {}
 
 local WOOD, PLANKS, GLASS = Enum.Material.Wood, Enum.Material.WoodPlanks, Enum.Material.Glass
 local LIGHT_WOOD, DARK_WOOD = Color3.fromRGB(142, 106, 74), Color3.fromRGB(70, 50, 38)
-local CARRY_SCALE = { Window = 0.75, Table = 0.65, Chair = 0.85, Bed = 0.5, Cabinet = 0.55, Drawers = 0.65, Chest = 0.7 } -- 들었을 때의 크기
+local CARRY_SCALE = { Window = 0.75, Table = 0.65, Chair = 0.85, Bed = 0.5, Cabinet = 0.55, Drawers = 0.65, Chest = 0.7, DryingRack = 0.6 } -- 들었을 때의 크기
 local BED_LOOKS = { -- 침대 등급별 담요의 색과 두께, 매트의 색
 	{ Blanket = Color3.fromRGB(96, 62, 58), Thick = 0.2, Mattress = Color3.fromRGB(196, 188, 172) },
 	{ Blanket = Color3.fromRGB(78, 112, 84), Thick = 0.28, Mattress = Color3.fromRGB(206, 200, 186) },
@@ -37,8 +38,8 @@ local BED_TOP = 1.7 -- 침대 매트 윗면의 높이
 local CHAIR_TOP = 1.8 -- 의자 앉는 판 윗면의 높이
 local CARRY_OFFSET = CFrame.new(0, -1, -2.4) * CFrame.Angles(0, math.pi, 0) -- 몸통에서 물건 바닥까지. 앞면이 나를 향함
 
--- State: 수납 가구의 내용물 (다른 물건은 nil)
-type State = { Slots: { string }, Checked: boolean, InRuin: boolean }
+-- State: 수납 가구의 내용물 (다른 물건은 nil). Dry: 건조대의 칸마다 남은 날 (속성 이름 → 값)
+type State = { Slots: { string }, Checked: boolean, InRuin: boolean, Dry: { [string]: any } }
 type Carried = { Id: string, Model: Model, State: State?, From: CFrame }
 
 local folder = Instance.new("Folder")
@@ -58,13 +59,14 @@ local carried: { [Player]: Carried } = {}
 local prying: { [Player]: boolean } = {} -- 망치로 떼고 있는 중
 
 -- MainGameServer 가 시작할 때 넣어 주는 것
---   Containers: 열 수 있는 가구 목록, OnOpen: 가구를 열 때, CanUse: 지금 움직일 수 있는지, EmptyHands: 손에 든 장비 내리기, UseHammer: 망치를 한 번 써서 닳게 함
+--   Containers: 열 수 있는 가구 목록, OnOpen: 가구를 열 때, CanUse: 지금 움직일 수 있는지, EmptyHands: 손에 든 장비 내리기, UseHammer: 망치를 한 번 써서 닳게 함, OnTableGone: 테이블이 있던 자리에서 없어졌을 때
 type Handlers = {
 	Containers: { [Model]: boolean },
 	OnOpen: (Player, Model) -> (),
 	CanUse: (Player) -> boolean,
 	EmptyHands: (Player) -> (),
 	UseHammer: (Player) -> (),
+	OnTableGone: (CFrame) -> (),
 }
 local handlers: Handlers
 function PropService.Setup(newHandlers: Handlers)
@@ -204,10 +206,16 @@ local function spawnProp(id: string, frame: CFrame, state: State?, isFixed: bool
 			for slot, value in state.Slots do
 				model:SetAttribute("Slot" .. slot, value)
 			end
+			for name, value in state.Dry do
+				model:SetAttribute(name, value)
+			end
 			model:SetAttribute("InRuin", state.InRuin)
 			model:SetAttribute("Checked", state.Checked)
 		end
 		handlers.Containers[model] = true
+		if DryingService.IsRack(model) then
+			DryingService.Watch(model)
+		end
 	end
 	prompt.Parent = main
 	if getKind(id) == "Bed" then
@@ -222,19 +230,28 @@ local function readState(model: Model): State?
 	if not GameConfig.Containers.Kinds[props[model]] then
 		return nil
 	end
-	local slots = {}
+	local slots, dry = {}, {}
+	for name, value in model:GetAttributes() do
+		if string.match(name, "^DryLeft%d") or string.match(name, "^Keep%d") then
+			dry[name] = value
+		end
+	end
 	for slot = 1, Inventory.GetCapacity(model) do
 		slots[slot] = model:GetAttribute("Slot" .. slot) or ""
 	end
-	return { Slots = slots, Checked = model:GetAttribute("Checked") == true, InRuin = model:GetAttribute("InRuin") == true }
+	return { Slots = slots, Checked = model:GetAttribute("Checked") == true, InRuin = model:GetAttribute("InRuin") == true, Dry = dry }
 end
 
 local function removeProp(model: Model)
+	local tableFrame = if props[model] == "Table" then model:GetPivot() else nil
 	props[model] = nil
 	fixed[model] = nil
 	homeOf[model] = nil
 	handlers.Containers[model] = nil
 	model:Destroy()
+	if tableFrame then
+		handlers.OnTableGone(tableFrame) -- 위에 놓여 있던 물건을 바닥으로 내림
+	end
 end
 
 local function getParams(ignored: Instance?): RaycastParams
@@ -418,7 +435,18 @@ function take(player: Player, model: Model)
 	end
 end
 
--- 플레이어 앞 바닥에 새로 놓음 (창문 달린 벽을 철거했을 때)
+-- 아침마다: 놓여 있는 건조대에 걸린 것을 말림 (들고 다니는 동안에는 마르지 않음). 돌려주는 값: 새로 다 마른 개수
+function PropService.NewDay(): number
+	local done = 0
+	for model, id in props do
+		if id == DryingService.Kind then
+			done += DryingService.Age(model)
+		end
+	end
+	return done
+end
+
+-- 플레이어 앞 바닥에 새로 놓음 (창문 달린 벽을 철거했을 때, 건조대를 만들었을 때)
 function PropService.Place(id: string, from: CFrame)
 	spawnProp(id, findPlace(from))
 end
@@ -466,7 +494,7 @@ end
 
 -- 원래 자리에 놓음. id 를 생략하면 자리에 적힌 가구를 놓고, 침대는 등급을 새로 뽑음
 local function placeHome(home: Home, state: State?, isFixed: boolean?, id: string?)
-	local model = spawnProp(id or (if home.Id == "Bed" then pickBed() else home.Id), home.Frame, state or { Slots = {}, Checked = false, InRuin = true }, isFixed)
+	local model = spawnProp(id or (if home.Id == "Bed" then pickBed() else home.Id), home.Frame, state or { Slots = {}, Checked = false, InRuin = true, Dry = {} }, isFixed)
 	model:SetAttribute("Bonus", home.Bonus)
 	home.Model, homeOf[model] = model, home
 end

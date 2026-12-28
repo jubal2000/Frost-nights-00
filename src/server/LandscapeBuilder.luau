@@ -238,6 +238,19 @@ local function getPaint(x: number, z: number): Enum.Material?
 	return nil
 end
 
+-- 바위지대의 재질. 풀과 부들이 자라지 않음 (클라이언트의 FieldView 의 ROCKY 와 같게)
+local ROCKY: { [Enum.Material]: boolean } = { [ROCK] = true, [Enum.Material.Cobblestone] = true }
+
+-- 에디터로 만든 바위산 위인지 (눈 덮인 꼭대기까지 모두)
+local function isOnRockMountain(x: number, z: number): boolean
+	for _, area in terrainAreas do
+		if area.Kind == "RockMountain" and isInBox(area, x, z) and getDepth(area, x, z) > 0 then
+			return true
+		end
+	end
+	return false
+end
+
 -- 땅의 겉에 칠할 재질. steep: 옆 칸과의 경사
 local function getTop(x: number, z: number, steep: number, isIce: boolean, inland: number, isRock: boolean): Enum.Material
 	local paint = getPaint(x, z)
@@ -249,7 +262,13 @@ local function getTop(x: number, z: number, steep: number, isIce: boolean, inlan
 		return paint or ROCK -- 가파른 곳과 물가는 눈이 쌓이지 않음
 	end
 	local cover = getCover(x, z)
-	return if cover == SNOW and paint then paint else cover -- 밭은 칠한 바닥보다 위
+	if cover == GRASS and isOnRockMountain(x, z) then
+		return paint or SNOW -- 바위산은 꼭대기에도 풀이 나지 않음
+	end
+	if paint and (cover == SNOW or (cover == GRASS and ROCKY[paint])) then
+		return paint -- 칠한 바위에는 풀이 나지 않음
+	end
+	return cover -- 밭은 칠한 바닥보다 위
 end
 
 -- 에디터로 만든 물의 수면 높이. 물이 없는 곳이면 nil. height: 그 자리의 땅 높이
@@ -1096,26 +1115,80 @@ for _, site in GameConfig.Coast.Sites do
 	table.insert(coastSites, { Kind = site.Kind, Frame = CFrame.lookAt(center, center - toSea) })
 end
 
+-- 실제로 만들어진 땅(바다면 밑바닥)의 자리와 물의 깊이. 물이 없으면 깊이는 0, 지형이 아직 없으면 nil
+local function probeShore(x: number, z: number): (Vector3?, number)
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Include
+	params.FilterDescendantsInstances = { workspace.Terrain }
+	local from, down = Vector3.new(x, 400, z), Vector3.new(0, -600, 0)
+	local top = workspace:Raycast(from, down, params)
+	if not top or top.Material ~= WATER then
+		return if top then top.Position else nil, 0
+	end
+	params.IgnoreWater = true
+	local bed = workspace:Raycast(from, down, params)
+	return if bed then bed.Position else nil, if bed then top.Position.Y - bed.Position.Y else math.huge
+end
+
+-- 섬 가운데에서 angle 방향의 해안. offset: 해안선에서 바다 쪽으로 떨어진 거리 (음수면 육지 쪽). 돌려주는 값은 probeShore 와 같음
+function LandscapeBuilder.GetShore(angle: number, offset: number): (Vector3?, number)
+	local point = getCoastPoint(angle, offset)
+	return probeShore(point.X, point.Z)
+end
+
 -- 바닷가를 따라 두르는 보이지 않는 벽. 사람은 발목이 잠기는 곳까지만 갈 수 있음
+-- 처음에는 해안선을 계산해서 세우고, 지형을 다 만든 뒤 fitSeaWall 이 실제 물의 깊이에 맞춰 옮김
+local WALL_COUNT, WALL_THICK = 800, 4
+local seaWalls: { Part } = {}
+local function placeSeaWalls(points: { Vector3 }) -- points: 벽의 안쪽 면이 지나는 자리
+	for i, wall in seaWalls do
+		local from, to = points[i], points[i % WALL_COUNT + 1]
+		local frame = CFrame.lookAt((from + to) / 2, to)
+		local outward = if frame.RightVector:Dot(frame.Position - Vector3.new(CENTER.X, 0, CENTER.Z)) > 0 then 1 else -1
+		wall.Size = Vector3.new(WALL_THICK, 260, (to - from).Magnitude + 1)
+		wall.CFrame = frame * CFrame.new(outward * WALL_THICK / 2, 110, 0)
+	end
+end
+
 local function buildSeaWall(parent: Instance)
 	local folder = Instance.new("Folder")
 	folder.Name = "SeaWall"
-	local count = 400
-	local from = getCoastPoint(0, 3)
-	for i = 1, count do
-		local to = getCoastPoint(i / count * math.pi * 2, 3)
+	local points = table.create(WALL_COUNT)
+	for i = 1, WALL_COUNT do
+		points[i] = getCoastPoint(i / WALL_COUNT * math.pi * 2, 1)
 		local wall = Instance.new("Part")
 		wall.Name = "SeaWall"
 		wall.Anchored = true
 		wall.Transparency = 1
 		wall.CanTouch = false
 		wall.CastShadow = false
-		wall.Size = Vector3.new(4, 260, (to - from).Magnitude + 5)
-		wall.CFrame = CFrame.lookAt((from + to) / 2, to) * CFrame.new(0, 110, 0)
 		wall.Parent = folder
-		from = to
+		seaWalls[i] = wall
 	end
+	placeSeaWalls(points)
 	folder.Parent = parent
+end
+
+-- 벽을 물이 발목(World.Coast.Ankle)보다 깊어지기 바로 앞으로 옮김
+local function fitSeaWall(rest: () -> ())
+	local points = table.create(WALL_COUNT)
+	for i = 1, WALL_COUNT do
+		local angle = i / WALL_COUNT * math.pi * 2
+		local direction = Vector3.new(math.cos(angle), 0, math.sin(angle))
+		local start = getCoastPoint(angle, -4) -- 육지에서 시작해 바다 쪽으로 조금씩 나아감
+		local last = start
+		for step = 0, 28 do
+			local point = start + direction * step * 0.5
+			local ground, depth = probeShore(point.X, point.Z)
+			if not ground or depth > GameConfig.World.Coast.Ankle then
+				break
+			end
+			last = point
+		end
+		points[i] = last
+		rest()
+	end
+	placeSeaWalls(points)
 end
 
 -- 바다에 떠 있는 얼음판과 빙산 (장식)
@@ -1311,6 +1384,7 @@ function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 		buildCliffRocks(rest)
 		buildSpringRocks()
 		fillOuterSea(rest)
+		fitSeaWall(rest)
 		print(string.format("[LandscapeBuilder] 지형 완성: 산 %d개, 동굴 %d개, 동굴 입구 %d개 (%.1f초)", #Config.Mountains, #caves, #mouths, os.clock() - startedAt))
 		local spots = findRockSpots(rest)
 		rockSpots = spots
@@ -1341,6 +1415,17 @@ function LandscapeBuilder.GetCaveSpot(index: number): Vector3?
 		end
 		if isGood then
 			return position
+		end
+	end
+	return nil
+end
+
+-- (x, z)가 파 놓은 동굴 안이고 설 만한 높이가 있으면 그 바닥의 높이, 아니면 nil (입구와 길은 포함하지 않음)
+function LandscapeBuilder.GetCaveFloor(x: number, z: number): number?
+	for _, cave in caves do
+		if cave.Floor and getDepth(cave.Area, x, z) > 3 then
+			local floor, ceiling, isOpening = getHollow(x, z, (getSurface(x, z)), findHollows(x, z, x, z))
+			return if floor and ceiling and not isOpening and ceiling - floor >= 6 then floor else nil
 		end
 	end
 	return nil
@@ -1696,6 +1781,17 @@ end
 function LandscapeBuilder.IsLand(x: number, z: number, allowsIce: boolean?): boolean
 	local height, isIce, inland = getSurface(x, z)
 	return (allowsIce or not isIce) and inland > 20 and not getWaterLevel(x, z, height) and not isCaveOpening(x, z)
+end
+
+-- 바위지대인지 (바위 땅, 가파른 비탈, 물가, 에디터로 칠한 바위와 돌바닥, 바위산 전체). 지형을 칠하는 것과 똑같이 칸마다 판정함
+function LandscapeBuilder.IsRocky(x: number, z: number): boolean
+	if isOnRockMountain(x, z) then
+		return true
+	end
+	local cellX, cellZ = (math.floor(x / VOXEL) + 0.5) * VOXEL, (math.floor(z / VOXEL) + 0.5) * VOXEL
+	local height, isIce, inland, isRock = getSurface(cellX, cellZ)
+	local steep = math.max(math.abs(getSurface(cellX + VOXEL, cellZ) - height), math.abs(getSurface(cellX, cellZ + VOXEL) - height)) / VOXEL
+	return ROCKY[getTop(cellX, cellZ, steep, isIce, inland, isRock)] == true
 end
 
 -- 지형을 따로 깎거나 쌓은 곳(등대 절벽, 온천, 댐과 폭포)에서 reach 안인지. 거기는 땅을 다시 채우면 망가짐

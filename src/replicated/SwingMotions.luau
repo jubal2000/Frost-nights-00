@@ -31,6 +31,17 @@ return {
 			},
 		},
 	},
+	-- 곡괭이: 머리 뒤까지 크게 들었다가 온몸으로 내려찍음
+	Pickaxe = {
+		Raise = 0.22, Strike = 0.31, Follow = 0.4, Length = 0.6,
+		Poses = {
+			{
+				{ Arm = 176, Side = -10, Elbow = 56, Wrist = 0, Lean = 16, Twist = -12 },
+				{ Arm = 56, Side = 8, Elbow = 4, Wrist = -46, Lean = -28, Twist = 12 },
+				{ Arm = 48, Side = 10, Elbow = 8, Wrist = -44, Lean = -26, Twist = 12 },
+			},
+		},
+	},
 	-- 나이프: 빠르게 옆으로 베기와 찌르기를 번갈아
 	Knife = {
 		Raise = 0.09, Strike = 0.16, Follow = 0.23, Length = 0.38,

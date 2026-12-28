@@ -8,7 +8,6 @@
 -- 플레이어 속성 (다시 들어오면 RejoinService 가 되돌림)
 --   TutorialMission(지금 임무 번호, 없으면 0), TutorialStep(단계), TutorialDetail(모은 개수 같은 진행 상황),
 --   TutorialTarget(가야 할 자리, 없으면 nil)·TutorialTargetName, TutorialRest(기력 회복을 재기 시작한 값), TutorialFact_이름(이번 임무에서 한 횟수)
---   TutorialGuideOff(추락 안내에서 "튜토리얼 보기"를 껐는지. 임무는 그대로 하고 버튼 안내만 나오지 않음)
 -- 클라이언트에는 GameEvent ("Tutorial", { Kind = "Reward", Mission } / { Kind = "Focus", Stat, From, To }) 를 보냄
 
 local DataStoreService = game:GetService("DataStoreService")
@@ -32,6 +31,7 @@ local TutorialSteps = require(ReplicatedStorage:WaitForChild("TutorialSteps"))
 
 local Config = GameConfig.Tutorial
 local FIRE_RANGE = 200 -- 이 거리 안에 타고 있는 모닥불이 있으면 그 불로 안내
+local BURNT_RANGE = 60 -- 타는 불이 없을 때, 이 거리 안에 꺼진 모닥불이 있으면 그 불을 다시 피우게 안내
 local FACT = "TutorialFact_"
 
 local TutorialService = {}
@@ -49,8 +49,16 @@ local handlers: Handlers
 local isFinished: { [number]: boolean } = {} -- UserId → 임무를 마쳤거나 건너뛰었는지
 local suitcases: { [number]: Model } = {} -- UserId → 내 여행가방
 local lastGiven: { [Player]: number } = {} -- 잃은 물건을 마지막으로 다시 준 시각
+local fireNotices: { [Player]: string } = {} -- 불이 꺼졌다고 알려 준 단계 ("임무:단계"). 불이 다시 타면 지움
+local felledTrees: { [Player]: any } = {} -- 기력 임무에서 쓰러뜨린 나무 { Position, Until(나무토막이 바닥에 떨어질 때까지) }
+local targetTrees: { [Player]: any } = {} -- 기력 임무에서 베라고 가리키는 나무
+local fireOutText: string? = nil -- 방금 판정한 단계에 필요한 불이 꺼져 있으면 임무 카드에 보일 말
 Players.PlayerRemoving:Connect(function(player)
 	lastGiven[player] = nil
+	fireNotices[player] = nil
+	felledTrees[player] = nil
+	targetTrees[player] = nil
+	WorldBuilder.ClearOwned(player.UserId) -- 다시 들어오면 새로 놓음
 end)
 
 -- 마친 기록의 저장 --------------------------------------------------------------
@@ -144,7 +152,7 @@ local function give(player: Player, id: string, count: number)
 	local item = Inventory.Items[id]
 	if item.IsGear then
 		for _, slotId in item.Slots do
-			if Inventory.GetEquipped(player, slotId) == "" then
+			if Inventory.HasSlot(player, slotId) and Inventory.GetEquipped(player, slotId) == "" then
 				Inventory.SetEquipped(player, slotId, id, item.Durability)
 				return
 			end
@@ -167,16 +175,18 @@ local function giveAgain(player: Player, id: string, count: number)
 	notify(player, string.format("%s 임무에 필요한 %s을(를) 다시 챙겼어요.", item.Icon, item.Name), "#FDE68A")
 end
 
--- 바닥에서 주울 것이 가까이에 모자라면 새로 놓음. 돌려주는 값: 가장 가까운 것의 자리와 이름
-local function findItem(root: BasePart, kind: string, missing: number): (Vector3?, string?)
+-- 바닥에서 주울 임무 재료. 그 사람만 보고 주울 수 있게 따로 놓아서, 다른 사람이 먼저 가져갈 수 없음
+-- 가까이에 모자라면 새로 놓고, 멀리 두고 온 것은 치움. 돌려주는 값: 가장 가까운 것의 자리와 이름
+local function findItem(player: Player, root: BasePart, kind: string, missing: number): (Vector3?, string?)
 	if missing <= 0 then
 		return nil, nil
 	end
 	local wanted = math.min(missing, 5)
-	local count, nearest = WorldBuilder.FindPickups(kind, root.Position, Config.SearchRange)
+	local count, nearest = WorldBuilder.FindPickups(kind, root.Position, Config.SearchRange, player.UserId)
 	if count < wanted then
-		WorldBuilder.PlaceNear(kind, wanted - count, root.Position, Config.PlaceRange, handlers.OnGather)
-		count, nearest = WorldBuilder.FindPickups(kind, root.Position, Config.SearchRange)
+		WorldBuilder.ClearOwned(player.UserId, kind, root.Position, Config.SearchRange)
+		WorldBuilder.PlaceNear(kind, wanted - count, root.Position, Config.PlaceRange, handlers.OnGather, player.UserId)
+		count, nearest = WorldBuilder.FindPickups(kind, root.Position, Config.SearchRange, player.UserId)
 	end
 	return nearest, Inventory.Items[kind].Name
 end
@@ -192,16 +202,30 @@ local function getAnimalTarget(animal: any): (Vector3?, string?)
 	if not animal then
 		return nil, nil
 	end
-	return animal.Position + Vector3.new(0, animal.Height, 0), AnimalService.GetName(animal)
+	return animal.Position + Vector3.new(0, animal.Height, 0), (if animal.Dead then "쓰러진 " else "") .. AnimalService.GetName(animal) -- 잡은 것과 살아 있는 것의 안내가 다름 (TutorialSteps 의 TargetName)
 end
 
--- 타고 있는 모닥불의 자리. 없으면 다시 피울 땔감을 찾아 줌
+-- 타고 있는 모닥불의 자리. 없으면 꺼졌다고 알리고, 모자란 나무토막 → 꺼진 모닥불 순서로 찾아 줌 (둘 다 없으면 새로 피우면 됨)
+-- 이름은 TutorialSteps 의 withFire 와 맞춤
 local function findFire(player: Player, root: BasePart): (Vector3?, string?)
 	local fire = CampBuilder.FindNearest(root.Position, FIRE_RANGE)
 	if fire then
+		fireNotices[player] = nil
 		return fire, "모닥불"
 	end
-	return findItem(root, "Wood", GameConfig.Camp.Fire.Wood - Inventory.Count(player, "Wood"))
+	local burnt = CampBuilder.FindBurnt(root.Position, BURNT_RANGE)
+	local need, count = if burnt then CampBuilder.GetMissingWood(burnt) else GameConfig.Camp.Fire.Wood, Inventory.Count(player, "Wood")
+	fireOutText = string.format("🔥 모닥불이 꺼졌어요%s", if need > 0 then string.format(" · 나무토막 %d/%d", math.min(count, need), need) else "")
+	local key = getMission(player) .. ":" .. player:GetAttribute("TutorialStep")
+	if fireNotices[player] ~= key then
+		fireNotices[player] = key
+		notify(player, if need > 0 then string.format("🔥 모닥불이 꺼졌어요! 나무토막 %d개로 다시 피우세요.", need) else "🔥 모닥불이 꺼졌어요! 다시 피우세요.", "#FDBA74")
+	end
+	local target, name = findItem(player, root, "Wood", need - count)
+	if not target and burnt then
+		return burnt.Position, "꺼진 모닥불"
+	end
+	return target, name
 end
 
 local function isWearing(player: Player, slotId: string): boolean
@@ -212,7 +236,7 @@ end
 local function pickClothes(slotId: string): string?
 	local choices = {}
 	for id, item in Inventory.Items do
-		if item.Tier == Config.SuitcaseTier and not item.IsGear and item.Slots and table.find(item.Slots, slotId) then
+		if item.Tier == Config.SuitcaseTier and not item.IsGear and not item.Quality and item.Slots and table.find(item.Slots, slotId) then
 			table.insert(choices, id)
 		end
 	end
@@ -283,45 +307,40 @@ local function costProgress(player: Player, recipeId: string): string
 	return table.concat(parts, " · ")
 end
 
--- 활과 화살 가운데 아직 만들지 않은 것에 드는 재료
-local BOW_ITEMS = { "Branch", "Cloth", "Feather" }
-local function getBowCost(player: Player): { [string]: number }
-	local need = { Branch = 0, Cloth = 0, Feather = 0 }
-	for _, id in { "Bow", "Arrow" } do
-		if getFact(player, "Craft_" .. id) == 0 then
-			for _, entry in RecipeCatalog.ById[id].Cost do
-				need[entry[1]] += entry[2]
-			end
-		end
+-- 활이나 화살(id)의 재료를 모두 모았는지. 이미 만들었으면 마친 것으로 봄
+local BOW_ITEMS = { "Branch", "DriedSinew", "Feather" }
+local function checkMaterials(player: Player, root: BasePart, id: string): (boolean, string?, Vector3?, string?)
+	if getFact(player, "Craft_" .. id) > 0 then
+		return true
 	end
-	return need
-end
-
-local function checkBow(player: Player, root: BasePart): (boolean, string?, Vector3?, string?)
-	local need = getBowCost(player)
+	local need = { Branch = 0, DriedSinew = 0, Feather = 0 }
+	for _, entry in RecipeCatalog.ById[id].Cost do
+		need[entry[1]] += entry[2]
+	end
 	local parts, isDone = {}, true
-	for _, id in BOW_ITEMS do
-		if need[id] > 0 then
-			local count = Inventory.Count(player, id)
-			isDone = isDone and count >= need[id]
-			table.insert(parts, progress(Inventory.Items[id].Name, count, need[id]))
+	for _, material in BOW_ITEMS do
+		if need[material] > 0 then
+			local count = Inventory.Count(player, material)
+			isDone = isDone and count >= need[material]
+			table.insert(parts, progress(Inventory.Items[material].Name, count, need[material]))
 		end
 	end
 	if isDone then
 		return true
 	end
 	local detail = table.concat(parts, " · ")
-	if Inventory.Count(player, "Cloth") < need.Cloth then
-		giveAgain(player, "Cloth", 1)
+	local sinews = Inventory.Count(player, "DriedSinew")
+	if sinews < need.DriedSinew then
+		giveAgain(player, "DriedSinew", need.DriedSinew - sinews)
 	end
-	local target, name = findItem(root, "Branch", need.Branch - Inventory.Count(player, "Branch"))
+	local target, name = findItem(player, root, "Branch", need.Branch - Inventory.Count(player, "Branch"))
 	if target then
 		return false, detail, target, name
 	end
 	if Inventory.Count(player, "Feather") < need.Feather then
 		local animal = findAnimal(root, "Pheasant", true)
 		if animal and not animal.Dead and Inventory.Count(player, "Stone") == 0 then
-			target, name = findItem(root, "Stone", 3)
+			target, name = findItem(player, root, "Stone", 3)
 			if target then
 				return false, detail, target, name
 			end
@@ -331,61 +350,31 @@ local function checkBow(player: Player, root: BasePart): (boolean, string?, Vect
 	return false, detail
 end
 
--- 아직 짓지 않은 것과 거기에 드는 땔감
-local HOUSE = {
-	{ Id = "Floor", Name = "바닥", Kinds = { "Floor" }, Goal = Config.Floors },
-	{ Id = "Wall", Name = "벽", Kinds = { "Wall", "StoneWall", "WindowWall", "StoneWindow" }, Goal = 1 },
-	{ Id = "DoorWall", Name = "문", Kinds = { "DoorWall", "StoneDoor" }, Goal = 1 },
-	{ Id = "Roof", Name = "지붕", Kinds = { "Roof" }, Goal = 1 },
-}
-local function getBuilt(player: Player, part: any): number
-	local count = 0
-	for _, id in part.Kinds do
-		count += getFact(player, "Built_" .. id)
-	end
-	return count
-end
-local function getHouseWood(player: Player): number
-	local wood = 0
-	for _, part in HOUSE do
-		local left = math.max(0, part.Goal - getBuilt(player, part))
-		for _, entry in BuildCatalog.GetCost(BuildCatalog.ById[part.Id], SkillCatalog.GetLevel(player, "Build"), false) do
-			wood += if entry[1] == "Wood" then entry[2] * left else 0
-		end
-	end
-	return wood
-end
-local function checkBuilt(player: Player, root: BasePart, first: number, last: number): (boolean, string?, Vector3?, string?)
-	local parts, isDone = {}, true
-	for index = first, last do
-		local part = HOUSE[index]
-		local count = getBuilt(player, part)
-		isDone = isDone and count >= part.Goal
-		table.insert(parts, progress(part.Name, count, part.Goal))
-	end
-	if isDone then
+-- 만들었는지. 재료를 다른 데 썼으면 다시 모으게 자리를 알려 줌
+local function checkCraft(player: Player, root: BasePart, id: string): (boolean, string?, Vector3?, string?)
+	if getFact(player, "Craft_" .. id) > 0 then
 		return true
 	end
-	if not ownsGear(player, "Hammer") then
-		giveAgain(player, "Hammer", 1)
-	end
-	-- 남은 것을 지을 땔감이 모자랄 때만 땔감 자리를 알려 줌
-	local wood, count = getHouseWood(player), Inventory.Count(player, "Wood")
-	table.insert(parts, progress("땔감", count, wood))
-	return false, table.concat(parts, " · "), findItem(root, "Wood", wood - count)
+	local _, detail, target, name = checkMaterials(player, root, id)
+	return false, detail or costProgress(player, id), target, name
 end
 
-local function checkSpot(kind: string): Check
-	return function(player, root)
-		if getFact(player, "Spot_" .. kind) > 0 then
-			return true
+-- 건축 임무: 바닥 하나에 드는 나무토막과, 사람마다 임무로 놓은 바닥
+local builtFloors: { [Player]: Model } = {}
+Players.PlayerRemoving:Connect(function(player)
+	builtFloors[player] = nil
+end)
+local function getFloorWood(player: Player): number
+	for _, entry in BuildCatalog.GetCost(BuildCatalog.ById.Floor, SkillCatalog.GetLevel(player, "Build"), false) do
+		if entry[1] == "Wood" then
+			return entry[2]
 		end
-		if not ownsGear(player, "Rifle") then
-			giveAgain(player, "Rifle", 1)
-		elseif Inventory.Count(player, "Bullet") == 0 then
-			giveAgain(player, "Bullet", 5)
-		end
-		return false, nil, getAnimalTarget(findAnimal(root, kind, false))
+	end
+	return 0
+end
+local function keepHammer(player: Player)
+	if not ownsGear(player, "Hammer") then
+		giveAgain(player, "Hammer", 1)
 	end
 end
 
@@ -407,7 +396,7 @@ local LOGIC: { { Check } } = {
 		function(player, root)
 			local need, count = 2, Inventory.Count(player, "Branch")
 			local isDone = count >= need or Inventory.Count(player, "Splint") > 0 or not player:GetAttribute("Fracture")
-			return isDone, progress("나뭇가지", count, need), findItem(root, "Branch", need - count)
+			return isDone, progress("나뭇가지", count, need), findItem(player, root, "Branch", need - count)
 		end,
 		function(player, root)
 			if Inventory.Count(player, "Splint") > 0 or not player:GetAttribute("Fracture") then
@@ -416,7 +405,7 @@ local LOGIC: { { Check } } = {
 			if Inventory.Count(player, "Cloth") == 0 then
 				giveAgain(player, "Cloth", 1)
 			end
-			return false, costProgress(player, "Splint"), findItem(root, "Branch", 2 - Inventory.Count(player, "Branch"))
+			return false, costProgress(player, "Splint"), findItem(player, root, "Branch", 2 - Inventory.Count(player, "Branch"))
 		end,
 		function(player)
 			if not player:GetAttribute("Fracture") then
@@ -443,27 +432,13 @@ local LOGIC: { { Check } } = {
 	},
 	{ -- 4 불
 		function(player, root)
-			local goal, count = GameConfig.Camp.Fire.Wood + Config.FeedWood, Inventory.Count(player, "Wood")
-			local target, name = findItem(root, "Wood", goal - count)
-			return count >= goal or getFact(player, "Fire") > 0, progress("땔감", count, goal), target, name
+			local goal, count = GameConfig.Camp.Fire.Wood, Inventory.Count(player, "Wood")
+			local target, name = findItem(player, root, "Wood", goal - count)
+			return count >= goal or getFact(player, "Fire") > 0, progress("나무토막", count, goal), target, name
 		end,
 		function(player, root)
 			local goal, count = GameConfig.Camp.Fire.Wood, Inventory.Count(player, "Wood")
-			return getFact(player, "Fire") > 0, progress("땔감", count, goal), findItem(root, "Wood", goal - count)
-		end,
-		function(player, root)
-			if getFact(player, "Feed") > 0 then
-				return true
-			end
-			local count = Inventory.Count(player, "Wood")
-			if not CampBuilder.FindNearest(root.Position, FIRE_RANGE) then -- 불이 꺼져서 다시 피워야 함
-				return false, progress("땔감", count, GameConfig.Camp.Fire.Wood), findFire(player, root)
-			end
-			local detail = progress("땔감", count, Config.FeedWood)
-			if count < Config.FeedWood then
-				return false, detail, findItem(root, "Wood", Config.FeedWood)
-			end
-			return false, detail, findFire(player, root)
+			return getFact(player, "Fire") > 0, progress("나무토막", count, goal), findItem(player, root, "Wood", goal - count)
 		end,
 	},
 	{ -- 5 요리
@@ -472,7 +447,7 @@ local LOGIC: { { Check } } = {
 			if count >= goal or getFact(player, "Craft_MushroomStirFry") > 0 then
 				return true
 			end
-			return false, progress("식용버섯", count, goal), findItem(root, "EdibleMushroom", goal - count)
+			return false, progress("식용버섯", count, goal), findItem(player, root, "EdibleMushroom", goal - count)
 		end,
 		function(player, root)
 			if getFact(player, "Craft_MushroomStirFry") > 0 then
@@ -480,7 +455,7 @@ local LOGIC: { { Check } } = {
 			elseif Inventory.Count(player, "FryingPan") == 0 then
 				giveAgain(player, "FryingPan", 1)
 			end
-			local target, name = findItem(root, "EdibleMushroom", RecipeCatalog.ById.MushroomStirFry.Cost[1][2] - Inventory.Count(player, "EdibleMushroom"))
+			local target, name = findItem(player, root, "EdibleMushroom", RecipeCatalog.ById.MushroomStirFry.Cost[1][2] - Inventory.Count(player, "EdibleMushroom"))
 			local detail = costProgress(player, "MushroomStirFry")
 			if target then
 				return false, detail, target, name
@@ -503,7 +478,37 @@ local LOGIC: { { Check } } = {
 			elseif not ownsGear(player, "Axe") then
 				giveAgain(player, "Axe", 1)
 			end
-			return false, nil, WorldBuilder.FindNearestTree(root.Position), "나무"
+			-- 처음 정한 나무를 계속 가리킴. 다른 사람이 먼저 베었을 때만 가까운 다른 나무로 바꿈
+			local tree = targetTrees[player]
+			if not tree or not WorldBuilder.IsStanding(tree) then
+				tree = WorldBuilder.FindNearestTree(root.Position)
+				targetTrees[player] = tree
+			end
+			return false, nil, if tree then tree.Home.Position else nil, "나무"
+		end,
+		function(player, root)
+			if getFact(player, "Feed") > 0 then
+				return true
+			end
+			local goal, count = Config.FeedWood, Inventory.Count(player, "Wood")
+			if not CampBuilder.FindNearest(root.Position, FIRE_RANGE) then -- 불이 꺼졌으면 다시 피울 것까지
+				local burnt = CampBuilder.FindBurnt(root.Position, BURNT_RANGE)
+				goal += if burnt then CampBuilder.GetMissingWood(burnt) else GameConfig.Camp.Fire.Wood
+			end
+			local detail = progress("나무토막", count, goal)
+			if count >= goal then
+				return false, detail, findFire(player, root)
+			end
+			-- 쓰러진 나무에서 나온 나무토막부터 (다른 사람도 주울 수 있음). 없으면 새로 놓음
+			local _, dropped = WorldBuilder.FindPickups("Wood", root.Position, Config.SearchRange)
+			local felled = felledTrees[player]
+			if not dropped and felled and os.clock() < felled.Until then
+				dropped = felled.Position -- 나무가 쓰러지는 중이라 나무토막이 아직 바닥에 없음
+			end
+			if dropped then
+				return false, detail, dropped, Inventory.Items.Wood.Name
+			end
+			return false, detail, findItem(player, root, "Wood", goal - count)
 		end,
 		function(player, root)
 			local stamina = player:GetAttribute("Stamina") or 0
@@ -517,14 +522,18 @@ local LOGIC: { { Check } } = {
 			return false, string.format("기력 %d/%d", stamina, math.ceil(goal)), target, name
 		end,
 	},
-	{ checkBow, -- 7 활
+	{ -- 7 활을 먼저, 그다음 화살
 		function(player, root)
-			local bow, arrow = getFact(player, "Craft_Bow"), getFact(player, "Craft_Arrow")
-			if bow > 0 and arrow > 0 then
-				return true
-			end
-			local _, _, target, name = checkBow(player, root) -- 재료를 다른 데 썼으면 다시 모으게
-			return false, progress("활", bow, 1) .. " · " .. progress("화살", arrow, 1), target, name
+			return checkMaterials(player, root, "Bow")
+		end,
+		function(player, root)
+			return checkCraft(player, root, "Bow")
+		end,
+		function(player, root)
+			return checkMaterials(player, root, "Arrow")
+		end,
+		function(player, root)
+			return checkCraft(player, root, "Arrow")
 		end,
 	},
 	{ -- 8 사냥
@@ -556,27 +565,41 @@ local LOGIC: { { Check } } = {
 			if getFact(player, "Cook_Meat") > 0 then
 				return true
 			end
-			local target, name = findItem(root, "Meat", 1 - Inventory.Count(player, "Meat"))
+			local target, name = findItem(player, root, "Meat", 1 - Inventory.Count(player, "Meat"))
 			if target then
 				return false, nil, target, name
 			end
 			return false, nil, findFire(player, root)
 		end,
 	},
-	{ checkSpot("Wolf"), checkSpot("Bear") }, -- 9 늑대와 곰
-	{ -- 10 건축
+	{ -- 9 건축
 		function(player, root)
-			local goal, count = getHouseWood(player), Inventory.Count(player, "Wood")
-			if count >= goal then
+			local goal, count = getFloorWood(player), Inventory.Count(player, "Wood")
+			if count >= goal or getFact(player, "Built_Floor") > 0 then
 				return true
 			end
-			return false, progress("땔감", count, goal), findItem(root, "Wood", goal - count)
+			return false, progress("나무토막", count, goal), findItem(player, root, "Wood", goal - count)
 		end,
 		function(player, root)
-			return checkBuilt(player, root, 1, 1)
+			if getFact(player, "Built_Floor") > 0 then
+				return true
+			end
+			keepHammer(player)
+			local goal, count = getFloorWood(player), Inventory.Count(player, "Wood")
+			return false, progress("나무토막", count, goal), findItem(player, root, "Wood", goal - count)
 		end,
 		function(player, root)
-			return checkBuilt(player, root, 2, 4)
+			local floor = builtFloors[player]
+			if getFact(player, "Removed_Floor") > 0 or (floor and not floor.Parent) then
+				return true -- 다른 사람이 먼저 부쉈어도 넘어감
+			end
+			keepHammer(player)
+			-- 놓은 바닥에서 멀어졌을 때만 자리를 알려 줌
+			local position = floor and floor:GetPivot().Position
+			if position and ((position - root.Position) * Vector3.new(1, 0, 1)).Magnitude > BuildCatalog.Reach then
+				return false, nil, position, "바닥"
+			end
+			return false
 		end,
 	},
 }
@@ -588,11 +611,15 @@ local function setMission(player: Player, mission: number)
 			player:SetAttribute(name, nil)
 		end
 	end
+	targetTrees[player] = nil
 	player:SetAttribute("TutorialRest", nil)
 	player:SetAttribute("TutorialTarget", nil)
 	player:SetAttribute("TutorialDetail", "")
 	player:SetAttribute("TutorialStep", 1)
 	player:SetAttribute("TutorialMission", mission)
+	if mission == 0 then
+		WorldBuilder.ClearOwned(player.UserId) -- 줍지 않고 남은 임무 재료
+	end
 end
 
 local function giveReward(player: Player, mission: number)
@@ -623,6 +650,7 @@ local function evaluate(player: Player)
 		return
 	end
 	local step = player:GetAttribute("TutorialStep") or 1
+	fireOutText = nil
 	local isDone, detail, target, name = LOGIC[mission][step](player, root)
 	if isDone then
 		if step >= #LOGIC[mission] then
@@ -634,7 +662,7 @@ local function evaluate(player: Player)
 		end
 		return
 	end
-	player:SetAttribute("TutorialDetail", detail or "")
+	player:SetAttribute("TutorialDetail", fireOutText or detail or "")
 	player:SetAttribute("TutorialTargetName", name or "")
 	player:SetAttribute("TutorialTarget", target)
 end
@@ -663,20 +691,53 @@ function TutorialService.Fact(player: Player, name: string)
 	end
 end
 
+-- 부품을 다 지었을 때와 철거했을 때 (BuildService)
+function TutorialService.OnBuilt(player: Player, id: string, model: Model)
+	if id == "Floor" and getMission(player) > 0 then
+		builtFloors[player] = model
+	end
+	TutorialService.Fact(player, "Built_" .. id)
+end
+
+function TutorialService.OnRemoved(player: Player, id: string)
+	if isAt(player, 9, 3) then -- 바닥을 놓기 전에 부순 것은 세지 않음
+		TutorialService.Fact(player, "Removed_" .. id)
+	end
+end
+
 function TutorialService.OnCrafted(player: Player, recipeId: string)
 	TutorialService.Fact(player, "Craft_" .. recipeId)
 end
 
--- 불에 땔감을 넣었을 때. camp: 작은 모닥불이면 그 불. 임무에서 처음 넣은 모닥불은 오래 타게 함
-function TutorialService.OnFeed(player: Player, camp: any)
-	if camp and isAt(player, 4, 3) then
-		CampBuilder.AddSeconds(camp, math.max(0, Config.FireSeconds - (camp.EndsAt - os.clock())))
+local function burnLong(camp: any)
+	CampBuilder.AddSeconds(camp, math.max(0, Config.FireSeconds - CampBuilder.GetSeconds(camp)))
+end
+
+-- 불 피우기에 성공했을 때. 불 임무에서 피운 모닥불은 다음 임무들까지 쓸 수 있게 오래 타게 함
+function TutorialService.OnLit(player: Player, camp: any)
+	if isAt(player, 4) then
+		burnLong(camp)
 	end
-	TutorialService.Fact(player, "Feed")
+end
+
+-- 나무토막을 넣는 단계에서는 이미 오래 타는 불에도 넣을 수 있음 (가득 찼다고 막히지 않게)
+function TutorialService.CanOverfeed(player: Player): boolean
+	return isAt(player, 6, 2)
 end
 
 local function focus(player: Player, stat: string, from: number)
 	GameEvent:FireClient(player, "Tutorial", { Kind = "Focus", Stat = stat, From = from, To = player:GetAttribute(stat) or 0 })
+end
+
+-- 불에 나무토막을 넣었을 때. camp: 작은 모닥불이면 그 불.
+function TutorialService.OnFeed(player: Player, camp: any)
+	if not isAt(player, 6, 2) then
+		return
+	end
+	if camp then
+		burnLong(camp)
+	end
+	TutorialService.Fact(player, "Feed")
 end
 
 function TutorialService.OnEat(player: Player, id: string, before: number)
@@ -686,14 +747,21 @@ function TutorialService.OnEat(player: Player, id: string, before: number)
 	end
 end
 
--- 나무를 쓰러뜨렸을 때: 임무에서는 기력이 눈에 띄게 줄어듦
-function TutorialService.OnChop(player: Player)
+-- 나무를 쓰러뜨렸을 때: 임무에서는 기력이 눈에 띄게 줄어듦. 줄어든 기력을 바로 보여 줌
+function TutorialService.OnChop(player: Player, position: Vector3)
 	if isAt(player, 6, 1) then
 		local before = player:GetAttribute("Stamina") or 0
 		player:SetAttribute("Stamina", math.min(before, Config.ChopStamina))
+		felledTrees[player] = { Position = position, Until = os.clock() + 3 }
 		focus(player, "Stamina", before)
+		notify(player, "⚡ 나무를 하면서 기력이 감소했어요. 나무토막을 넣은 다음 불 앞에서 쉬면서 채우세요!", "#FDE68A")
 		TutorialService.Fact(player, "Chop")
 	end
+end
+
+-- 임무 중에 잡은 동물에서 항상 정해진 만큼 나오는 것의 개수. 정해진 것이 없으면 nil
+function TutorialService.GetLootCount(player: Player, animalKind: string, id: string): number?
+	return if getMission(player) == 7 and animalKind == "Pheasant" and id == "Feather" then Config.PheasantFeathers else nil
 end
 
 -- 상자에서 꺼냈을 때
@@ -703,27 +771,10 @@ function TutorialService.OnTake(player: Player, container: Instance, id: string)
 	end
 end
 
--- 조준하거나 쏜 곳에 임무의 늑대나 곰이 보이는지. 조준 중인지는 부르는 쪽에서 확인
-function TutorialService.OnSpot(player: Player, aim: any)
-	local root = handlers.GetRoot(player)
-	if not root or not isAt(player, 9) or typeof(aim) ~= "Vector3" or aim ~= aim then
-		return
-	end
-	local item = Inventory.Items[(Inventory.GetEquipped(player, player:GetAttribute("HeldSlot") or ""))]
-	if not item or item.Kind ~= "Rifle" then
-		return
-	end
-	local kind = if player:GetAttribute("TutorialStep") == 1 then "Wolf" else "Bear"
-	local origin = root.Position + Vector3.new(0, 1.5, 0)
-	if AnimalService.IsSpotted(kind, origin, aim - origin, item.Range) then
-		TutorialService.Fact(player, "Spot_" .. kind)
-	end
-end
-
 -- 임무에 쓰는 물건이라서 버리거나 분해하거나 상자에 넣을 수 없는지
 local KEPT: { { string } } = {
 	{ "FirstAidKit", "Branch", "Cloth" }, { "Branch", "Cloth", "Splint" }, {}, {}, { "FryingPan", "MushroomStirFry" },
-	{ "Axe" }, { "Bow", "Arrow" }, { "Bow", "Arrow" }, { "Rifle", "Bullet" }, { "Hammer" },
+	{ "Axe" }, { "Bow", "Arrow", "DriedSinew" }, { "Bow", "Arrow" }, { "Hammer" },
 }
 function TutorialService.IsKept(player: Player, id: string): boolean
 	local mission = getMission(player)
@@ -753,6 +804,9 @@ function TutorialService.IsSure(player: Player, id: string): boolean
 	local mission = getMission(player)
 	if id == "Fire" then
 		return mission > 0
+	end
+	if id == "Throw" then
+		return mission == 7 -- 돌로 꿩을 잡는 임무. 바꾸면 클라이언트의 ThrowAim 도
 	end
 	return (mission == 2 and id == "Splint") or (mission == 7 and (id == "Bow" or id == "Arrow"))
 end
@@ -796,26 +850,40 @@ function TutorialService.LoadRecord(player: Player, restart: ((Player) -> ())?)
 	end)
 end
 
+-- 모두 임무를 건너뛰는 설정인지. 원래의 시작 물건 없이, 임무에서 얻는 것만 가지고 시작함
+function TutorialService.IsSkipped(): boolean
+	return Config.Skip
+end
+
 -- 이번 판에 임무를 하는지. 새 판이나 처음 들어왔을 때 부름. 하지 않으면 원래의 시작 물건을 줌
 function TutorialService.IsNew(player: Player, nights: number): boolean
 	setMission(player, 0)
-	return Config.Enabled and nights == 0 and not isFinished[player.UserId]
+	return Config.Enabled and not TutorialService.IsSkipped() and nights == 0 and not isFinished[player.UserId]
 end
 
--- 가방과 옷을 모두 정한 뒤 첫 임무를 시작
-function TutorialService.Begin(player: Player)
-	local first = if RunService:IsStudio() then math.clamp(Config.StudioMission, 1, #TutorialSteps) else 1
-	player:SetAttribute("Hunger", Config.Start.Hunger)
-	if first <= 1 then
-		player:SetAttribute("HP", Config.Start.HP)
-	end
+-- first 번째 임무의 앞까지 마친 상태로 만듦 (보상을 받고, 다친 곳이 낫고, 여행가방의 옷을 입고, 만든 활과 화살을 가짐)
+local function completeBefore(player: Player, first: number)
 	player:SetAttribute("Fracture", first <= 2)
-	for mission = 1, first - 1 do -- 테스트용: 앞 임무를 마친 상태로
+	if first > 1 then
+		player:SetAttribute("HP", GameConfig.Health.Max)
+		Inventory.Remove(player, "FirstAidKit", Inventory.Count(player, "FirstAidKit")) -- 임무 1에서 쓴 것으로
+	end
+	for mission = 1, first - 1 do
 		giveReward(player, mission)
 	end
 	if first > 3 then
+		local suitcase = suitcases[player.UserId]
 		for _, slotId in Config.Start.NoClothes do
 			local id = pickClothes(slotId)
+			for slot = 1, if suitcase then Inventory.GetCapacity(suitcase) else 0 do -- 내 여행가방이 이미 있으면 거기에 든 옷을 꺼내 입음
+				local packed = Inventory.Read(suitcase, slot)
+				local item = Inventory.Items[packed]
+				if item and item.Slots and table.find(item.Slots, slotId) then
+					id = packed
+					Inventory.Write(suitcase, slot, "", 0)
+					break
+				end
+			end
 			if id then
 				Inventory.SetEquipped(player, slotId, id, Inventory.Items[id].Durability)
 			end
@@ -825,28 +893,68 @@ function TutorialService.Begin(player: Player)
 		give(player, "Bow", 1)
 		give(player, "Arrow", Config.Arrows)
 	end
+end
+
+local function startAt(player: Player, first: number)
+	completeBefore(player, first)
 	setMission(player, first)
 end
 
--- 버튼 안내를 볼지. 다시 들어와도 이어지게 서버의 속성에 적음
-function TutorialService.SetGuide(player: Player, isOn: boolean)
-	player:SetAttribute("TutorialGuideOff", not isOn)
+-- 임무를 건너뛸 때(Skip): 임무 없이, 임무를 하면서 얻는 것과 마칠 때마다 받는 보상을 모두 줌. 가방과 장착 칸을 비운 뒤에 부름
+function TutorialService.GiveAll(player: Player)
+	completeBefore(player, #TutorialSteps + 1)
 end
 
--- 남은 임무를 모두 건너뜀. 보상은 모두 받음
+-- 가방과 옷을 모두 정한 뒤 첫 임무를 시작
+function TutorialService.Begin(player: Player)
+	player:SetAttribute("Hunger", Config.Start.Hunger)
+	player:SetAttribute("HP", Config.Start.HP)
+	startAt(player, if RunService:IsStudio() then math.clamp(Config.StudioMission, 1, #TutorialSteps) else 1)
+end
+
+-- 임무 1의 시작 패널에서 고른 임무부터 시작. 아직 아무것도 하지 않았을 때만 (보상을 여러 번 받지 못하게)
+function TutorialService.ChooseStart(player: Player, mission: any)
+	if not Config.CanChooseStart or not isAt(player, 1, 1) or typeof(mission) ~= "number" or mission % 1 ~= 0 or mission < 2 or mission > #TutorialSteps then
+		return
+	end
+	startAt(player, mission)
+end
+
+-- 남은 임무를 모두 건너뜀. 보상은 모두 받음. 아무 임무도 하지 않고 "바로 시작"했으면 골절 없이 시작
 function TutorialService.Skip(player: Player)
 	local mission = getMission(player)
 	if mission == 0 then
 		return
 	end
-	if player:GetAttribute("Fracture") and Inventory.Count(player, "Splint") == 0 then
+	local isDirect = isAt(player, 1, 1)
+	if isDirect and Inventory.Count(player, "FirstAidKit") == 0 then -- "바로 시작": 구급상자 1개는 꼭 가지고 시작
+		give(player, "FirstAidKit", 1)
+	end
+	if not isDirect and player:GetAttribute("Fracture") and Inventory.Count(player, "Splint") == 0 then
 		give(player, "Splint", 1)
 	end
 	for index = mission, #TutorialSteps do
 		giveReward(player, index)
 	end
+	-- 보상의 도끼와 망치를 장착하고 남은 장비 칸에 가방의 곡괭이를 장착 (GameConfig.Gear.Start 와 같은 구성)
+	for slot = 1, Inventory.GetCapacity(player) do
+		local id, _, durability = Inventory.Read(player, slot)
+		if id == "Pickaxe" then
+			for _, slotId in Inventory.Items[id].Slots do
+				if Inventory.GetEquipped(player, slotId) == "" then
+					Inventory.Write(player, slot, "", 0)
+					Inventory.SetEquipped(player, slotId, id, durability or Inventory.Items[id].Durability)
+					break
+				end
+			end
+			break
+		end
+	end
 	setFinished(player)
 	setMission(player, 0)
+	if isDirect then
+		player:SetAttribute("Fracture", false) -- 임무를 끝낸 뒤에 바꿔야 치료 알림(SkillNotice)이 나오지 않음
+	end
 	notify(player, "📋 임무를 건너뛰고 남은 보상을 모두 받았어요! 비행기 옆의 내 여행가방도 열 수 있어요.", "#FDE68A")
 end
 
@@ -860,6 +968,7 @@ end
 
 function TutorialService.Setup(newHandlers: Handlers)
 	handlers = newHandlers
+	workspace:SetAttribute("CanChooseMission", Config.CanChooseStart) -- 시작 패널(TutorialUI)이 봄
 end
 
 return TutorialService

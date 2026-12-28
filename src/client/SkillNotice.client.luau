@@ -4,6 +4,7 @@
 -- 스킬 레벨이 오르면 화면 아래 중앙(상호작용 안내 위)에 잠깐 알림을 띄움
 --   서버의 SkillService 가 GameEvent "SkillUp" 으로 알려 줌. 여러 개가 한꺼번에 오르면 차례로 보여 줌
 -- 골절되면 같은 자리에 움직임이 느려졌다고 알림. 다친 채로 처음 움직일 때 한 번만 (나았다가 또 골절되면 다시 한 번)
+-- 임무(튜토리얼) 중에 골절이 나으면 정상적으로 걸을 수 있다고 알림
 -- 스킬을 쓸 때마다 같은 자리에 "나무하기 경험치 +1 (3/10)" 글자가 떠오름 (속성 "SkillUses_스킬Id" 가 늘어날 때)
 
 local Players = game:GetService("Players")
@@ -214,9 +215,17 @@ end)
 
 -- 골절 알림
 local isFractureShown = false
+local wasFractured = false
 while true do
 	task.wait(0.2)
-	if not player:GetAttribute("Fracture") then
+	local isFractured = player:GetAttribute("Fracture") == true
+	-- 새 판이 시작되며 지워진 것(추락 장면이 나오는 중)은 치료가 아니므로 알리지 않음
+	if wasFractured and not isFractured and (player:GetAttribute("TutorialMission") or 0) > 0 and not player:GetAttribute("Downed") and not player:GetAttribute("OpeningOn") then
+		table.insert(queue, { Text = "✅ 부상이 치료되어 정상적으로 걸을 수 있습니다." })
+		task.spawn(showNext)
+	end
+	wasFractured = isFractured
+	if not isFractured then
 		isFractureShown = false
 	elseif not isFractureShown and not player:GetAttribute("Downed") then
 		local humanoid = player.Character and player.Character:FindFirstChildOfClass("Humanoid")

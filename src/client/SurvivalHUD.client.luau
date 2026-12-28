@@ -16,8 +16,10 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
+local FoodEffects = require(ReplicatedStorage:WaitForChild("FoodEffects"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local CureMenu = require(script.Parent:WaitForChild("CureMenu"))
+local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
 
 local BACKGROUND = Color3.fromRGB(18, 24, 34)
 
@@ -76,18 +78,33 @@ debuffLayout.SortOrder = Enum.SortOrder.LayoutOrder
 debuffLayout.Padding = UDim.new(0, 7)
 debuffLayout.Parent = debuffRow
 
+-- 요리의 효과: 디버프 아이콘 위에 종류마다 비율과 남은 시간
+local buffLabel = makeLabel("TextLabel", Vector2.new(0, 1), UDim2.new(), UDim2.fromOffset(0, 28), 14, gui)
+buffLabel.AutomaticSize = Enum.AutomaticSize.X
+buffLabel.TextColor3 = Color3.fromRGB(134, 239, 172)
+buffLabel.Visible = false
+local buffPadding = Instance.new("UIPadding")
+buffPadding.PaddingLeft, buffPadding.PaddingRight = UDim.new(0, 12), UDim.new(0, 12)
+buffPadding.Parent = buffLabel
+
 local EFFECT_WIDTH = 112 -- 효과 설명이 있는 아이콘이 더 넓어지는 너비
 local debuffs = {}
 for index, info in {
-	{ Id = "SevereWound", Name = "심각한 상처", Icon = "☠️", Color = Color3.fromRGB(239, 68, 68), Cures = { "Disinfectant", "Moss" } },
-	{ Id = "Infection", Name = "상처 감염", Icon = "🦠", Color = Color3.fromRGB(163, 230, 53), Cures = { "Disinfectant", "Moss" } },
-	{ Id = "Bleeding", Name = "출혈", Icon = "🩸", Color = Color3.fromRGB(248, 113, 113), Cures = { "Cloth", "Bandage" } },
-	{ Id = "Fracture", Name = "골절", Icon = "🦴", Color = Color3.fromRGB(251, 191, 36), Cures = { "Splint" } },
+	{ Id = "SevereWound", Name = "심각한 상처", Icon = "☠️", Color = Color3.fromRGB(239, 68, 68), Cures = { "Disinfectant", "Moss", "Fishwort" } },
+	{ Id = "Infection", Name = "상처 감염", Icon = "🦠", Color = Color3.fromRGB(163, 230, 53), Cures = { "Disinfectant", "Moss", "Fishwort" } },
+	{ Id = "Bleeding", Name = "출혈", Icon = "🩸", Color = Color3.fromRGB(248, 113, 113), Cures = { "Cloth", "Bandage", "Mugwort" } },
+	{ Id = "Fracture", Name = "골절", Icon = "🦴", Color = Color3.fromRGB(251, 191, 36), Cures = { "Splint", "Comfrey" } },
 	{ Id = "Parasite", Name = "감염", Icon = "🐛", Color = Color3.fromRGB(216, 160, 255), Cures = { "Antibiotic", "Mushroom" } },
+	{ Id = "FoodPoison", Name = "식중독", Icon = "🤢", Color = Color3.fromRGB(190, 220, 90), Cures = { "Antibiotic", "Mushroom" }, EffectWidth = 156, -- 숫자는 GameConfig.FoodPoison
+		Effects = { "❤️ HP 10초당 -1", "⚡ 기력 5초당 -1" } },
+	{ Id = "Scurvy", Name = "괴혈병", Icon = "🦷", Color = Color3.fromRGB(244, 63, 94), Cures = { "ScurvyGrass", "VitaminCapsule" }, EffectWidth = 156, -- 숫자는 GameConfig.Scurvy
+		Effects = { "❤️ HP 10초당 -1", "⚡ 기력 10초당 -1", "🍊 비타민 50 이상: 치료" } },
+	{ Id = "ScurvyRisk", Name = "괴혈병 위험", Icon = "🍋", Color = Color3.fromRGB(250, 204, 21), Cures = { "ScurvyGrass", "VitaminCapsule" }, EffectWidth = 176,
+		Effects = { "🍖 고기만 먹으면 악화", "🐟 말린 생선·해초로 예방" } },
 	{ Id = "Starving", Name = "배고픔", Icon = "🍗", Color = Color3.fromRGB(251, 146, 60), IsHunger = true, -- 치료 아이템 대신 가방의 음식 목록이 나옴
 		Effects = { "⚡ 기력 소모 2배", "⚡ 기력 회복 절반" } }, -- 아이콘 오른쪽에 보이는 효과 설명. 배율은 GameConfig.Stamina 의 StarvingCost, StarvingRecover
 } do
-	local tile = makeLabel("Frame", Vector2.zero, UDim2.new(), UDim2.fromOffset(if info.Effects then 82 + EFFECT_WIDTH else 82, 80), nil, debuffRow)
+	local tile = makeLabel("Frame", Vector2.zero, UDim2.new(), UDim2.fromOffset(if info.Effects then 82 + (info.EffectWidth or EFFECT_WIDTH) else 82, 80), nil, debuffRow)
 	tile.LayoutOrder = index
 	tile.Visible = false
 	local border = Instance.new("UIStroke")
@@ -107,13 +124,13 @@ for index, info in {
 	for _, id in info.Cures or {} do
 		table.insert(cures, Inventory.Items[id].Icon)
 	end
-	addText(57, 18, if info.IsHunger then 11 else 13, if not info.IsHunger then "치료 " .. table.concat(cures, " ") elseif isTouch then "눌러서 먹기" else "오른클릭: 먹기")
+	addText(57, 18, if info.IsHunger or #cures > 2 then 11 else 13, if not info.IsHunger then "치료 " .. table.concat(cures, " ") elseif isTouch then "눌러서 먹기" else "오른클릭: 먹기")
 	local lossText: TextLabel? = nil
 	if info.Effects then
 		-- 효과 설명: 보이는 줄만 위아래 가운데에 모임
 		local effectList = Instance.new("Frame")
 		effectList.Position = UDim2.fromOffset(82, 0)
-		effectList.Size = UDim2.new(0, EFFECT_WIDTH - 6, 1, 0)
+		effectList.Size = UDim2.new(0, (info.EffectWidth or EFFECT_WIDTH) - 6, 1, 0)
 		effectList.BackgroundTransparency = 1
 		effectList.Parent = tile
 		local effectLayout = Instance.new("UIListLayout")
@@ -165,7 +182,8 @@ local function setDebuff(id: string, isActive: boolean, isUrgent: boolean)
 end
 
 -- 막대 (HP·체온·포만감·기력). index 가 작을수록 위
-local function makeBar(index: number, icon: string, name: string, color: Color3)
+local bars: { { Id: string, Back: Frame } } = {}
+local function makeBar(index: number, id: string, icon: string, name: string, color: Color3)
 	local back = Instance.new("Frame")
 	back.AnchorPoint = Vector2.new(0, 1)
 	back.Position = UDim2.new(0, 16, 1, bottom - (3 - index) * 36)
@@ -174,6 +192,7 @@ local function makeBar(index: number, icon: string, name: string, color: Color3)
 	back.BackgroundTransparency = 0.3
 	back.Parent = gui
 	round(back, 8)
+	bars[index + 1] = { Id = id, Back = back }
 	local fill = Instance.new("Frame")
 	fill.Size = UDim2.fromScale(1, 1)
 	fill.BackgroundColor3 = color
@@ -201,10 +220,28 @@ local function makeBar(index: number, icon: string, name: string, color: Color3)
 		text.Text = string.format("%s  %d%s", name, math.ceil(value), mark or "")
 	end
 end
-local setHP = makeBar(0, "❤️", "HP", Color3.fromRGB(74, 222, 128))
-local setWarmth = makeBar(1, "🌡️", "체온", Color3.fromRGB(248, 113, 113))
-local setHunger = makeBar(2, "🍖", "포만감", Color3.fromRGB(251, 191, 36))
-local setStamina = makeBar(3, "⚡", "기력", Color3.fromRGB(167, 139, 250))
+local setHP = makeBar(0, "HP", "❤️", "HP", Color3.fromRGB(74, 222, 128))
+local setWarmth = makeBar(1, "Warmth", "🌡️", "체온", Color3.fromRGB(248, 113, 113))
+local setHunger = makeBar(2, "Hunger", "🍖", "포만감", Color3.fromRGB(251, 191, 36))
+local setStamina = makeBar(3, "Stamina", "⚡", "기력", Color3.fromRGB(167, 139, 250))
+
+-- 임무 중에는 배운 막대만 아래로 모아 보여 줌. 위험할 만큼 낮으면 아직 배우지 않았어도 보임
+local DANGER = { Warmth = 40, Hunger = 20, Stamina = 20 }
+local function layoutBars()
+	local count = 0
+	for index = #bars, 1, -1 do
+		local bar = bars[index]
+		local isShown = MissionReveal.IsShown(bar.Id) or (player:GetAttribute(bar.Id) or 100) <= (DANGER[bar.Id] or 0)
+		bar.Back.Visible = isShown
+		if isShown then
+			bar.Back.Position = UDim2.new(0, 16, 1, bottom - count * 36)
+			count += 1
+		end
+	end
+	local gap = (#bars - count) * 36 -- 막대 위의 것들도 함께 내려옴
+	statusLabel.Position = UDim2.new(0, 16, 1, bottom - 148 + gap)
+	debuffRow.Position = UDim2.new(0, 16, 1, bottom - 182 + gap)
+end
 
 -- 서리: 네 가장자리에서 안쪽으로 옅어지는 푸른빛
 local frostGui = Instance.new("ScreenGui")
@@ -310,6 +347,8 @@ while true do
 	local remaining = math.max(0, math.ceil((workspace:GetAttribute("PhaseEndsAt") or 0) - workspace:GetServerTimeNow()))
 	local isOver = phase == "Over"
 	result.Visible = isOver
+	layoutBars()
+	topLabel.Visible = isOver or MissionReveal.IsShown("Weather")
 	-- 불이 꺼질 만큼 센 바람은 붉게
 	local windLevel = workspace:GetAttribute("WindLevel") or 1
 	local windColor = if windLevel >= 3 then "#FCA5A5" else "#FFFFFF"
@@ -374,7 +413,7 @@ while true do
 		end
 	end
 	statusLabel.Text = table.concat(status, "   ")
-	statusLabel.Visible = #status > 0
+	statusLabel.Visible = #status > 0 and (player:GetAttribute("Downed") == true or MissionReveal.IsShown("Weather"))
 
 	-- 디버프 아이콘. 기절한 동안에는 효과가 없으므로 숨김
 	local isAwake = not player:GetAttribute("Downed")
@@ -388,10 +427,33 @@ while true do
 	setDebuff("Bleeding", isAwake and player:GetAttribute("Bleeding") == true, false)
 	setDebuff("Fracture", isAwake and player:GetAttribute("Fracture") == true, false)
 	setDebuff("Parasite", isAwake and player:GetAttribute("Parasite") == true, false)
+	local poisonUntil = player:GetAttribute("FoodPoisonUntil") or 0
+	local poisonLeft = math.max(0, math.ceil(poisonUntil - workspace:GetServerTimeNow()))
+	debuffs.FoodPoison.NameText.Text = string.format("식중독 %d:%02d", poisonLeft // 60, poisonLeft % 60) -- 저절로 나을 때까지
+	setDebuff("FoodPoison", isAwake and poisonUntil > 0, false)
+	setDebuff("Scurvy", isAwake and player:GetAttribute("Scurvy") == true, true)
+	setDebuff("ScurvyRisk", isAwake and player:GetAttribute("ScurvyRisk") == true, false)
 	local hungerLoss = player:GetAttribute("HungerLoss") or 0
 	debuffs.Starving.LossText.Visible = hungerLoss > 0
-	debuffs.Starving.LossText.Text = string.format("❤️ HP 초당 -%g", hungerLoss)
+	debuffs.Starving.LossText.Text = string.format("❤️ HP %g초당 -1", 1 / hungerLoss)
 	setDebuff("Starving", isAwake and player:GetAttribute("Starving") == true, hungerLoss > 0) -- HP가 줄 만큼 굶으면 깜박임
+
+	-- 요리의 효과. 디버프 아이콘이 없으면 그 자리로 내려옴
+	local buffs = {}
+	for _, kind in FoodEffects.List do
+		local value = FoodEffects.Get(player, kind.Id)
+		if value > 0 then
+			local left = math.max(0, math.ceil((player:GetAttribute("BuffUntil_" .. kind.Id) or 0) - workspace:GetServerTimeNow()))
+			table.insert(buffs, string.format("%s %s%d%% %d:%02d", kind.Icon, if kind.IsLoss then "-" else "+", math.round(value * 100), left // 60, left % 60))
+		end
+	end
+	local hasDebuff = false
+	for _, debuff in debuffs do
+		hasDebuff = hasDebuff or debuff.Tile.Visible
+	end
+	buffLabel.Visible = isAwake and #buffs > 0
+	buffLabel.Text = "🍲 " .. table.concat(buffs, "   ")
+	buffLabel.Position = debuffRow.Position - UDim2.fromOffset(0, if hasDebuff then 86 else 0)
 
 	-- 체온 50부터 서리가 끼기 시작해 0에서 가장 진함
 	local frost = math.clamp(1 - warmth / 50, 0, 1) * 0.8

@@ -14,10 +14,11 @@ local RejoinService = {}
 local SAVED = {
 	HP = true, Warmth = true, Hunger = true, Starving = true, Stamina = true, Damp = true,
 	Downed = true, DownUntil = true,
-	Fracture = true, Bleeding = true, InfectedUntil = true, SevereWound = true, Parasite = true,
-	Capacity = true, HeldSlot = true, BaitChoice = true,
+	Fracture = true, Bleeding = true, InfectedUntil = true, SevereWound = true, Parasite = true, FoodPoisonUntil = true,
+	Vitamin = true, ScurvyRisk = true, Scurvy = true,
+	Capacity = true, HeldSlot = true, BaitChoice = true, RawMeatWarned = true,
 }
-local SAVED_PATTERNS = { "^Slot%d+$", "^Equip_", "^Skill_", "^SkillUses_", "^Tutorial" } -- 가방 칸, 장착 칸, 스킬, 임무
+local SAVED_PATTERNS = { "^Slot%d+$", "^Equip_", "^Skill_", "^SkillUses_", "^Tutorial", "^Recipe_", "^Buff" } -- 가방 칸, 장착 칸, 스킬, 임무, 배운 고급요리, 요리의 효과
 
 local function isSaved(name: string): boolean
 	if SAVED[name] then

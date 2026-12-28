@@ -12,13 +12,16 @@ local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
+local FoodEffects = require(ReplicatedStorage:WaitForChild("FoodEffects"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local ButtonLock = require(script.Parent:WaitForChild("ButtonLock"))
 local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
 local RecipeCatalog = require(ReplicatedStorage:WaitForChild("RecipeCatalog"))
 local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
+local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
 
 local BACKGROUND = Color3.fromRGB(18, 24, 34)
 local ROW_COLOR = Color3.fromRGB(38, 48, 64)
@@ -55,26 +58,25 @@ local function addText(className: string, position: UDim2, size: UDim2, textSize
 	return label
 end
 
--- 오른쪽 아래의 버튼. 왼쪽부터 스킬, 장비(EquipmentUI), 건설, 제작
+-- 오른쪽 아래의 버튼 (자리와 모양은 MenuButtons. 장비와 가방 버튼은 EquipmentUI 와 InventoryUI 가 만듦)
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-local bottom = if isTouch then -190 else -16
-local function addOpenButton(x: number, text: string)
-	local button = addText("TextButton", UDim2.new(1, x, 1, bottom), UDim2.fromOffset(96, 88), 15, text, gui)
-	button.AnchorPoint = Vector2.new(1, 1)
-	button.BackgroundColor3 = BACKGROUND
-	button.BackgroundTransparency = 0.3
-	addCorner(button, 10)
+local function addOpenButton(id: string, icon: string, name: string, key: string?)
+	local button = addText("TextButton", UDim2.new(), UDim2.new(), 12, "", gui)
+	MenuButtons.Place(button, id, icon, name, key)
 	return button
 end
-local openButton = addOpenButton(-328, if isTouch then "⭐\n스킬" else "⭐\n스킬 (K)")
-local buildButton = addOpenButton(-120, if isTouch then "🏗️\n건설" else "🏗️\n건설 (X)")
-local craftButton = addOpenButton(-16, "🛠️\n제작")
+local openButton = addOpenButton("Skills", "⭐", "스킬", "K")
+local buildButton = addOpenButton("Build", "🏗️", "건설", "X")
+local craftButton = addOpenButton("Craft", "🛠️", "제작")
 GuideTarget.Set(openButton, "OpenSkills")
 GuideTarget.Set(buildButton, "OpenBuild")
 GuideTarget.Set(craftButton, "OpenCraft")
 ButtonLock.Add(openButton, "OpenSkills") -- 임무 중에는 필요한 단계에서만 누를 수 있음
 ButtonLock.Add(buildButton, "OpenBuild")
 ButtonLock.Add(craftButton, "OpenCraft")
+MissionReveal.Add(openButton, "Skills", "OpenSkills")
+MissionReveal.Add(buildButton, "Build", "OpenBuild")
+MissionReveal.Add(craftButton, "Craft", "OpenCraft")
 
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -111,15 +113,15 @@ layout.SortOrder = Enum.SortOrder.LayoutOrder
 layout.Parent = list
 
 local rows: { GuiObject } = {}
--- itemId: 아이템의 줄이면 그 Id. 이미지가 있으면 이모지(icon) 대신 보여 줌
-local function addRow(icon: string, title: string, titleColor: Color3, text: string, itemId: string?): Frame
+-- itemId: 아이템의 줄이면 그 Id. 이미지가 있으면 이모지(icon) 대신 보여 줌. note: 셋째 줄 (있으면 줄이 높아짐)
+local function addRow(icon: string, title: string, titleColor: Color3, text: string, itemId: string?, note: string?): Frame
 	local row = Instance.new("Frame")
 	row.LayoutOrder = #rows
-	row.Size = UDim2.new(1, -10, 0, ROW_HEIGHT)
+	row.Size = UDim2.new(1, -10, 0, if note then ROW_HEIGHT + 18 else ROW_HEIGHT)
 	row.BackgroundColor3 = ROW_COLOR
 	row.Parent = list
 	addCorner(row, 10)
-	ItemIcon.Set(addText("TextLabel", UDim2.fromOffset(8, 6), UDim2.new(0, 42, 1, -12), 26, "", row), itemId or "", icon)
+	ItemIcon.Set(addText("TextLabel", UDim2.fromOffset(3, 4), UDim2.new(0, 52, 1, -8), 28, "", row), itemId or "", icon)
 	local titleLabel = addText("TextLabel", UDim2.fromOffset(58, 8), UDim2.new(1, -190, 0, 20), 16, title, row)
 	titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 	titleLabel.TextColor3 = titleColor
@@ -127,6 +129,12 @@ local function addRow(icon: string, title: string, titleColor: Color3, text: str
 	textLabel.TextXAlignment = Enum.TextXAlignment.Left
 	textLabel.TextTruncate = Enum.TextTruncate.AtEnd
 	textLabel.TextColor3 = GRAY
+	if note then
+		local noteLabel = addText("TextLabel", UDim2.fromOffset(58, 50), UDim2.new(1, -190, 0, 18), 13, note, row)
+		noteLabel.TextXAlignment = Enum.TextXAlignment.Left
+		noteLabel.TextTruncate = Enum.TextTruncate.AtEnd
+		noteLabel.TextColor3 = Color3.fromRGB(134, 239, 172)
+	end
 	table.insert(rows, row)
 	return row
 end
@@ -186,7 +194,9 @@ local function drawSkills()
 		fill.BackgroundColor3 = Color3.fromRGB(253, 224, 71)
 		fill.BorderSizePixel = 0
 		fill.Parent = back
-		if skill.Action then
+		-- 임무(튜토리얼) 중에는 불 피우기 버튼만 보임. 건축은 건축을 배우는 단계부터
+		local isShown = (player:GetAttribute("TutorialMission") or 0) == 0 or skill.Id == "Fire" or (skill.Id == "Build" and not ButtonLock.IsLocked("OpenBuild"))
+		if skill.Action and isShown then
 			addButton(row, if isTouch then skill.Action else string.format("%s (%s)", skill.Action, skill.Key), true, function()
 				close() -- 결과가 보이게 창을 닫음
 				useSkill(skill.Id)
@@ -206,7 +216,7 @@ local function describeCost(cost: { any }): (string, boolean)
 	return table.concat(parts, "   "), enough
 end
 
--- 만들 수 있는 순서: 바로 만들 수 있는 것 → 재료가 덜 모자란 것 → 레벨이 모자란 것(낮은 레벨부터)
+-- 만들 수 있는 순서: 바로 만들 수 있는 것 → 재료가 덜 모자란 것 → 레벨이 모자란 것(낮은 레벨부터) → 아직 배우지 않은 고급요리
 local function sortRecipes(skillId: string, level: number): { any }
 	local entries = {}
 	for index, recipe in RecipeCatalog.List do
@@ -218,7 +228,7 @@ local function sortRecipes(skillId: string, level: number): { any }
 			needed += entry[2]
 			missing += math.max(0, entry[2] - Inventory.Count(player, entry[1]))
 		end
-		local rank = if level < recipe.Level then 100 + recipe.Level else missing / needed -- 0 이면 바로 만들 수 있음
+		local rank = if not RecipeCatalog.IsKnown(player, recipe) then 1000 elseif level < recipe.Level then 100 + recipe.Level else missing / needed -- 0 이면 바로 만들 수 있음
 		table.insert(entries, { Recipe = recipe, Rank = rank, Index = index })
 	end
 	table.sort(entries, function(a, b)
@@ -246,35 +256,53 @@ local function drawRecipes(skillId: string)
 			end
 			continue
 		end
+		if not RecipeCatalog.IsKnown(player, recipe) then
+			local food = Inventory.Items[recipe.Items[1]]
+			local place = if Inventory.Items["Recipe" .. recipe.Id].Source == "Fishing" then "낚시로 건진 상자" else "섬의 가구와 상자"
+			addButton(addRow(recipe.Icon, string.format("🔒 %s   포만감 +%d", recipe.Name, food.Hunger), GRAY, string.format("📜 조리법이 있는 곳: %s", place), getRecipeItem(recipe), table.concat(FoodEffects.Describe(food), "   ")), "안 배움", false, function() end)
+			continue
+		end
 		local costText, enough = describeCost(recipe.Cost)
+		local note: string? = nil
 		local chance = math.round(SkillCatalog.GetCraftChance(level, recipe.Level) * 100)
 		local title = string.format("%s%s   성공률 %d%%", recipe.Name, if recipe.Count > 1 then " x" .. recipe.Count else "", chance)
+		if recipe.IsRandom then
+			note = "🎲 성능은 2~3등급 사이에서 무작위"
+		end
 		if skillId == "Cook" then
 			local food = Inventory.Items[recipe.Items[1]]
 			title = string.format("%s   포만감 +%d%s", recipe.Name, food.Hunger, if food.Uses then string.format(" x %d번", food.Durability) else "")
+			local needs = {}
 			if recipe.Tool then -- 가지고 있어야 하는 요리 도구
-				local tool = Inventory.Items[recipe.Tool]
-				costText ..= string.format("   · %s %s %s", tool.Icon, tool.Name, if Inventory.Count(player, recipe.Tool) > 0 then "있음" else "필요")
-				enough = enough and Inventory.Count(player, recipe.Tool) > 0
+				local tool, hasTool = Inventory.Items[recipe.Tool], Inventory.Count(player, recipe.Tool) > 0
+				table.insert(needs, string.format("%s %s %s", tool.Icon, tool.Name, if hasTool then "있음" else "필요"))
+				enough = enough and hasTool
 			end
-			costText ..= if recipe.NeedsFire then "   · 🔥 불 옆에서" else ""
+			if recipe.NeedsFire then
+				table.insert(needs, "🔥 불 옆에서")
+			end
+			for _, line in FoodEffects.Describe(food) do
+				table.insert(needs, line)
+			end
+			note = table.concat(needs, "   ")
 		end
 		local color = if recipe.Tier then Inventory.TierColors[recipe.Tier] else WHITE
-		addButton(addRow(recipe.Icon, title, color, costText, getRecipeItem(recipe)), "만들기", enough and not isCrafting(), function()
+		addButton(addRow(recipe.Icon, title, color, costText, getRecipeItem(recipe), note), "만들기", enough and not isCrafting() and not ButtonLock.IsRecipeLocked(recipe.Id), function()
 			PlayerAction:FireServer("Craft", recipe.Id)
 		end, nil, "Recipe:" .. recipe.Id)
 	end
 end
 
 local function drawRepairs()
-	local costText, enough = describeCost(RecipeCatalog.RepairCost)
+	local costText, enough = describeCost(RecipeCatalog.GetRepairCost(player))
+	local note = if RecipeCatalog.HasRepairTool(player) then "🪡 바느질도구 있음" else "🪡 바느질도구가 있으면 재료가 절반만 들어요"
 	local function addRepair(place: string, key: any, id: string, durability: number, where: string)
 		local item = Inventory.Items[id]
 		if not item or not item.Tier or item.IsGear or durability >= item.Durability then
 			return
 		end
 		local title = string.format("%s (%s)   내구도 %d / %d", item.Name, where, durability, item.Durability)
-		addButton(addRow(item.Icon, title, Inventory.TierColors[item.Tier], costText, id), "수선", enough and not isCrafting(), function()
+		addButton(addRow(item.Icon, title, Inventory.TierColors[item.Tier], costText, id, note), "수선", enough and not isCrafting() and not ButtonLock.IsRecipeLocked("Repair"), function()
 			PlayerAction:FireServer("Repair", place, key)
 		end, REPAIR_COLOR)
 	end
@@ -327,7 +355,7 @@ end
 -- 가방, 입은 옷, 스킬이 바뀌면 다시 그림. 한꺼번에 여러 개 바뀌어도 한 번만
 local refreshQueued = false
 player.AttributeChanged:Connect(function(attribute)
-	local isRelated = string.match(attribute, "^Slot%d") or string.match(attribute, "^Skill") or attribute == "CraftName"
+	local isRelated = string.match(attribute, "^Slot%d") or string.match(attribute, "^Skill") or string.match(attribute, "^Recipe_") or attribute == "TutorialMission" or attribute == "TutorialStep" or string.match(attribute, "^TutorialFact_") or attribute == "CraftName" or attribute == "Bleeding" or attribute == "Fracture"
 		or (string.match(attribute, "^Equip_") and not string.match(attribute, "^Equip_Gear")) -- 타는 횃불 때문에 매초 다시 그리지 않게
 	if not panel.Visible or refreshQueued or not isRelated then
 		return
@@ -386,6 +414,7 @@ end)
 player:GetAttributeChangedSignal("BuildMode"):Connect(function()
 	buildButton.BackgroundColor3 = if player:GetAttribute("BuildMode") then Color3.fromRGB(180, 120, 40) else BACKGROUND
 end)
+GuideTarget.Set(closeButton, "CloseCraft")
 closeButton.Activated:Connect(close)
 UserInputService.InputBegan:Connect(function(input, typing)
 	if typing then

@@ -6,19 +6,20 @@
 --   종류는 기둥 파트의 이름으로 앎: DeadTree(말라 죽은 나무), Conifer(눈 덮인 침엽수)
 --   침엽수는 멀리서도 앙상한 기둥으로 보이지 않게, 먼 나무에는 삼각형 몇 개로 된 간단한 모양을 붙임
 --   침엽수의 잎과 꼭대기는 모두 쐐기로 된 얇은 삼각형(addTriangle)이고, 두 모양이 같은 층 표(CROWN)를 씀
+--   거리와 한 번에 꾸미는 수는 LowSpec 에 있음. 저사양 모드에서는 가까운 나무만 자세히 그리고, 그보다 먼 마른 나무는 파트 몇 개로 된 간단한 모양을 붙임
 --   줄기와 가지는 기둥에 용접하므로 도끼에 흔들리거나 쓰러질 때 함께 움직임
+
+local LowSpec = require(script.Parent:WaitForChild("LowSpec"))
 
 local world = workspace:WaitForChild("FrostWorld")
 
-local SHOW_DISTANCE, HIDE_DISTANCE = 190, 230
-local BUILDS_PER_STEP = 8 -- 한 번에 꾸미는 나무 수 (끊기지 않게 나눠서)
-local CONIFER_COST, FAR_COST = 2, 0.2 -- 침엽수는 파트가 많아서 나무 두 그루로, 먼 침엽수의 간단한 모양은 0.2그루로 셈
+local CONIFER_COST, FAR_COST = 2, 0.2 -- 침엽수는 파트가 많아서 나무 두 그루로, 먼 나무의 간단한 모양은 0.2그루로 셈
 local SNOW = Color3.fromRGB(236, 243, 250)
 
 local NEEDLES = Color3.fromRGB(44, 82, 62) -- 침엽수의 잎
 
 local trunks: { [BasePart]: Folder | boolean } = {} -- 기둥 → 붙여 둔 장식 (없으면 false)
-local detailed: { [BasePart]: boolean } = {} -- 가까워서 자세한 모양을 붙인 기둥
+local levels: { [BasePart]: string } = {} -- 붙여 둔 모양: "Near"(자세한 모양), "Far"(간단한 모양). 없으면 nil
 
 local function makePart(size: Vector3, color: Color3, material: Enum.Material, parent: Instance): Part
 	local part = Instance.new("Part")
@@ -59,16 +60,6 @@ local function addTriangle(trunk: BasePart, corner: Vector3, a: Vector3, b: Vect
 	part.Massless = true
 	part.Parent = parent
 	weldTo(trunk, part, CFrame.fromMatrix((a + b) / 2, up.Unit:Cross(back.Unit), up.Unit, back.Unit))
-end
-
--- 밑동에 쌓인 눈 (쓰러질 때 따라가지 않게 땅에 고정)
-local function addMound(trunk: BasePart, random: Random, parent: Instance)
-	local mound = makePart(Vector3.new(random:NextNumber(3.6, 5), 1.5, random:NextNumber(3.6, 5)), SNOW, Enum.Material.Snow, parent)
-	local mesh = Instance.new("SpecialMesh")
-	mesh.MeshType = Enum.MeshType.Sphere
-	mesh.Parent = mound
-	mound.Anchored = true
-	mound.CFrame = CFrame.new((trunk.CFrame * CFrame.new(0, 1.5 - trunk.Size.Y / 2, 0)).Position)
 end
 
 -- 자리마다 모양이 정해져 있어서, 멀어졌다 돌아와도 같은 나무로 보임
@@ -137,7 +128,6 @@ local function buildConifer(trunk: BasePart): Folder
 		end
 	end
 	addStem(trunk, folder)
-	addMound(trunk, random, folder)
 	folder.Parent = trunk
 	return folder
 end
@@ -199,9 +189,31 @@ local function build(trunk: BasePart): Folder
 		rod(thick * 0.6, length * 0.55, base * CFrame.new(length * 0.55, 0, 0) * CFrame.Angles(0, side * 0.75, 0.25) * CFrame.new(length * 0.27, 0, 0))
 		attach(makePart(Vector3.new(length * 0.6, 0.12, thick * 0.9), SNOW, Enum.Material.Snow, folder), base * CFrame.new(length * 0.45, thick / 2, 0))
 	end
-	addMound(trunk, random, folder)
 
 	trunk.Transparency = 1 -- 네모난 기둥은 내 화면에서만 숨김
+	folder.Parent = trunk
+	return folder
+end
+
+-- 먼 마른 나무 (저사양 모드): 둥근 줄기 하나와 굵은 가지 네 개
+local function buildFarTree(trunk: BasePart): Folder
+	local folder = Instance.new("Folder")
+	folder.Name = "TreeDetail"
+	local random = getRandom(trunk)
+	local height = trunk.Size.Y
+	local function rod(diameter: number, length: number, offset: CFrame)
+		local part = makePart(Vector3.new(length, diameter, diameter), trunk.Color, Enum.Material.Wood, folder)
+		part.Shape = Enum.PartType.Cylinder
+		weldTo(trunk, part, offset)
+	end
+	rod(1.2, height, CFrame.Angles(0, 0, math.pi / 2))
+	local turn = random:NextNumber(0, math.pi * 2)
+	for i = 0, 3 do
+		turn += math.rad(137.5)
+		local length = (1 - i * 0.15) * random:NextNumber(4, 5.5)
+		rod(0.4, length, CFrame.new(0, height * (-0.1 + i * 0.16), 0) * CFrame.Angles(0, turn, 0) * CFrame.Angles(0, 0, math.rad(random:NextNumber(20, 45))) * CFrame.new(length / 2, 0, 0))
+	end
+	trunk.Transparency = 1
 	folder.Parent = trunk
 	return folder
 end
@@ -212,7 +224,7 @@ local function clear(trunk: BasePart)
 		folder:Destroy()
 		trunk.Transparency = 0
 	end
-	detailed[trunk] = nil
+	levels[trunk] = nil
 end
 
 local function add(child: Instance)
@@ -231,27 +243,42 @@ for _, child in world:GetChildren() do
 	add(child)
 end
 
+-- 이 거리에서 붙어 있어야 하는 모양. 이미 붙은 것은 조금 더 멀어질 때까지 유지함 (경계에서 깜박이지 않게)
+local function getLevel(trunk: BasePart, distance: number): string?
+	local now = levels[trunk]
+	if distance < LowSpec.Get(if now == "Near" then "TreeHide" else "TreeShow") then
+		return "Near"
+	elseif trunk.Name == "Conifer" then
+		return "Far"
+	end
+	local simple = LowSpec.Get("SimpleTreeShow")
+	return if simple > 0 and distance < simple + (if now == "Far" then 30 else 0) then "Far" else nil
+end
+
 while true do
 	local camera = workspace.CurrentCamera
 	local built = 0
 	if camera then
 		local eye = camera.CFrame.Position
-		for trunk, folder in trunks do
-			local distance = (trunk.Position - eye).Magnitude
-			local isConifer = trunk.Name == "Conifer"
-			if not detailed[trunk] and distance < SHOW_DISTANCE then
-				if built < BUILDS_PER_STEP then
-					clear(trunk) -- 먼 침엽수의 간단한 모양
-					trunks[trunk] = if isConifer then buildConifer(trunk) else build(trunk)
-					detailed[trunk] = true
-					built += if isConifer then CONIFER_COST else 1
-				end
-			elseif detailed[trunk] and distance > HIDE_DISTANCE then
+		local limit = LowSpec.Get("TreeBuilds")
+		for trunk in trunks do
+			local level = getLevel(trunk, (trunk.Position - eye).Magnitude)
+			if level == levels[trunk] then
+				continue
+			elseif not level then
 				clear(trunk)
-				trunks[trunk] = if isConifer then buildFarConifer(trunk) else false
-			elseif isConifer and not folder and built < BUILDS_PER_STEP then
-				trunks[trunk] = buildFarConifer(trunk)
-				built += FAR_COST
+				trunks[trunk] = false
+			elseif built < limit then
+				local isConifer = trunk.Name == "Conifer"
+				clear(trunk) -- 다른 거리의 모양
+				if level == "Near" then
+					trunks[trunk] = if isConifer then buildConifer(trunk) else build(trunk)
+					built += if isConifer then CONIFER_COST else 1
+				else
+					trunks[trunk] = if isConifer then buildFarConifer(trunk) else buildFarTree(trunk)
+					built += FAR_COST
+				end
+				levels[trunk] = level
 			end
 		end
 	end

@@ -15,6 +15,7 @@ local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local BuildCatalog = require(ReplicatedStorage:WaitForChild("BuildCatalog"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
+local SwingMotions = require(ReplicatedStorage:WaitForChild("SwingMotions"))
 local ContainerBuilder = require(ServerScriptService:WaitForChild("ContainerBuilder"))
 local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
@@ -29,6 +30,7 @@ local CELL = BuildCatalog.Cell
 local WOOD, PLANKS, STONE = Enum.Material.Wood, Enum.Material.WoodPlanks, Enum.Material.Cobblestone
 local LOG_COLOR, DARK_WOOD, FLOOR_COLOR = Color3.fromRGB(134, 98, 66), Color3.fromRGB(86, 60, 42), Color3.fromRGB(156, 118, 80)
 local STONE_COLOR, SNOW_COLOR = Color3.fromRGB(132, 135, 142), Color3.fromRGB(236, 243, 250)
+local GRANITE_COLOR = Color3.fromRGB(150, 141, 140)
 local FIRE_COLOR, ASH_COLOR = Color3.fromRGB(255, 130, 45), Color3.fromRGB(52, 48, 46)
 
 local folder = Instance.new("Folder")
@@ -52,9 +54,10 @@ function BuildService.SetToolHandler(handler: (Player) -> ())
 end
 
 -- 새로 하나를 다 지었을 때 (바꿔 지은 것은 제외). 임무가 세는 데 씀
-local onBuilt: (Player, string) -> () = function() end
-function BuildService.SetBuiltHandler(handler: (Player, string) -> ())
-	onBuilt = handler
+local onBuilt: (Player, string, Model) -> () = function() end
+local onRemoved: (Player, string) -> () = function() end
+function BuildService.SetBuiltHandler(builtHandler: (Player, string, Model) -> (), removedHandler: (Player, string) -> ())
+	onBuilt, onRemoved = builtHandler, removedHandler
 end
 
 -- 공용상자를 열었을 때 (창을 띄우는 것은 MainGameServer 가 처리)
@@ -99,10 +102,23 @@ local function addPrompt(parent: Instance, action: string, object: string): Prox
 	return prompt
 end
 
--- 벽: 나무는 통나무 줄무늬와 기둥, 돌은 튀어나온 돌덩이
-local function decorateWall(frame: CFrame, size: Vector3, at: CFrame, isStone: boolean, model: Instance)
+-- 벽: 나무는 통나무 줄무늬와 기둥, 돌은 튀어나온 돌덩이, 화강암은 반듯하게 쌓은 큰 벽돌. material: BuildCatalog.GetMaterial
+local function decorateWall(frame: CFrame, size: Vector3, at: CFrame, material: string, model: Instance)
 	local center = frame * at
-	if isStone then
+	if material == "Granite" then
+		for row = 0, math.max(1, math.round(size.Y / 2)) - 1 do
+			local height = size.Y / math.max(1, math.round(size.Y / 2))
+			local count = math.max(1, math.round(size.X / 3))
+			local width = size.X / count
+			for column = 0, count - 1 do
+				if (row + column) % 2 == 0 then -- 한 장씩 걸러 살짝 튀어나오게 해서 줄눈처럼 보임
+					local block = Vector3.new(width - 0.12, height - 0.12, size.Z + 0.14)
+					ShapeKit.Detail(block, center * CFrame.new(-size.X / 2 + (column + 0.5) * width, -size.Y / 2 + (row + 0.5) * height, 0), ShapeKit.Vary(GRANITE_COLOR, 0.07), Enum.Material.Granite, model)
+				end
+			end
+		end
+		return
+	elseif material == "Stone" then
 		for y = -size.Y / 2 + 1, size.Y / 2 - 0.8, 2 do
 			for x = -size.X / 2 + 0.8, size.X / 2 - 0.8, 2.6 do
 				if math.random() < 0.45 then
@@ -200,7 +216,7 @@ local function drawShape(piece: any)
 				smoke.Parent = part
 				piece.Smoke = smoke
 			else
-				decorateWall(frame, box[1], box[2], true, shape)
+				decorateWall(frame, box[1], box[2], "Stone", shape)
 			end
 		end
 	end
@@ -277,7 +293,9 @@ local function buildModel(info: any, piece: any): Model
 		model:SetAttribute(name, piece[name])
 	end
 	piece.Model = model
-	local isStone = info.IsStone == true
+	local isStone, material = info.IsStone == true, BuildCatalog.GetMaterial(info)
+	local wallColor = if material == "Granite" then GRANITE_COLOR elseif isStone then STONE_COLOR else LOG_COLOR
+	local wallMaterial = if material == "Granite" then Enum.Material.Granite elseif isStone then STONE else WOOD
 	local frame = BuildCatalog.GetFrame(info, piece.X, piece.Z, piece.Level, piece.Turn, piece.Base)
 	model.WorldPivot = frame
 	for _, box in BuildCatalog.Boxes[info.Id] or {} do -- 지붕과 굴뚝은 refreshShapes 가 그림
@@ -290,8 +308,8 @@ local function buildModel(info: any, piece: any): Model
 			ShapeKit.Detail(Vector3.new(0.2, 4, 0.3), frame * at, DARK_WOOD, WOOD, model)
 			ShapeKit.Detail(Vector3.new(4, 0.2, 0.3), frame * at, DARK_WOOD, WOOD, model)
 		elseif role == "Wall" then
-			makePart("Wall", size, frame * at, if isStone then STONE_COLOR else LOG_COLOR, if isStone then STONE else WOOD, model)
-			decorateWall(frame, size, at, isStone, model)
+			makePart("Wall", size, frame * at, wallColor, wallMaterial, model)
+			decorateWall(frame, size, at, material, model)
 		elseif role == "Hearth" then
 			makePart(role, size, frame * at, STONE_COLOR, STONE, model)
 		elseif role == "Chest" then
@@ -305,10 +323,10 @@ local function buildModel(info: any, piece: any): Model
 
 	if info.Place == "Edge" then
 		for _, side in { -1, 1 } do -- 모서리 기둥. 돌 기둥이 조금 굵어서 나무 기둥과 겹쳐도 깜빡이지 않음
-			local width = if isStone then 1.3 else 1.15
-			ShapeKit.Detail(Vector3.new(width, 10, width), frame * CFrame.new(side * CELL / 2, 5, 0), if isStone then STONE_COLOR else DARK_WOOD, if isStone then STONE else WOOD, model)
+			local width = if material == "Granite" then 1.4 elseif isStone then 1.3 else 1.15
+			ShapeKit.Detail(Vector3.new(width, 10, width), frame * CFrame.new(side * CELL / 2, 5, 0), if isStone then wallColor else DARK_WOOD, wallMaterial, model)
 		end
-		if info.Id == "DoorWall" or info.Id == "StoneDoor" then
+		if info.Id == "DoorWall" or info.Id == "StoneDoor" or info.Id == "GraniteDoor" then
 			buildDoorRamp(frame, piece, model)
 		end
 	elseif info.Id == "Floor" then
@@ -444,7 +462,7 @@ local function finish(player: Player, info: any, x: number, z: number, level: nu
 	onUseTool(player)
 	SkillService.Use(player, "Build")
 	if not isUpgrade then
-		onBuilt(player, info.Id)
+		onBuilt(player, info.Id, (piece :: any).Model)
 	end
 end
 
@@ -533,34 +551,91 @@ function BuildService.Cancel(player: Player)
 	end
 end
 
--- 철거: 다른 부품을 받치고 있으면 안 됨. 쓴 재료의 일부를 돌려받음
-function BuildService.Demolish(player: Player, model: any)
+-- 지금 철거할 수 있는 부품이면 그것과 몸통을 돌려줌. 공용상자가 비어 있지 않거나 다른 부품을 받치고 있으면 안 됨
+local function checkRemove(player: Player, model: Instance): (any, BasePart?)
 	local root = getRoot(player)
-	if typeof(model) ~= "Instance" or not root or jobs[player] or os.clock() - (lastRemove[player] or 0) < 0.4 then
-		return
-	end
 	local piece = pieces[model:GetAttribute("Key") or ""]
-	if not piece or piece.Model ~= model or not isNear(root, model:GetPivot()) then
-		return
+	if not root or not piece or piece.Model ~= model or not isNear(root, piece.Model:GetPivot()) then
+		return nil, nil
 	end
-	lastRemove[player] = os.clock()
 	if not BuildCatalog.IsHoldingTool(player) then
 		notify(player, "🔨 망치를 손에 들고 있어야 철거할 수 있어요!", "#FCA5A5")
-		return
+		return nil, nil
 	end
 	if piece.Chest and Inventory.CountAll(piece.Chest) > 0 then
 		notify(player, "📦 공용상자를 비워야 철거할 수 있어요!", "#FCA5A5")
-		return
+		return nil, nil
 	end
-	pieces[piece.Key] = nil
+	pieces[piece.Key] = nil -- 없다고 치고 확인한 뒤 되돌림
+	local held
 	for _, other in pieces do
 		local info = BuildCatalog.ById[other.Kind]
 		if BuildCatalog.GetMissingSupport(pieces, info, other.X, other.Z, other.Level, other.Turn) then
-			pieces[piece.Key] = piece -- 되돌림
-			notify(player, string.format("🏗️ %s을(를) 받치고 있어서 철거할 수 없어요!", info.Name), "#FCA5A5")
-			return
+			held = info
+			break
 		end
 	end
+	pieces[piece.Key] = piece
+	if held then
+		notify(player, string.format("🏗️ %s을(를) 받치고 있어서 철거할 수 없어요!", held.Name), "#FCA5A5")
+		return nil, nil
+	end
+	return piece, root
+end
+
+-- 망치로 RemoveHits 번 두드림. 끝까지 두드렸으면 true. 그동안 움직일 수 없고, 짓기처럼 게이지가 나오고 취소할 수 있음
+local function hitToRemove(player: Player, model: Model): boolean
+	local info = BuildCatalog.ById[model:GetAttribute("Kind")]
+	local job, startedRun = { IsCancelled = false }, runId
+	jobs[player] = job
+	local strike = SwingMotions[BuildCatalog.Tool].Strike -- 망치가 내려와 맞는 순간
+	local seconds = (Config.RemoveHits - 1) * Config.RemoveHitSeconds + strike
+	player:SetAttribute("BuildSeconds", seconds)
+	player:SetAttribute("BuildEndsAt", workspace:GetServerTimeNow() + seconds)
+	local release = holdStill(player)
+	local isStopped = false
+	for hit = 1, Config.RemoveHits do
+		local tool = player.Character and player.Character:FindFirstChildOfClass("Tool")
+		if tool then
+			GameEvent:FireAllClients("Effect", { Kind = "Swing", Tool = tool })
+		end
+		task.wait(strike)
+		isStopped = job.IsCancelled or runId ~= startedRun or not model.Parent or not getRoot(player) or not BuildCatalog.IsHoldingTool(player)
+		if isStopped then
+			break
+		end
+		local height = if info.Place == "Floor" then 0 else 3
+		GameEvent:FireAllClients("Effect", { Kind = "Build", Position = (model:GetPivot() * CFrame.new(0, height, 0)).Position, IsStone = info.IsStone })
+		if hit < Config.RemoveHits then
+			task.wait(math.max(0, Config.RemoveHitSeconds - strike))
+		end
+	end
+	jobs[player] = nil
+	release()
+	if not player.Parent then
+		return false
+	end
+	player:SetAttribute("BuildEndsAt", 0)
+	if job.IsCancelled then
+		notify(player, "🔨 철거를 취소했어요.", "#CBD5E1")
+	end
+	return not isStopped and workspace:GetAttribute("Phase") ~= "Over"
+end
+
+-- 철거: 망치로 두드린 뒤 사라지고, 쓴 재료의 일부를 돌려받음
+function BuildService.Demolish(player: Player, model: any)
+	if typeof(model) ~= "Instance" or jobs[player] or os.clock() - (lastRemove[player] or 0) < 0.4 then
+		return
+	end
+	lastRemove[player] = os.clock()
+	if not checkRemove(player, model) or not hitToRemove(player, model) then
+		return
+	end
+	local piece, root = checkRemove(player, model) -- 두드리는 동안 바뀌었을 수 있으므로 다시 확인
+	if not piece or not root then
+		return
+	end
+	pieces[piece.Key] = nil
 	pieceCount -= 1
 	model:Destroy()
 	refreshShapes(piece.X, piece.Z)
@@ -584,13 +659,14 @@ function BuildService.Demolish(player: Player, model: any)
 			table.insert(parts, string.format("%s (%s)", Inventory.Items[id].Name, if isStored then "공용상자" else "바닥"))
 			continue
 		end
-		local back = math.min(math.floor(count * Config.RefundRatio), Inventory.GetRoom(player, id))
+		local back = math.min(math.floor(count * Config.RefundRatio + 0.001), Inventory.GetRoom(player, id))
 		if back > 0 then
 			Inventory.Add(player, id, back)
 			table.insert(parts, string.format("%s %d개", Inventory.Items[id].Name, back))
 		end
 	end
 	notify(player, string.format("🔨 %s을(를) 철거했어요!%s", BuildCatalog.ById[piece.Kind].Name, if #parts > 0 then " 돌려받음: " .. table.concat(parts, ", ") else ""), "#CBD5E1")
+	onRemoved(player, piece.Kind)
 end
 
 -- 새 판: 모두 치움
@@ -666,7 +742,7 @@ function BuildService.GetRoom(position: Vector3): Room
 			table.insert(waiting, { x, z, level })
 		end
 	end
-	local isAllStone, isLit = true, false
+	local isAllStone, isAllGranite, isLit = true, true, false
 	while #waiting > 0 do
 		local cell = table.remove(waiting) :: { number }
 		local x, z, level = cell[1], cell[2], cell[3]
@@ -674,6 +750,7 @@ function BuildService.GetRoom(position: Vector3): Room
 			local wall = BuildCatalog.GetWall(pieces, x, z, level, side)
 			if wall then
 				isAllStone = isAllStone and BuildCatalog.ById[wall.Kind].IsStone == true
+				isAllGranite = isAllGranite and BuildCatalog.ById[wall.Kind].IsGranite == true
 			elseif BuildCatalog.HasFloor(pieces, x + side.X, z + side.Z, level) then
 				visit(x + side.X, z + side.Z, level)
 			else
@@ -688,7 +765,7 @@ function BuildService.GetRoom(position: Vector3): Room
 	end
 	local isRoofed = get("Top", startX, startZ, startLevel) ~= nil or (startLevel == 1 and hasStairs(startX, startZ) and get("Top", startX, startZ, 2) ~= nil)
 	return {
-		Warmth = if isAllStone then Config.StoneWarmth else Config.WoodWarmth,
+		Warmth = if isAllGranite then Config.GraniteWarmth elseif isAllStone then Config.StoneWarmth else Config.WoodWarmth,
 		IsSheltered = isRoofed,
 		IsHeated = isHeated or isLit,
 	}
@@ -699,7 +776,7 @@ end
 -- =========================================================================
 local function feed(piece: any, player: Player)
 	if Inventory.Count(player, "Wood") <= 0 then
-		notify(player, "🪵 넣을 땔감이 없어요. 설원에서 모아 오세요!", "#FCA5A5")
+		notify(player, "🪵 넣을 나무토막이 없어요. 설원에서 모아 오세요!", "#FCA5A5")
 		return
 	end
 	if not BuildCatalog.GetVent(pieces, piece) then
@@ -711,7 +788,7 @@ local function feed(piece: any, player: Player)
 		seconds = math.min(Config.MaxSeconds, seconds + piece.Kept) -- 껐던 벽난로는 남은 시간부터 이어서
 	end
 	if seconds > Config.MaxSeconds then
-		notify(player, "🔥 벽난로에 땔감이 충분해요!", "#FDBA74")
+		notify(player, "🔥 벽난로에 나무토막이 충분해요!", "#FDBA74")
 		return
 	end
 	piece.Kept = 0
@@ -730,7 +807,7 @@ function BuildService.GetFireHandle(player: Player, source: Instance): any
 		AddWood = function()
 			feed(piece, player)
 		end,
-		Light = function() end, -- 난로처럼 땔감을 넣으면 바로 탐
+		Light = function() end, -- 난로처럼 나무토막을 넣으면 바로 탐
 		SpendWood = function()
 			if piece.Seconds <= Config.SecondsPerWood then
 				return false
@@ -741,7 +818,7 @@ function BuildService.GetFireHandle(player: Player, source: Instance): any
 		PutOut = function()
 			piece.Kept = piece.Seconds
 			setFireplace(piece, 0)
-			notify(player, "💨 벽난로를 껐어요. 땔감을 넣으면 남은 불과 함께 다시 타요.", "#CBD5E1")
+			notify(player, "💨 벽난로를 껐어요. 나무토막을 넣으면 남은 불과 함께 다시 타요.", "#CBD5E1")
 		end,
 	}
 end

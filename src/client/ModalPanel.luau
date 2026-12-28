@@ -7,6 +7,7 @@
 --     적지 않은 글은 나오지 않음. 이미 떠 있으면 내용만 바뀜
 --   panel:Close()   -- 확인을 누르지 않아도 닫음 (OnConfirm 은 부르지 않음)
 --   panel:IsOpen()
+--   ModalPanel.SetBlock(true)   -- 패널 없이 조작만 막음 (OpeningUI). 클릭은 막지 않으므로 화면을 덮는 버튼을 따로 둘 것
 -- 확인은 버튼, Enter 키, 게임패드 A
 -- 하나라도 떠 있는 동안 플레이어 속성 ModalOpen 이 true (입력을 직접 확인하는 코드는 이 속성을 볼 것)
 
@@ -41,8 +42,9 @@ local function onInput(_, state: Enum.UserInputState, input: InputObject)
 	return Enum.ContextActionResult.Sink
 end
 
+local isBlocked = false -- 패널 없이 막고 있는지
 local function updateBlock()
-	local isOpen = #opened > 0
+	local isOpen = isBlocked or #opened > 0
 	if isOpen == (player:GetAttribute("ModalOpen") == true) then
 		return
 	end
@@ -62,6 +64,11 @@ local function updateBlock()
 		ContextActionService:UnbindAction(SINK)
 		RunService:UnbindFromRenderStep(STOP)
 	end
+end
+
+function ModalPanel.SetBlock(isOn: boolean)
+	isBlocked = isOn
+	updateBlock()
 end
 
 -- 모양 ------------------------------------------------------------------------
@@ -175,6 +182,14 @@ function ModalPanel:Show(content: Content)
 		self.Gui.Enabled = true
 		table.insert(opened, self)
 		updateBlock()
+	end
+	if player:GetAttribute("Tester") then -- 로컬 LLM 테스터는 버튼을 누를 수 없으므로 잠깐 뒤 저절로 확인
+		local openedAt = self.OpenedAt
+		task.delay(2, function()
+			if self.Gui.Enabled and self.OpenedAt == openedAt then
+				self:Confirm()
+			end
+		end)
 	end
 end
 

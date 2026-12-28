@@ -2,7 +2,7 @@
 -- 로컬 파일: src/server/StaminaService.luau
 --
 -- 기력과 휴식. 기력(100 ~ 0)은 가득 찬 채로 시작해 걷고 일할수록 줄고, 쉬는 동안 다시 참
---   침대: E 키로 누움 / 타고 있는 모닥불·난로: 불 메뉴의 "앉아서 쉬기" (회복 속도는 침대의 절반)
+--   침대: E 키로 누움 / 타고 있는 모닥불·난로: 불 메뉴의 "앉아서 쉬기" (회복 속도는 침대와 같음)
 --   침대에 누워 있는 동안에는 등급만큼 체감온도가 오름 (아이템의 BedWarmth. GetBedWarmth 를 MainGameServer 가 체온 계산에 더함)
 --   의자: E 키로 앉음 (회복 속도는 침대의 4분의 1)
 --   움직이거나, 다른 일을 하거나, 다치거나, 불이 꺼지면 일어남. 움직이려 한 것은 클라이언트의 RestControl 이 알려 줌
@@ -16,6 +16,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
+local FoodEffects = require(ReplicatedStorage:WaitForChild("FoodEffects"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local Config = GameConfig.Stamina
 
@@ -58,9 +59,23 @@ local function isStarving(player: Player): boolean
 	return player:GetAttribute("Starving") == true
 end
 
--- 활동해서 기력을 씀. 배고프면 더 많이 줄어듦
+-- 활동해서 기력을 씀. 배고프면 더 많이, 기력 요리를 먹었으면 덜 줄어듦
 function StaminaService.Spend(player: Player, amount: number)
-	change(player, -amount * (if isStarving(player) then Config.StarvingCost else 1))
+	change(player, -amount * (if isStarving(player) then Config.StarvingCost else 1) * FoodEffects.Ease(player, "Stamina"))
+end
+
+-- 병(괴혈병)으로 줄어듦. 배고픔과 요리의 효과를 받지 않고 정한 만큼만
+function StaminaService.Drain(player: Player, amount: number)
+	change(player, -amount)
+end
+
+-- 피로회복제처럼 한 번에 회복함. 이미 가득 차 있으면 false (배고픔의 영향은 받지 않음)
+function StaminaService.Restore(player: Player, amount: number): boolean
+	if getStamina(player) >= Config.Max then
+		return false
+	end
+	change(player, amount)
+	return true
 end
 
 -- 지친 만큼의 이동 속도 배율 (1 = 그대로). 화면에 보여 줄 속성도 함께 맞춤
@@ -216,6 +231,9 @@ function StaminaService.Update(player: Player, root: BasePart, isWorking: boolea
 	end
 
 	local cost = if isWorking then Config.WorkPerSecond else 0
+	if player:GetAttribute("Aiming") then -- 총이나 활을 겨누고 있음 (MainGameServer 의 setAiming)
+		cost += Config.AimPerSecond
+	end
 	local last = lastSpots[player]
 	lastSpots[player] = root.Position
 	if last then

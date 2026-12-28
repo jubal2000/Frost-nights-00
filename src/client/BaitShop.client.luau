@@ -13,7 +13,9 @@ local player = Players.LocalPlayer
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
 local ButtonLock = require(script.Parent:WaitForChild("ButtonLock"))
+local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
 
 local BACKGROUND = Color3.fromRGB(18, 24, 34)
 local ROW_COLOR = Color3.fromRGB(38, 48, 64)
@@ -22,7 +24,7 @@ local GRAY = Color3.fromRGB(165, 180, 200)
 local WHITE = Color3.new(1, 1, 1)
 local GREEN = Color3.fromRGB(46, 125, 80)
 local DISABLED = Color3.fromRGB(54, 62, 76)
-local PANEL = Vector2.new(480, 500)
+local PANEL = Vector2.new(480, 532)
 local ROW = 24
 local BAIT = Inventory.Items.FancyBait
 
@@ -51,13 +53,13 @@ local function addText(className: string, position: UDim2, size: UDim2, textSize
 	return label
 end
 
-local openButton = addText("TextButton", UDim2.new(1, -16, 0.5, 0), UDim2.fromOffset(120, 72), 14, "", gui)
+local openButton = addText("TextButton", UDim2.new(1, -16, 0.5, 0), UDim2.fromOffset(100, 52), 12, "", gui)
 openButton.AnchorPoint = Vector2.new(1, 0.5)
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-if isTouch then -- 휴대폰은 화면이 낮아서 가운데에 두면 제작 버튼과 겹침. 가방 버튼(InventoryUI) 왼쪽에 한 줄로
+if isTouch then -- 휴대폰은 화면이 낮아서 가운데에 두면 오른쪽 아래 버튼 묶음과 겹침. 그 바로 위에 한 줄로
 	openButton.AnchorPoint = Vector2.new(1, 1)
-	openButton.Position = UDim2.new(1, -224, 1, -286)
-	openButton.Size = UDim2.fromOffset(170, 28)
+	openButton.Position = UDim2.new(1, -160, 1, MenuButtons.Top - 10)
+	openButton.Size = UDim2.fromOffset(150, 28)
 end
 openButton.BackgroundColor3 = BACKGROUND
 openButton.BackgroundTransparency = 0.3
@@ -90,7 +92,7 @@ local title = addText("TextLabel", UDim2.fromOffset(18, 12), UDim2.new(1, -80, 0
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.TextColor3 = GOLD
 local closeButton = addText("TextButton", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), 20, "X", panel)
-local info = addText("TextLabel", UDim2.fromOffset(18, 44), UDim2.new(1, -36, 0, 134), 13, "", panel)
+local info = addText("TextLabel", UDim2.fromOffset(18, 44), UDim2.new(1, -36, 0, 166), 13, "", panel)
 info.TextXAlignment = Enum.TextXAlignment.Left
 info.TextYAlignment = Enum.TextYAlignment.Top
 info.TextWrapped = true
@@ -103,7 +105,7 @@ local function formatChance(chance: number): string
 	return string.format("%." .. digits .. "f%%", percent)
 end
 
--- 확률표의 한 줄: 이름, 종류(옷, 도구, 음식), 확률
+-- 확률표의 한 줄: 이름, 종류(옷, 도구, 음식, 조리법), 확률
 local function addOddsRow(parent: Instance, position: UDim2, name: string, kind: string, chance: string, color: Color3): Frame
 	local row = Instance.new("Frame")
 	row.Position = position
@@ -120,11 +122,11 @@ local function addOddsRow(parent: Instance, position: UDim2, name: string, kind:
 	addText("TextLabel", UDim2.new(1, -95, 0, 0), UDim2.new(0, 95, 1, 0), 13, chance, row).TextColor3 = color
 	return row
 end
-addOddsRow(panel, UDim2.fromOffset(18, 182), "나올 수 있는 물건", "종류", "확률", GOLD).Size = UDim2.new(1, -46, 0, ROW)
+addOddsRow(panel, UDim2.fromOffset(18, 214), "나올 수 있는 물건", "종류", "확률", GOLD).Size = UDim2.new(1, -46, 0, ROW)
 
 local list = Instance.new("ScrollingFrame")
-list.Position = UDim2.fromOffset(18, 210)
-list.Size = UDim2.new(1, -36, 1, -282)
+list.Position = UDim2.fromOffset(18, 242)
+list.Size = UDim2.new(1, -36, 1, -314)
 list.BackgroundTransparency = 1
 list.BorderSizePixel = 0
 list.ScrollBarThickness = 6
@@ -142,7 +144,7 @@ local function refresh()
 	local count = player:GetAttribute("FancyBait") or 0
 	local window = player:GetAttribute("OpenWindow")
 	local isCovered = window == "Inventory" or window == "Equipment" -- 가방 창이 오른쪽에 나오는 동안은 겹치지 않게 숨김
-	openButton.Visible = not isCovered
+	openButton.Visible = not isCovered and MissionReveal.IsShown("BaitShop", "OpenBaitShop")
 	openButton.Text = string.format("%s %s%s%d개", BAIT.Icon, BAIT.Name, if isTouch then " " else "\n", count)
 	buyButton.Text = if canBuy then string.format("%d개 구입하기", amount) else "구입할 수 없는 계정"
 	buyButton.BackgroundColor3 = if canBuy then GREEN else DISABLED
@@ -173,15 +175,15 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	end
 	canBuy, amount = payload.CanBuy, payload.Amount
 	info.Text = string.format(
-		"입질이 왔을 때 제때 당기면 반드시 화려한 상자가 나와요. 입질을 놓치면 미끼는 줄지 않아요.\n쓰는 동안 낚시기술이 %d레벨 높게 적용돼서 입질이 더 빨리 와요.\n상자 하나에 2등급 이상의 옷이나 도구 1개와 음식(요리 포함) 1개. 건진 상자는 %d초 뒤에 사라져요.\n아래는 옷·도구끼리, 음식끼리 각각의 확률이에요. 확률을 반올림해서 보여 주므로, 더한 값이 정확히 100%%가 아닐 수 있어요.",
-		BAIT.FishingBonus, payload.VanishSeconds
+		"입질이 왔을 때 제때 당기면 반드시 화려한 상자가 나와요. 입질을 놓치면 미끼는 줄지 않아요.\n쓰는 동안 낚시기술이 %d레벨 높게 적용돼서 입질이 더 빨리 와요.\n상자 하나에 2등급 이상의 옷이나 도구 1개와 음식(요리 포함) 1개가 나와요. 이와 별도로 %g%% 확률로 고급요리 조리법이 1개 더 나와요. 건진 상자는 %d초 뒤에 사라져요.\n아래는 옷·도구끼리, 음식끼리, 조리법끼리 각각의 확률이에요. 확률을 반올림해서 보여 주므로, 더한 값이 정확히 100%%가 아닐 수 있어요.",
+		BAIT.FishingBonus, payload.RecipeChance * 100, payload.VanishSeconds
 	)
 	if not hasList then
 		hasList = true
 		for index, entry in payload.Odds do
 			local item = Inventory.Items[entry.Id]
 			local name = item.Icon .. " " .. item.Name .. (if item.Tier then string.format(" (%d등급)", item.Tier) else "")
-			addOddsRow(list, UDim2.fromOffset(0, (index - 1) * ROW), name, if entry.IsFood then "음식" elseif item.IsGear then "도구" else "옷", formatChance(entry.Chance), WHITE)
+			addOddsRow(list, UDim2.fromOffset(0, (index - 1) * ROW), name, if entry.IsFood then "음식" elseif item.Teaches then "조리법" elseif item.IsGear then "도구" else "옷", formatChance(entry.Chance), WHITE)
 		end
 		list.CanvasSize = UDim2.fromOffset(0, #payload.Odds * ROW)
 	end

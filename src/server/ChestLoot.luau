@@ -2,8 +2,8 @@
 -- 로컬 파일: src/server/ChestLoot.luau
 --
 -- 낚시로 건진 상자에서 무엇이 나올지 정함. 설정은 GameConfig.Fishing.Chest
---   "FishedChest"(건져 올린 상자): 첫 물건은 옷이나 도구, 나머지는 낮은 등급의 옷. 같은 물건은 한 번만 나옴
---   "FancyChest"(화려한 상자): 언제나 2등급 이상의 옷이나 도구 1개와, 음식이나 요리 1개
+--   "FishedChest"(건져 올린 상자): 첫 물건은 옷이나 도구, 나머지는 낮은 등급의 옷. 같은 물건은 한 번만 나옴. RecipeChance 의 확률로 고급요리의 조리법이 더 들어 있음
+--   "FancyChest"(화려한 상자): 언제나 2등급 이상의 옷이나 도구 1개와, 음식이나 요리 1개. FancyRecipeChance 의 확률로 조리법이 더 들어 있음
 -- 화려한 상자는 유료 미끼로 얻으므로, 물건마다의 확률을 구입하기 전에 보여 줘야 함.
 -- 그래서 확률표(odds)를 먼저 만들고, 뽑을 때도 보여 줄 때도 같은 표를 씀
 
@@ -22,7 +22,7 @@ type Odds = { { Id: string, Chance: number } }
 -- 등급 → 그 등급의 옷 Id 목록
 local clothesByTier: { { string } } = {}
 for id, item in Inventory.Items do
-	if item.Tier and not item.IsGear then
+	if item.Tier and not item.IsGear and not item.Quality then -- 수제 옷은 나오지 않음
 		clothesByTier[item.Tier] = clothesByTier[item.Tier] or {}
 		table.insert(clothesByTier[item.Tier], id)
 	end
@@ -80,7 +80,7 @@ addEquipment(fancyOdds, Config.FancyTiers, 1 - Config.FancyTier5Chance - Config.
 -- 화려한 상자의 음식과 요리
 local dishes: { [string]: number } = {}
 for _, recipe in RecipeCatalog.List do
-	if recipe.Skill == "Cook" then
+	if recipe.Skill == "Cook" and not recipe.IsAdvanced then -- 고급요리는 배워서 만들어야만 함
 		dishes[recipe.Items[1]] = 1
 	end
 end
@@ -88,21 +88,44 @@ local foodOdds: Odds = {}
 addItems(foodOdds, dishes, Config.FancyDishChance)
 addItems(foodOdds, GameConfig.FoodWeights, 1 - Config.FancyDishChance)
 
-local function pick(odds: Odds): string
-	local roll = math.random()
+-- 낚시로 건진 두 상자에서만 나오는 고급요리의 조리법. 다른 물건과 별도로 더 나오고, 종류마다 확률이 같음
+local fishingRecipes: { [string]: number } = {}
+for id, item in Inventory.Items do
+	if item.Teaches and item.Source == "Fishing" then
+		fishingRecipes[id] = 1
+	end
+end
+local recipeOdds: Odds = {} -- 더하면 RecipeChance. 나머지 확률로는 조리법이 없음
+addItems(recipeOdds, fishingRecipes, Config.RecipeChance)
+local fancyRecipeOdds: Odds = {} -- 더하면 FancyRecipeChance
+addItems(fancyRecipeOdds, fishingRecipes, Config.FancyRecipeChance)
+
+-- 확률표에서 하나를 뽑음. 어느 것에도 걸리지 않으면 nil (더해서 100% 가 안 되는 표)
+local function roll(odds: Odds): string?
+	local value = math.random()
 	for _, entry in odds do
-		roll -= entry.Chance
-		if roll < 0 then
+		value -= entry.Chance
+		if value < 0 then
 			return entry.Id
 		end
 	end
-	return odds[#odds].Id
+	return nil
+end
+
+-- 더해서 100% 인 표에서 반드시 하나를 뽑음
+local function pick(odds: Odds): string
+	return roll(odds) or odds[#odds].Id -- 소수 계산의 오차로 빠져나온 때는 마지막 것
 end
 
 -- 상자 하나에 들어갈 물건들의 Id. 아무것도 안 나왔으면 해초만 들어 있음
 function ChestLoot.Roll(kind: string): { string }
 	if kind == "FancyChest" then
-		return { pick(fancyOdds), pick(foodOdds) }
+		local items = { pick(fancyOdds), pick(foodOdds) }
+		local recipe = roll(fancyRecipeOdds)
+		if recipe then
+			table.insert(items, recipe)
+		end
+		return items
 	end
 	local result: { string } = {}
 	for index = 1, math.random(Config.Items[1], Config.Items[2]) do
@@ -119,10 +142,14 @@ function ChestLoot.Roll(kind: string): { string }
 			table.insert(result, "Seaweed")
 		end
 	end
+	local recipe = roll(recipeOdds)
+	if recipe then
+		table.insert(result, recipe)
+	end
 	return result
 end
 
--- 화려한 상자의 확률표 (구입 창에 보여 줌). 옷과 도구(IsFood = false)끼리, 먹을 것끼리 각각 더하면 100%
+-- 화려한 상자의 확률표 (구입 창에 보여 줌). 옷과 도구(IsFood = false)끼리, 먹을 것끼리 각각 더하면 100%. 조리법끼리 더하면 FancyRecipeChance
 function ChestLoot.GetFancyOdds(): { { Id: string, Chance: number, IsFood: boolean } }
 	local list = {}
 	for _, entry in fancyOdds do
@@ -131,7 +158,14 @@ function ChestLoot.GetFancyOdds(): { { Id: string, Chance: number, IsFood: boole
 	for _, entry in foodOdds do
 		table.insert(list, { Id = entry.Id, Chance = entry.Chance, IsFood = true })
 	end
-	table.sort(list, function(a, b) -- 높은 등급부터 낮은 등급 순서로, 그다음 먹을 것
+	for _, entry in fancyRecipeOdds do
+		table.insert(list, { Id = entry.Id, Chance = entry.Chance, IsFood = false })
+	end
+	table.sort(list, function(a, b) -- 높은 등급부터 낮은 등급 순서로, 그다음 먹을 것, 마지막에 조리법
+		local isRecipeA, isRecipeB = Inventory.Items[a.Id].Teaches ~= nil, Inventory.Items[b.Id].Teaches ~= nil
+		if isRecipeA ~= isRecipeB then
+			return isRecipeB
+		end
 		local tierA, tierB = Inventory.Items[a.Id].Tier or 0, Inventory.Items[b.Id].Tier or 0
 		if tierA ~= tierB then
 			return tierA > tierB

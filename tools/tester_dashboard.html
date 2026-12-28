@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Frost Nights 테스터 대시보드</title>
+<!-- tools/testers.py 가 보여 주는 화면. 기록 파일(tools/tester_logs)을 2초마다 이어 읽어 그림 -->
+<style>
+:root {
+  color-scheme: light;
+  --page: #f4f5f6; --surface: #ffffff; --line: #e3e5e8; --track: #e8ebee;
+  --text: #191919; --muted: #666666; --series: #257de0;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #101112; --surface: #191919; --line: #2e3033; --track: #303235;
+    --text: #efefef; --muted: #9c9c9c; --series: #338ced;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 14px/1.5 -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif; }
+main, header { max-width: 1440px; margin: 0 auto; padding: 0 20px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding-top: 18px; padding-bottom: 14px; }
+h1 { font-size: 18px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 10px; }
+#world { color: var(--muted); flex: 1; min-width: 240px; }
+select, button { font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; }
+button { cursor: pointer; }
+button[aria-pressed="true"] { border-color: var(--series); box-shadow: inset 0 0 0 1px var(--series); }
+:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; min-width: 0; }
+#cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin: 14px 0; }
+@media (max-width: 860px) { .row { grid-template-columns: minmax(0, 1fr); } }
+.head { display: flex; align-items: center; gap: 8px; }
+.head b { font-size: 15px; }
+.head .role { color: var(--muted); flex: 1; }
+.badge { display: inline-flex; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--series); align-items: center; justify-content: center; font-weight: 700; font-size: 12px; }
+.state { font-size: 12px; white-space: nowrap; }
+.meters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin: 12px 0; }
+.meter div:first-child { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); }
+.meter span { color: var(--text); font-variant-numeric: tabular-nums; }
+.bar { height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
+.bar i { display: block; height: 100%; border-radius: 3px; background: var(--series); }
+.bar i.low { background: var(--critical); }
+.small { font-size: 12px; color: var(--muted); }
+.now { min-height: 66px; margin-top: 8px; overflow-wrap: anywhere; }
+svg { display: block; width: 100%; }
+svg text { fill: var(--muted); font-size: 11px; }
+.chart { position: relative; }
+.tip { position: absolute; top: 0; padding: 2px 7px; border-radius: 6px; background: var(--text); color: var(--surface); font-size: 12px; pointer-events: none; white-space: nowrap; }
+.list { overflow: auto; max-height: 400px; }
+.item { padding: 8px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.item:first-child { border-top: 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 6px 10px 6px 0; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+td:nth-child(-n+3) { white-space: nowrap; }
+td:first-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+#timeline { max-height: 560px; margin-bottom: 28px; }
+.empty { color: var(--muted); padding: 12px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Frost Nights 테스터</h1>
+  <div id="world">기록을 불러오는 중</div>
+  <label>기록 <select id="session"></select></label>
+</header>
+<main>
+  <section id="cards" aria-label="테스터 상태"></section>
+  <div class="row">
+    <section class="panel"><h2>위치와 지나온 길 <span class="small">(위가 북쪽, 최근 10분)</span></h2><div id="map"></div></section>
+    <section class="panel"><h2>문제와 오류 <span id="issueCount" class="small"></span></h2><div id="issues" class="list"></div></section>
+  </div>
+  <section class="panel">
+    <h2>활동 기록</h2>
+    <div class="filters" id="filters"></div>
+    <div class="list" id="timeline"></div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const METERS = [["HP", "HP"], ["Warmth", "체온"], ["Hunger", "포만감"], ["Stamina", "기력"]];
+const ACTIONS = { interact: "상호작용", goto: "이동", explore: "탐색", use: "사용", craft: "만들기", make_fire: "불 피우기", add_wood: "나무 넣기", rest: "쉬기", cook: "굽기", chop: "나무 베기", attack: "공격", throw: "돌 던지기", fish: "낚시", put_down: "내려놓기", build_floor: "바닥 짓기", demolish_floor: "바닥 부수기", open_bag: "가방 열기", check_gear: "장비 확인", wait: "기다리기" };
+const KINDS = { decide: "판단", result: "결과", mission: "임무", issue: "문제", log: "오류·알림" };
+const TRAIL = 600, SHOWN_ROWS = 300;
+let sessions = [], live = null, current = null, followLive = true, isReachable = true;
+let offset = 0, testers = [], world = null, issues = new Map(), rows = [], model = "";
+let who = 0, kind = "";
+
+// 글은 모두 textContent 로 넣음: 기록에 든 글이 화면의 코드가 되지 않게
+function make(tag, options = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(options)) {
+    if (key === "text") node.textContent = value;
+    else if (key === "class") node.className = value;
+    else node.setAttribute(key, value);
+  }
+  node.append(...children);
+  return node;
+}
+function svg(tag, options, ...children) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [key, value] of Object.entries(options)) node.setAttribute(key, value);
+  node.append(...children);
+  return node;
+}
+const clock = t => new Date(t * 1000).toLocaleTimeString("en-GB");
+const isLive = () => current === live && isReachable;
+
+function reset() {
+  offset = 0; testers = []; world = null; issues = new Map(); rows = []; model = "";
+}
+
+function addIssue(event, source, text) {
+  // 같은 문제는 한 줄로 모으고 횟수를 셈
+  const key = source + "|" + event.Tester + "|" + text;
+  const old = issues.get(key);
+  issues.delete(key);
+  issues.set(key, { Source: source, Tester: event.Tester, Text: text, Count: (old ? old.Count : 0) + 1, T: event.T, Position: event.Position, Level: event.Level });
+}
+
+function take(event) {
+  const tester = testers[event.Tester - 1];
+  if (event.Kind === "start") {
+    model = event.Model;
+    testers = event.Testers.map(t => ({ ...t, Points: [], Decides: 0, Seconds: 0, Results: 0, Fails: 0 }));
+  } else if (event.Kind === "status") {
+    world = event;
+    for (const status of Array.isArray(event.Testers) ? event.Testers : []) {
+      const one = testers[status.Tester - 1];
+      if (one) {
+        one.Status = status; one.SeenAt = event.T;
+        one.Points.push({ T: event.T, HP: status.HP, X: status.X, Z: status.Z });
+        while (one.Points[0].T < event.T - TRAIL) one.Points.shift();
+      }
+    }
+    return;
+  } else if (event.Kind === "decide" && tester) {
+    tester.Decide = event; tester.Decides++; tester.Seconds += event.Seconds;
+  } else if (event.Kind === "result" && tester) {
+    tester.Results++;
+    if (!event.IsOk) tester.Fails++;
+  } else if (event.Kind === "mission" && tester) {
+    tester.Mission = event;
+  } else if (event.Kind === "issue") {
+    addIssue(event, event.Source, event.Text);
+  } else if (event.Kind === "log" && event.Level !== "Info") {
+    addIssue(event, event.Source + ({ Error: " 오류", Warning: " 경고", Stuck: " 길 막힘", Prompt: " 안내 문제" }[event.Level] || ""), event.Message);
+  }
+  if (KINDS[event.Kind]) rows.push(event);
+  if (rows.length > 5000) rows.splice(0, 1000);
+}
+
+function describe(event) {
+  if (event.Kind === "decide") return `${ACTIONS[event.Action] || event.Action} ${event.Name} · ${event.Thought}` + (event.Say ? ` 💬 "${event.Say}"` : "");
+  if (event.Kind === "result") return `${event.IsOk ? "✓ 성공" : "✕ 실패"} · ${event.Text} (${event.Seconds}초)`;
+  if (event.Kind === "mission") return `임무 ${event.Number}-${event.Step} ${event.Title}: ${event.Text}`;
+  if (event.Kind === "issue") return `⚠ ${event.Source}: ${event.Text}`;
+  return `${event.Source}: ${event.Message}`;
+}
+const nameOf = index => testers[index - 1] ? `${index} ${testers[index - 1].Name}` : "게임";
+
+// HP 의 변화 (테스터마다 같은 0~100 눈금)
+function drawHP(points, end) {
+  const W = 300, H = 56, box = make("div", { class: "chart" });
+  const list = points.filter(p => typeof p.HP === "number");
+  if (list.length < 2) return make("div", { class: "small", text: "HP 기록을 기다리는 중", style: "height:56px" });
+  const x = t => W - (end - t) / TRAIL * W, y = hp => 4 + (100 - hp) / 100 * (H - 8);
+  const drawing = svg("svg", { viewBox: `0 0 ${W} ${H}`, height: H, preserveAspectRatio: "none", role: "img", "aria-label": "최근 10분의 HP" });
+  drawing.append(svg("line", { x1: 0, x2: W, y1: y(0), y2: y(0), stroke: "var(--line)", "vector-effect": "non-scaling-stroke" }));
+  drawing.append(svg("polyline", { points: list.map(p => `${x(p.T)},${y(p.HP)}`).join(" "), fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "vector-effect": "non-scaling-stroke" }));
+  const cross = svg("line", { y1: 0, y2: H, stroke: "var(--muted)", "vector-effect": "non-scaling-stroke", visibility: "hidden" });
+  drawing.append(cross);
+  const tip = make("div", { class: "tip", hidden: "" });
+  box.append(drawing, tip);
+  box.onpointermove = e => {
+    const rect = box.getBoundingClientRect(), at = end - (1 - (e.clientX - rect.left) / rect.width) * TRAIL;
+    const near = list.reduce((a, b) => Math.abs(b.T - at) < Math.abs(a.T - at) ? b : a);
+    const part = x(near.T) / W;
+    cross.setAttribute("x1", x(near.T)); cross.setAttribute("x2", x(near.T)); cross.setAttribute("visibility", "visible");
+    tip.hidden = false; tip.textContent = `${clock(near.T)} HP ${Math.round(near.HP)}`;
+    tip.style.left = part * 100 + "%"; tip.style.transform = `translateX(${-part * 100}%)`;
+  };
+  box.onpointerleave = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); };
+  return box;
+}
+
+function getState(tester) {
+  if (!tester.Status) return ["○", "아직 들어오지 않음", "var(--muted)"];
+  if (!isLive()) return ["■", "지난 기록", "var(--muted)"];
+  if (Date.now() / 1000 - tester.SeenAt > 15) return ["✕", "연결 끊김", "var(--critical)"];
+  if (tester.Status.Downed) return ["✕", "기절", "var(--critical)"];
+  return world.Lobby ? ["◌", "로비", "var(--muted)"] : ["●", "활동 중", "var(--good)"];
+}
+
+function drawCards() {
+  const end = world ? world.T : 0;
+  $("cards").replaceChildren(...testers.map((tester, i) => {
+    const status = tester.Status || {}, [icon, state, color] = getState(tester);
+    const meters = METERS.map(([key, label]) => {
+      const value = typeof status[key] === "number" ? Math.max(0, Math.min(100, status[key])) : null, isLow = value !== null && value <= 30;
+      return make("div", { class: "meter" },
+        make("div", { text: label + " " }, make("span", { text: value === null ? "–" : (isLow ? "⚠ " : "") + Math.round(value) })),
+        make("div", { class: "bar" }, make("i", { class: isLow ? "low" : "", style: `width:${value || 0}%` })));
+    });
+    const mission = status.Mission > 0 && tester.Mission ? `임무 ${tester.Mission.Number}-${tester.Mission.Step} ${tester.Mission.Text}` : "임무 없음";
+    const act = tester.Decide;
+    return make("article", { class: "panel" },
+      make("div", { class: "head" }, make("span", { class: "badge", text: i + 1 }), make("b", { text: tester.Name }), make("span", { class: "role", text: tester.Role }),
+        make("span", { class: "state" }, make("span", { text: icon + " ", style: `color:${color}` }), state)),
+      make("div", { class: "meters" }, ...meters),
+      make("div", { class: "small", text: "HP, 최근 10분" }), drawHP(tester.Points, end),
+      make("div", { class: "now" }, make("b", { text: act ? `${ACTIONS[act.Action] || act.Action} ${act.Name}` : "아직 판단 없음" }), make("div", { text: act ? act.Thought : "" })),
+      make("div", { class: "small", text: mission }),
+      make("div", { class: "small", text: `판단 ${tester.Decides}회 · 응답 평균 ${tester.Decides ? (tester.Seconds / tester.Decides).toFixed(1) : "–"}초 · 행동 실패 ${tester.Results ? Math.round(tester.Fails / tester.Results * 100) : 0}%` }));
+  }));
+}
+
+function drawMap() {
+  const shown = testers.map((t, i) => ({ Index: i + 1, Name: t.Name, Points: t.Points.filter(p => typeof p.X === "number") })).filter(t => t.Points.length);
+  if (!shown.length) { $("map").replaceChildren(make("div", { class: "empty", text: "섬에 들어오면 위치가 나옵니다." })); return; }
+  const all = shown.flatMap(t => t.Points), W = 640, H = 400, PAD = 46;
+  const left = Math.min(...all.map(p => p.X)), right = Math.max(...all.map(p => p.X)), top = Math.min(...all.map(p => p.Z)), bottom = Math.max(...all.map(p => p.Z));
+  const scale = Math.min((W - PAD * 2) / Math.max(120, right - left), (H - PAD * 2) / Math.max(120, bottom - top));
+  const x = v => W / 2 + (v - (left + right) / 2) * scale, y = v => H / 2 + (v - (top + bottom) / 2) * scale;
+  const drawing = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "테스터의 위치" });
+  for (const t of shown) drawing.append(svg("polyline", { points: t.Points.map(p => `${x(p.X)},${y(p.Z)}`).join(" "), fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-opacity": .4, "stroke-linejoin": "round" }));
+  const used = [];
+  for (const t of shown) {
+    const last = t.Points[t.Points.length - 1];
+    let px = x(last.X), py = y(last.Z);
+    while (used.some(u => Math.abs(u[0] - px) < 60 && Math.abs(u[1] - py) < 22)) py += 22; // 모여 있으면 이름이 겹치지 않게 아래로
+    used.push([px, py]);
+    const title = svg("title", {}); title.textContent = `${t.Name} (${last.X}, ${last.Z})`;
+    const number = svg("text", { x: px, y: py + 4, "text-anchor": "middle", style: "fill:var(--text);font-weight:700" }); number.textContent = t.Index;
+    const label = svg("text", { x: px + 14, y: py + 4, style: "fill:var(--text)" }); label.textContent = t.Name;
+    drawing.append(svg("g", {}, title, svg("circle", { cx: px, cy: py, r: 10, fill: "var(--surface)", stroke: "var(--series)", "stroke-width": 2 }), number, label));
+  }
+  const length = [50, 100, 200, 500, 1000, 2000].find(n => n * scale > 60) || 4000;
+  drawing.append(svg("line", { x1: 12, x2: 12 + length * scale, y1: H - 12, y2: H - 12, stroke: "var(--muted)", "stroke-width": 2 }));
+  const note = svg("text", { x: 12, y: H - 18 }); note.textContent = `${length} 스터드`; drawing.append(note);
+  $("map").replaceChildren(drawing);
+}
+
+function drawIssues() {
+  const list = [...issues.values()].reverse();
+  $("issueCount").textContent = list.length ? `${list.length}종` : "";
+  $("issues").replaceChildren(...(list.length ? list.slice(0, 200).map(issue => {
+    const isError = issue.Level === "Error";
+    const at = Array.isArray(issue.Position) ? ` · 위치 ${issue.Position.join(", ")}` : "";
+    return make("div", { class: "item" },
+      make("div", {}, make("span", { text: isError ? "✕ " : "⚠ ", style: `color:var(--${isError ? "critical" : "warning"})` }), make("b", { text: issue.Source }), issue.Count > 1 ? ` ×${issue.Count}` : ""),
+      make("div", { text: issue.Text }),
+      make("div", { class: "small", text: `${clock(issue.T)} · ${nameOf(issue.Tester)}${at}` }));
+  }) : [make("div", { class: "empty", text: "아직 발견된 문제가 없습니다." })]));
+}
+
+function drawFilters() {
+  const buttons = [make("button", { text: "모두", "aria-pressed": who === 0 })];
+  buttons[0].onclick = () => { who = 0; draw(); };
+  testers.forEach((tester, i) => {
+    const button = make("button", { text: `${i + 1} ${tester.Name}`, "aria-pressed": who === i + 1 });
+    button.onclick = () => { who = i + 1; draw(); };
+    buttons.push(button);
+  });
+  const choose = make("select", { "aria-label": "기록 종류" }, make("option", { value: "", text: "모든 종류" }), ...Object.entries(KINDS).map(([value, text]) => make("option", { value, text })));
+  choose.value = kind;
+  choose.onchange = () => { kind = choose.value; draw(); };
+  $("filters").replaceChildren(...buttons, choose);
+}
+
+function drawTimeline() {
+  const list = rows.filter(e => (!who || e.Tester === who) && (!kind || e.Kind === kind)).slice(-SHOWN_ROWS).reverse();
+  $("timeline").replaceChildren(list.length ? make("table", {}, make("tbody", {}, ...list.map(e =>
+    make("tr", {}, make("td", { text: clock(e.T) }), make("td", { text: nameOf(e.Tester) }), make("td", { text: KINDS[e.Kind] }), make("td", { text: describe(e) }))))) : make("div", { class: "empty", text: "해당하는 기록이 없습니다." }));
+}
+
+function drawWorld() {
+  let text = "아직 기록이 없습니다. Studio 에서 여러 명 테스트를 시작하세요.";
+  if (world) {
+    text = world.Lobby ? "로비에서 방에 모이는 중" : `${{ Day: "낮", Night: "밤", Over: "판 끝남" }[world.Phase] || "섬 준비 중"} · 버틴 밤 ${world.Nights ?? 0} · ${world.Weather || ""} · ${typeof world.Temperature === "number" ? Math.round(world.Temperature) + "도" : ""}`;
+    text += ` · 마지막 기록 ${clock(world.T)} · ${model}`;
+  } else if (current) text = `게임을 기다리는 중 · ${model}`;
+  $("world").textContent = (isReachable ? "" : "⚠ tools/testers.py 가 꺼져 있습니다 · ") + text;
+}
+
+function draw() { drawWorld(); drawCards(); drawMap(); drawIssues(); drawFilters(); drawTimeline(); }
+
+function drawSessions() {
+  $("session").replaceChildren(...sessions.map(name => {
+    const [d, t] = [name.slice(0, 8), name.slice(9, 15)];
+    return make("option", { value: name, text: `${d.slice(4, 6)}/${d.slice(6)} ${t.slice(0, 2)}:${t.slice(2, 4)}:${t.slice(4)}${name === live ? " (지금)" : ""}` });
+  }));
+  $("session").value = current || "";
+}
+$("session").onchange = () => { current = $("session").value; followLive = current === live; reset(); draw(); poll(); };
+
+let isPolling = false;
+async function poll() {
+  if (isPolling) return;
+  isPolling = true;
+  try {
+    const list = await (await fetch("/api/sessions")).json();
+    const isChanged = !isReachable || JSON.stringify(list.Sessions) !== JSON.stringify(sessions) || list.Live !== live;
+    sessions = list.Sessions; live = list.Live; isReachable = true;
+    const wanted = followLive ? live || sessions[0] || null : current; // 새 테스트가 시작되면 따라감
+    if (wanted !== current) { current = wanted; reset(); }
+    if (isChanged) drawSessions();
+    let isNew = isChanged;
+    while (current) {
+      const name = current, answer = await fetch(`/api/events?session=${name}&offset=${offset}`);
+      if (!answer.ok || name !== current) break;
+      const data = await answer.json();
+      if (name !== current || !data.Events.length) break;
+      offset = data.Offset; data.Events.forEach(take); isNew = true;
+    }
+    if (isNew || isLive()) {
+      // 읽고 있는 동안 글자를 고르거나 그래프를 가리키고 있으면 다시 그리지 않음
+      if (!document.querySelector(".chart:hover") && getSelection().isCollapsed && document.activeElement.tagName !== "SELECT") draw();
+      else drawWorld();
+    }
+  } catch { isReachable = false; drawWorld(); }
+  isPolling = false;
+}
+poll();
+setInterval(poll, 2000);
+</script>
+</body>
+</html>

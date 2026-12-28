@@ -22,6 +22,7 @@ local StaminaService = require(ServerScriptService:WaitForChild("StaminaService"
 local SkillService = require(ServerScriptService:WaitForChild("SkillService"))
 local WeatherService = require(ServerScriptService:WaitForChild("WeatherService"))
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
+local FoodEffects = require(ReplicatedStorage:WaitForChild("FoodEffects"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
 
@@ -375,13 +376,13 @@ local function cast(player: Player, aim: Vector3)
 		hasBait = hasBait or countBait(player, id) > 0
 	end
 	if not hasBait then
-		notify(player, "🪱 미끼가 없어서 입질이 늦게 와요. 베리나 날고기로 만들 수 있어요.", "#CBD5E1")
+		notify(player, "🥓 미끼가 없어서 입질이 늦게 와요. 날고기로 만들 수 있어요.", "#CBD5E1")
 	elseif choice == "" then
-		notify(player, "🪱 미끼 없이 던져서 입질이 늦게 와요. 장비 칸 오른쪽의 미끼 버튼에서 고르세요.", "#CBD5E1")
+		notify(player, "🥓 미끼 없이 던져서 입질이 늦게 와요. 장비 칸 오른쪽의 미끼 버튼에서 고르세요.", "#CBD5E1")
 	elseif choice == "Shrimp" and kind ~= "Sea" then
 		notify(player, "🦐 민물새우는 바다에서만 미끼로 쓸 수 있어요. 미끼 없이 던져서 입질이 늦게 와요.", "#CBD5E1")
 	else
-		notify(player, string.format("🪱 고른 미끼(%s)가 없어요. 미끼 없이 던져서 입질이 늦게 와요.", Inventory.Items[choice].Name), "#CBD5E1")
+		notify(player, string.format("🥓 고른 미끼(%s)가 없어요. 미끼 없이 던져서 입질이 늦게 와요.", Inventory.Items[choice].Name), "#CBD5E1")
 	end
 end
 
@@ -423,7 +424,7 @@ local function hook(player: Player, line: Line)
 		handlers.ShowEffect({ Kind = "Catch", Player = player, Position = line.Spot, IsBig = false, Id = "FancyShrimp" })
 		BaitService.Give(player, 1)
 		notify(player, string.format("🦐 고급 새우를 낚았어요! 화려한 미끼 +1 (모두 %d개)", BaitService.Count(player)), "#FDE047")
-	elseif not isTest and math.random() >= SkillCatalog.GetFishChance(level) then
+	elseif not isTest and math.random() >= FoodEffects.Boost(player, "Fishing", SkillCatalog.GetFishChance(level)) then
 		notify(player, "💦 물고기가 바늘에서 빠져나갔어요!", "#FCA5A5")
 	elseif isTest or math.random() < SkillCatalog.GetFishingChestChance(level) then
 		handlers.ShowEffect({ Kind = "Catch", Player = player, Position = line.Spot, IsBig = true, Id = "Chest" })
@@ -477,7 +478,7 @@ local function step(player: Player, line: Line)
 		return
 	end
 	if line.BaitId and countBait(player, line.BaitId) <= 0 then -- 기다리는 사이 버리거나 옮겨서 없어짐
-		stop(player, "🪱 미끼가 없어져서 낚시를 멈췄어요.")
+		stop(player, "🥓 미끼가 없어져서 낚시를 멈췄어요.")
 		return
 	end
 	if os.clock() < line.NextAt then

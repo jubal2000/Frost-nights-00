@@ -24,6 +24,8 @@ if not RunService:IsStudio() then
 	return
 end
 
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
+
 local player = Players.LocalPlayer
 local AreaShape = require(ReplicatedStorage:WaitForChild("AreaShape"))
 local MapEdit = ReplicatedStorage:WaitForChild("MapEdit") :: RemoteFunction
@@ -46,7 +48,7 @@ local SEA = Color3.fromRGB(22, 44, 62)
 -- 놓을 수 있는 종류. Size: 지도에 그리는 크기 (스터드. 건물은 서버가 알려 줌), Least: 아무리 축소해도 이 픽셀보다 작아지지 않음,
 --   IsSmall: 확대해야 보이는 가구 (실내 탭), IsTree: 나무 (방향은 서버가 무작위로 정함), IsField: 다각형으로 영역을 그리는 밭과 풀밭 (다른 것들 아래에 그림),
 --   IsTreeArea: 다각형으로 그린 영역 안에 나무를 심음 (영역은 남지 않고 나무만 한 그루씩 남음), IsErase: 다각형으로 그린 영역 안의 것을 모두 지움 (모든 탭에 나옴),
---   IsTerrain: 바닥 재질·물·절벽·바위산·동굴 (지형 탭. 서버의 GameConfig.Terrain 과 이름이 같아야 함)
+--   IsTerrain: 바닥 재질·물·절벽·바위산·동굴·화강암 덩어리 (지형 탭. 화강암 덩어리 말고는 서버의 GameConfig.Terrain 과 이름이 같아야 함)
 type Kind = { Id: string, Name: string, Color: Color3, Size: Vector2, Least: number, IsBuilding: boolean?, IsSmall: boolean?, IsTree: boolean?, IsField: boolean?, IsTreeArea: boolean?, IsErase: boolean?, IsTerrain: boolean? }
 local KINDS: { Kind } = {
 	{ Id = "WholeHouse", Name = "온전한 집", Color = Color3.fromRGB(176, 52, 44), Size = Vector2.new(23, 21), Least = 9, IsBuilding = true },
@@ -83,6 +85,7 @@ local KINDS: { Kind } = {
 	{ Id = "RockMountain", Name = "바위산", Color = Color3.fromRGB(112, 92, 84), Size = Vector2.zero, Least = 7, IsField = true, IsTerrain = true },
 	{ Id = "CaveMouth", Name = "동굴 입구", Color = Color3.fromRGB(150, 96, 200), Size = Vector2.new(18, 14), Least = 10, IsTerrain = true }, -- 밝은 줄이 바깥쪽
 	{ Id = "Cave", Name = "동굴", Color = Color3.fromRGB(46, 58, 80), Size = Vector2.zero, Least = 7, IsField = true, IsTerrain = true },
+	{ Id = "Granite", Name = "화강암 덩어리", Color = Color3.fromRGB(196, 150, 140), Size = Vector2.new(5, 4.6), Least = 7, IsTerrain = true }, -- 곡괭이로 캠. 동굴 위에 놓으면 동굴 바닥에 놓임
 	{ Id = "Start", Name = "시작 지점", Color = Color3.fromRGB(225, 45, 70), Size = Vector2.new(8, 8), Least = 14 },
 	{ Id = "Erase", Name = "영역 지우기", Color = Color3.fromRGB(235, 70, 70), Size = Vector2.zero, Least = 7, IsField = true, IsErase = true },
 }
@@ -121,8 +124,7 @@ end
 
 local openButton = addText("TextButton", "🗺️ 맵 에디터 (M)", UDim2.fromOffset(130, 30), gui)
 openButton.AnchorPoint = Vector2.new(1, 1)
-local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
-openButton.Position = UDim2.new(1, -16, 1, if isTouch then -334 else -160) -- 가방 버튼(InventoryUI)보다 위
+openButton.Position = UDim2.new(1, -16, 1, MenuButtons.Top - 10) -- 오른쪽 아래 버튼 묶음 바로 위
 openButton.BackgroundColor3 = BACKGROUND
 openButton.BackgroundTransparency = 0.3
 openButton.TextSize = 13
@@ -309,7 +311,7 @@ local function newMarker(kind: Kind, parent: Instance): Frame
 	frame.BorderColor3 = Color3.fromRGB(20, 20, 24)
 	frame.BackgroundTransparency = if kind.IsField then 1 else 0 -- 밭은 안쪽의 띠(fillField)로 칠함
 	frame.ZIndex = if kind.Id == "Cave" then 1 elseif kind.IsTerrain and kind.IsField then 0 elseif kind.IsField then 1 elseif kind.IsBuilding then 2 elseif kind.IsTree then 3 else 4
-	if not kind.IsTree and kind.Id ~= "Table" and not kind.IsField then -- 밝은 줄이 앞쪽(집은 입구)
+	if not kind.IsTree and kind.Id ~= "Table" and kind.Id ~= "Granite" and not kind.IsField then -- 밝은 줄이 앞쪽(집은 입구)
 		local front = Instance.new("Frame")
 		front.Size = UDim2.new(if kind.IsBuilding then 0.35 else 0.8, 0, 0.14, 0)
 		front.AnchorPoint = Vector2.new(0.5, 0)

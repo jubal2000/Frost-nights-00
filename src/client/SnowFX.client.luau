@@ -2,9 +2,12 @@
 -- 로컬 파일: src/client/SnowFX.client.luau
 --
 -- 카메라 주위에 내리는 눈. 양은 Workspace 속성 SnowAmount, 날리는 방향은 Wind 를 따름. 직접 지은 막힌 방 안에서는 끔
+-- 추락 장면(OpeningUI)에서는 플레이어 속성 OpeningStorm(0~1) 만큼 거세게 몰아침
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+
+local LowSpec = require(script.Parent:WaitForChild("LowSpec"))
 
 local player = Players.LocalPlayer
 
@@ -26,17 +29,23 @@ snow.LightInfluence = 1
 snow.SpreadAngle = Vector2.new(12, 12)
 snow.Parent = cloud
 
+local OPENING_WIND = 28 -- 추락 장면의 바람 (m/s)
 local drift = Vector3.zero -- 눈이 떨어지는 동안 바람에 밀리는 거리
 
 local function refresh()
 	local amount = workspace:GetAttribute("SnowAmount") or 0
 	local wind: Vector3 = workspace:GetAttribute("Wind") or Vector3.zero
+	local opening = player:GetAttribute("OpeningStorm") or 0
+	if opening > 0 then
+		amount = math.max(amount, opening)
+		wind = (if wind.Magnitude > 0.1 then wind.Unit else Vector3.xAxis) * math.max(wind.Magnitude, OPENING_WIND * opening)
+	end
 	snow.Enabled = amount > 0 and player:GetAttribute("Indoors") ~= true
 	if player:GetAttribute("Indoors") then
 		snow:Clear()
 	end
 	local isFast = wind.Magnitude > 8 -- 센 바람에는 빠르게 떨어지며 옆으로 날림
-	snow.Rate = 600 * amount
+	snow.Rate = 600 * amount * LowSpec.Get("Snow") -- 저사양 모드에서는 적게
 	snow.Speed = if isFast then NumberRange.new(26, 34) else NumberRange.new(8, 12)
 	snow.Lifetime = if isFast then NumberRange.new(1.5, 2) else NumberRange.new(4, 5)
 	snow.Acceleration = wind * (if isFast then 2.2 else 0.3)
@@ -46,6 +55,8 @@ end
 workspace:GetAttributeChangedSignal("SnowAmount"):Connect(refresh)
 workspace:GetAttributeChangedSignal("Wind"):Connect(refresh)
 player:GetAttributeChangedSignal("Indoors"):Connect(refresh)
+player:GetAttributeChangedSignal("OpeningStorm"):Connect(refresh)
+LowSpec.OnChange(refresh)
 refresh()
 
 RunService.RenderStepped:Connect(function()

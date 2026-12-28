@@ -4,10 +4,14 @@
 -- 임무(튜토리얼) 화면 (표시와 알림만. 진행과 보상은 서버의 TutorialService, 문구는 ReplicatedStorage 의 TutorialSteps)
 --   왼쪽의 임무 카드: 몇 번째 임무인지와 단계(●●○), 제목, 한 줄 요약, 지금 할 일, 필요한 재료의 개수, 가야 할 곳의 방향과 거리만
 --   설명 창: 카드의 "설명 보기"를 누르면 방법, 필요한 이유, 용어, 보상, 건너뛰기까지 모두 나옴
---   버튼 안내: 지금 눌러야 할 버튼을 노란 테두리와 화살표로 가리킴. 추락 안내의 "튜토리얼 보기"를 끄면 나오지 않음 (속성 TutorialGuideOff)
---   할 일: 임무마다 한 번 화면을 가리는 패널(ModalPanel)로 나오고, 확인을 눌러야 계속할 수 있음
+--   시작할 임무 고르기: 임무 1의 시작 패널에서 고르고 "튜토리얼 보기"를 누르면 그 임무부터 시작 (GameConfig.Tutorial.CanChooseStart)
+--   버튼 안내: 지금 눌러야 할 버튼을 노란 테두리와 화살표로 가리킴.
+--   시작 패널(임무 1): "튜토리얼 보기"는 임무를 시작하고, "바로 시작"은 임무를 모두 건너뛰고 남은 보상을 받음
+--   할 일(확인을 눌러야 방향 표시와 버튼 안내가 시작됨): 임무마다 한 번 화면을 가리는 패널(ModalPanel)로 나오고, 확인을 눌러야 계속할 수 있음
+--   경고 패널: Warning 이 적힌 임무(집 짓기)는 설명보다 먼저 위험한 동물을 알려 줌
+--   마침 패널: 마지막 임무(집 짓기)를 마치면 건축 창을 닫고 튜토리얼이 끝났다고 알려 줌 (Ending)
 --   가운데: 임무가 시작될 때의 짧은 설명, 마쳤을 때의 보상, 포만감과 기력이 변하는 모습을 크게 보여 주는 게이지
---   가야 할 자리에는 표식이 떠 있음. 내 임무만 내 화면에 보임
+--   가야 할 자리에는 표식이 떠 있고, 캐릭터 둘레에는 그쪽을 가리키는 반투명한 녹색 화살표가 나옴. 내 임무만 내 화면에 보임
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -116,7 +120,7 @@ local function fillRewards(row: Frame, rewards: { any })
 	for index, reward in rewards do
 		local item = Inventory.Items[reward.Id]
 		local icon = addText(row, index * 3, 18, WHITE)
-		icon.Size = UDim2.fromOffset(24, 22)
+		icon.Size = UDim2.fromOffset(34, 32)
 		icon.AutomaticSize = Enum.AutomaticSize.None
 		ItemIcon.Set(icon, reward.Id, item.Icon)
 		local name = addText(row, index * 3 + 1, 14, YELLOW)
@@ -132,6 +136,7 @@ local function fillRewards(row: Frame, rewards: { any })
 			count.Text = "x" .. reward.Count
 		end
 	end
+	row.Size = UDim2.new(1, 0, 0, 34) -- 보상 그림의 높이
 	row.Visible = #rewards > 0
 end
 local function addRow(parent: Instance, order: number, alignment: Enum.HorizontalAlignment): Frame
@@ -184,10 +189,28 @@ local intro = makeBox(if isTouch then 340 else 460, Vector2.new(0.5, 0), UDim2.n
 local introTitle = addText(intro, 1, 20, YELLOW, true)
 local introText = addText(intro, 2, 15, WHITE, true)
 introText.LineHeight = 1.25
-local introButton = addButton(intro, "확인", UDim2.fromOffset(120, 34), Color3.fromRGB(37, 99, 235))
-introButton.LayoutOrder = 14
+local introButtons = Instance.new("Frame")
+introButtons.LayoutOrder = 14
+introButtons.Size = UDim2.new(1, 0, 0, 38)
+introButtons.BackgroundTransparency = 1
+introButtons.Parent = intro
+local introButtonsLayout = Instance.new("UIListLayout")
+introButtonsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+introButtonsLayout.FillDirection = Enum.FillDirection.Horizontal
+introButtonsLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+introButtonsLayout.Padding = UDim.new(0, 10)
+introButtonsLayout.Parent = introButtons
+local introButton = addButton(introButtons, "확인", UDim2.fromOffset(145, 38), Color3.fromRGB(37, 99, 235)) -- 시작 패널에서는 "튜토리얼 보기"
+introButton.LayoutOrder = 1
 introButton.TextSize = 15
+local startButton = addButton(introButtons, "바로 시작", UDim2.fromOffset(145, 38), Color3.fromRGB(71, 85, 105)) -- 시작 패널에만 나옴
+startButton.LayoutOrder = 2
+startButton.TextSize = 15
+local onIntroConfirm: (() -> ())? = nil -- 아래에서 정의: 시작할 임무를 골랐으면 서버에 알림
 introButton.Activated:Connect(function()
+	if onIntroConfirm then
+		onIntroConfirm()
+	end
 	intro.Visible = false
 end)
 -- 아래는 "설명 보기"로 열었을 때만 나옴: 지금 단계의 방법, 필요한 이유, 용어, 보상
@@ -206,26 +229,53 @@ local termLabels = { addSection(7, "📖 용어", Color3.fromRGB(186, 230, 253))
 local rewardTitle = addText(intro, 10, 13, YELLOW)
 rewardTitle.Text = "보상"
 local rewardRow = addRow(intro, 11, Enum.HorizontalAlignment.Left)
--- 버튼 안내를 볼지 고르는 체크. 추락 안내와, "설명 보기"로 연 설명에 나옴
-local guideCheck = addButton(intro, "", UDim2.fromOffset(170, 30), Color3.fromRGB(38, 48, 64))
-guideCheck.LayoutOrder = 12
-guideCheck.TextSize = 14
-local guideNote = addText(intro, 13, 12, GRAY, true)
-guideNote.Text = "끄면 눌러야 할 버튼을 알려 주는 표시가 나오지 않아요."
-local function drawCheck()
-	local isOff = player:GetAttribute("TutorialGuideOff") == true
-	guideCheck.Text = if isOff then "⬜ 튜토리얼 보기" else "✅ 튜토리얼 보기"
-	guideCheck.TextColor3 = if isOff then GRAY else WHITE
-end
-guideCheck.Activated:Connect(function()
-	local isOff = player:GetAttribute("TutorialGuideOff") ~= true
-	player:SetAttribute("TutorialGuideOff", isOff) -- 내 화면에는 바로
-	PlayerAction:FireServer("TutorialGuide", not isOff)
-end)
-player:GetAttributeChangedSignal("TutorialGuideOff"):Connect(drawCheck)
-drawCheck()
 local skipButton = addButton(intro, "모두 건너뛰기", UDim2.fromOffset(120, 26), Color3.fromRGB(51, 60, 76))
 skipButton.LayoutOrder = 15
+
+-- 시작할 임무 고르기: 임무 1의 시작 패널에만 나옴. 고른 뒤 "튜토리얼 보기"를 누르면 그 임무부터 시작
+local chooser = Instance.new("Frame")
+chooser.LayoutOrder = 11
+chooser.Size = UDim2.fromScale(1, 0)
+chooser.AutomaticSize = Enum.AutomaticSize.Y
+chooser.BackgroundTransparency = 1
+chooser.Visible = false
+chooser.Parent = intro
+local chooserLayout = Instance.new("UIListLayout")
+chooserLayout.SortOrder = Enum.SortOrder.LayoutOrder
+chooserLayout.Padding = UDim.new(0, 5)
+chooserLayout.Parent = chooser
+addText(chooser, 1, 13, YELLOW, true).Text = "시작할 임무 고르기"
+local choiceGrid = Instance.new("Frame")
+choiceGrid.LayoutOrder = 2
+choiceGrid.Size = UDim2.new(1, 0, 0, math.ceil(#TutorialSteps / 2) * 32 - 4)
+choiceGrid.BackgroundTransparency = 1
+choiceGrid.Parent = chooser
+local choiceLayout = Instance.new("UIGridLayout") -- 두 줄로: 왼쪽 위부터 아래로
+choiceLayout.CellSize = UDim2.new(0.5, -3, 0, 28)
+choiceLayout.CellPadding = UDim2.fromOffset(6, 4)
+choiceLayout.FillDirection = Enum.FillDirection.Vertical
+choiceLayout.FillDirectionMaxCells = math.ceil(#TutorialSteps / 2)
+choiceLayout.SortOrder = Enum.SortOrder.LayoutOrder
+choiceLayout.Parent = choiceGrid
+addText(chooser, 3, 12, GRAY, true).Text = "앞 임무는 마친 것으로 하고 보상을 받아요."
+local chosenMission = 1
+local choiceButtons: { TextButton } = {}
+local function choose(mission: number)
+	chosenMission = mission
+	for index, button in choiceButtons do
+		button.BackgroundColor3 = if index == mission then Color3.fromRGB(37, 99, 235) else Color3.fromRGB(38, 48, 64)
+		button.TextColor3 = if index == mission then WHITE else GRAY
+	end
+end
+for mission in TutorialSteps do
+	local button = addButton(choiceGrid, getTitle(mission), UDim2.new(), WHITE)
+	button.LayoutOrder = mission
+	choiceButtons[mission] = button
+	button.Activated:Connect(function()
+		choose(mission)
+	end)
+end
+choose(1)
 
 -- 화면이 낮으면 위로 올리고, 그래도 넘치면 줄임
 local introScale = Instance.new("UIScale")
@@ -240,7 +290,7 @@ end
 intro:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitIntro)
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitIntro)
 
--- step: 지금 단계. 있으면 자세한 내용까지 보여 줌. hasOptions: 튜토리얼 보기 체크와 건너뛰기를 보여 줄지
+-- step: 지금 단계. 있으면 자세한 내용까지 보여 줌. hasOptions: 시작 패널이면(step 없음) 두 버튼을, "설명 보기"로 열었으면 건너뛰기를 보여 줌
 local function showIntro(title: string, text: string, hasOptions: boolean, step: any?, reward: { any }?)
 	introTitle.Text = title
 	introText.Text = text
@@ -256,7 +306,12 @@ local function showIntro(title: string, text: string, hasOptions: boolean, step:
 		fillRewards(rewardRow, reward or {})
 		rewardTitle.Visible = rewardRow.Visible
 	end
-	guideCheck.Visible, guideNote.Visible, skipButton.Visible = hasOptions, hasOptions, hasOptions
+	local isStart = hasOptions and step == nil
+	introButton.Text = if isStart then "튜토리얼 보기" else "확인"
+	startButton.Visible = isStart
+	skipButton.Visible = hasOptions and not isStart
+	chooser.Visible = isStart and workspace:GetAttribute("CanChooseMission") == true
+	choose(1)
 	intro.Visible = true
 end
 
@@ -406,14 +461,64 @@ local function updateGlow(target: Vector3?)
 	glow.Enabled = glow.Adornee ~= nil
 end
 
+-- 캐릭터 둘레를 돌며 가야 할 쪽을 가리키는 바닥 화살표 (눕힌 삼각형 두 개와 막대)
+local ARROW_RADIUS = 5.5 -- 캐릭터에서 화살표까지 (스터드)
+local ARROW_HIDE = 9 -- 이보다 가까우면 표식만으로 충분하므로 숨김
+local arrow = Instance.new("Model")
+arrow.Name = "TutorialArrow"
+local arrowParts: { { Part: BasePart, Offset: CFrame } } = {} -- Offset: 화살표의 가운데 기준 자리 (앞은 -Z)
+local function addArrowPart(className: string, size: Vector3, offset: CFrame)
+	local part = Instance.new(className) :: any
+	part.Anchored = true
+	part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = false, false, false, false
+	part.Material = Enum.Material.Neon
+	part.Color = Color3.fromRGB(34, 197, 94)
+	part.Transparency = 0.45
+	part.Size = size
+	part.Parent = arrow
+	table.insert(arrowParts, { Part = part, Offset = offset })
+end
+local HEAD_WIDTH, HEAD_LENGTH, SHAFT_LENGTH, THICK = 2.6, 1.8, 1.6, 0.15
+for _, side in { 1, -1 } do -- 쐐기를 옆으로 눕혀 좌우 반쪽씩
+	addArrowPart("WedgePart", Vector3.new(THICK, HEAD_WIDTH / 2, HEAD_LENGTH),
+		CFrame.fromMatrix(Vector3.new(side * HEAD_WIDTH / 4, 0, -HEAD_LENGTH / 2), Vector3.new(0, -side, 0), Vector3.new(side, 0, 0), Vector3.zAxis))
+end
+addArrowPart("Part", Vector3.new(1.1, THICK, SHAFT_LENGTH), CFrame.new(0, 0, SHAFT_LENGTH / 2))
+
+local arrowTarget: Vector3? = nil -- updateWay 가 정함
+RunService.RenderStepped:Connect(function()
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local offset = if arrowTarget and root then (arrowTarget - root.Position) * Vector3.new(1, 0, 1) else Vector3.zero
+	if not character or not root or offset.Magnitude < ARROW_HIDE or player:GetAttribute("Downed") or workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable then
+		arrow.Parent = nil
+		return
+	end
+	local direction = offset.Unit
+	local spot = root.Position + direction * (ARROW_RADIUS + math.sin(os.clock() * 5) * 0.35) -- 앞뒤로 조금씩 움직임
+	-- 비탈에서도 눈에 묻히지 않게 바닥 바로 위에
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = { character }
+	local hit = workspace:Raycast(spot + Vector3.new(0, 4, 0), Vector3.new(0, -12, 0), params)
+	local y = if hit then hit.Position.Y + 0.6 else root.Position.Y - 2
+	local frame = CFrame.lookAlong(Vector3.new(spot.X, y, spot.Z), direction)
+	for _, entry in arrowParts do
+		entry.Part.CFrame = frame * entry.Offset
+	end
+	arrow.Parent = workspace
+end)
+
+local briefed = 0 -- "할 일" 패널에서 확인을 누른 임무. 그 전에는 방향 표시와 버튼 안내가 나오지 않음
 local function updateWay()
 	local target = player:GetAttribute("TutorialTarget")
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local isShown = card:GetAttribute("IsActive") == true and target ~= nil and root ~= nil
+	local isShown = card:GetAttribute("IsActive") == true and target ~= nil and root ~= nil and briefed == player:GetAttribute("TutorialMission")
 	marker.Enabled = isShown
 	wayRow.Visible = isShown
 	point.Parent = if isShown then workspace else nil
 	updateGlow(if isShown then target else nil)
+	arrowTarget = if isShown then target else nil
 	if not isShown or not target or not root then
 		return
 	end
@@ -431,7 +536,27 @@ end
 -- 카드의 내용 -------------------------------------------------------------------
 local shownMission = 0 -- 카드에 그려 둔 임무
 local shownStep = 0
-local introduced = 0 -- 설명까지 보여 준 임무. 그 전에는 버튼 안내가 나오지 않음
+local introduced = 0 -- 설명까지 보여 준 임무. 그 뒤에 "할 일" 패널이 나옴
+
+-- 위험을 알려 주는 패널 (임무의 Warning). 확인을 누를 때까지 기다림
+local warningPanel = ModalPanel.new({ Width = if isTouch then 340 else 500, Color = Color3.fromRGB(252, 165, 165) })
+local warned = 0 -- 경고를 확인한 임무
+local function waitWarning(mission: number, warning: any)
+	while warned ~= mission and shownMission == mission do
+		if player:GetAttribute("Downed") or player:GetAttribute("Editing") or workspace:GetAttribute("Phase") == "Over" then
+			warningPanel:Close() -- 끝난 뒤에 다시 보여 줌
+		elseif not warningPanel:IsOpen() and workspace.CurrentCamera.CameraType ~= Enum.CameraType.Scriptable then
+			warningPanel:Show({ Title = warning.Head, Text = warning.Text, Hint = warning.Hint, OnConfirm = function()
+				warned = mission
+			end })
+		end
+		task.wait(0.1)
+	end
+	if shownMission ~= mission then
+		warningPanel:Close()
+	end
+end
+
 local function refresh()
 	local mission = player:GetAttribute("TutorialMission") or 0
 	local info = TutorialSteps[mission]
@@ -460,8 +585,11 @@ local function refresh()
 		-- 앞 임무의 보상을 보여 준 뒤 새 임무를 설명함
 		task.spawn(function()
 			task.wait(0.4)
-			while os.clock() < bannerUntil do
+			while os.clock() < bannerUntil or player:GetAttribute("OpeningOn") do -- 추락 장면(OpeningUI)이 끝난 뒤
 				task.wait(0.1)
+			end
+			if info.Warning then
+				waitWarning(mission, info.Warning)
 			end
 			if shownMission == mission then
 				showIntro(getTitle(mission), info.Intro, mission == 1)
@@ -477,6 +605,30 @@ local function refresh()
 	end
 	updateWay()
 end
+
+-- 서버의 답을 기다리는 동안 임무 1의 할 일이 나오지 않게 함
+local function holdFirstMission()
+	introduced = 0
+	task.delay(3, function()
+		if introduced == 0 and shownMission == 1 and not player:GetAttribute("OpeningOn") then
+			introduced = 1 -- 서버가 받아들이지 않았으면(이미 임무 1을 하고 있음) 그대로 이어서
+		end
+	end)
+end
+
+function onIntroConfirm()
+	if chooser.Visible and chosenMission ~= 1 then
+		holdFirstMission()
+		PlayerAction:FireServer("StartMission", chosenMission)
+	end
+end
+
+-- 바로 시작: 임무를 모두 건너뛰고 남은 보상을 받음
+startButton.Activated:Connect(function()
+	holdFirstMission()
+	intro.Visible = false
+	PlayerAction:FireServer("SkipTutorial")
+end)
 
 local isQueued = false
 local function queueRefresh() -- 여러 속성이 함께 바뀌어도 한 번만
@@ -518,6 +670,17 @@ skipButton.Activated:Connect(function()
 	end
 end)
 
+-- 튜토리얼을 모두 마쳤을 때의 패널. 기절했거나 조준경을 보는 중이면 끝난 뒤에 나옴
+local endingPanel = ModalPanel.new({ Width = if isTouch then 340 else 500, Color = GREEN })
+local function showEnding(ending: any)
+	while player:GetAttribute("Downed") or workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable do
+		task.wait(0.2)
+	end
+	if (player:GetAttribute("TutorialMission") or 0) == 0 and workspace:GetAttribute("Phase") ~= "Over" then -- 그사이 새 판이 시작되지 않았으면
+		endingPanel:Show({ Title = ending.Head, Text = ending.Text, Hint = ending.Hint })
+	end
+end
+
 GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	if eventType ~= "Tutorial" then
 		return
@@ -527,6 +690,12 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	elseif payload.Kind == "Reward" then
 		local info = TutorialSteps[payload.Mission]
 		intro.Visible = false
+		if info.Ending then -- 마지막 임무: 건축 창과 열린 창을 닫음
+			player:SetAttribute("BuildMode", false)
+			if not player:GetAttribute("Editing") then
+				player:SetAttribute("OpenWindow", "")
+			end
+		end
 		bannerName.Text = getTitle(payload.Mission)
 		fillRewards(bannerRow, info.Reward)
 		banner.Visible = true
@@ -536,14 +705,14 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 			return -- 그사이 다음 임무도 마침
 		end
 		banner.Visible = false
-		if info.Outro then
-			showIntro(getTitle(payload.Mission), info.Outro, false)
+		if info.Ending then
+			showEnding(info.Ending)
 		end
 	end
 end)
 
 player:GetAttributeChangedSignal("Resting"):Connect(function()
-	if player:GetAttribute("Resting") == "Fire" and player:GetAttribute("TutorialMission") == 6 and player:GetAttribute("TutorialStep") == 2 then
+	if player:GetAttribute("Resting") == "Fire" and player:GetAttribute("TutorialMission") == 6 and player:GetAttribute("TutorialStep") == 3 then
 		followRest()
 	end
 end)
@@ -552,21 +721,44 @@ end)
 -- 임무마다 한 번, 할 일 전체를 한 문장(Todo)으로 알려 줌. 확인을 누를 때까지 다른 조작은 막힘 (ModalPanel)
 -- 설명 창, 보상, 게이지가 떠 있거나 조준경을 보는 중이면 끝난 뒤에 나옴
 local todoPanel = ModalPanel.new({ Width = if isTouch then 340 else 460 })
-local todoShown = 0 -- 이미 보여 준 임무
+local todoShown = 0 -- 이미 보여 준 임무 (단계에 적힌 할 일이면 임무 + 단계 / 10)
 
 local function updateTodo()
 	local mission = player:GetAttribute("TutorialMission") or 0
 	local info = TutorialSteps[mission]
 	if not info or introduced ~= mission or intro.Visible or banner.Visible or player:GetAttribute("Downed") or player:GetAttribute("Editing") or workspace:GetAttribute("Phase") == "Over" then
-		todoPanel:Close()
+		if todoPanel:IsOpen() then -- 확인을 누르기 전에 닫힘 (기절 등). 나중에 다시 보여 줌
+			todoPanel:Close()
+			todoShown = 0
+		end
 		return
 	end
-	if todoShown == mission or gauge.Visible or workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable then
+	local key, text = mission, info.Todo
+	for number = 1, player:GetAttribute("TutorialStep") or 1 do -- 할 일이 따로 적힌 단계부터는 그것으로
+		if info.Steps[number] and info.Steps[number].Todo then
+			key, text = mission + number / 10, info.Steps[number].Todo
+		end
+	end
+	if todoShown == key or gauge.Visible or workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable then
 		return
 	end
-	todoShown = mission
-	todoPanel:Show({ Title = getTitle(mission), Head = "👉 할 일", Text = info.Todo })
+	todoShown = key
+	todoPanel:Show({ Title = getTitle(mission), Head = "👉 할 일", Text = text, OnConfirm = function()
+		briefed = mission
+		updateWay()
+	end })
 end
+
+-- 새 판의 추락 장면이 시작되면 처음부터 다시 안내 (임무 1에서 판이 끝나 같은 번호로 다시 시작해도)
+player:GetAttributeChangedSignal("OpeningOn"):Connect(function()
+	if player:GetAttribute("OpeningOn") then
+		shownMission, introduced, briefed, todoShown, warned = 0, 0, 0, 0, 0
+		intro.Visible = false
+		todoPanel:Close()
+		endingPanel:Close()
+		queueRefresh()
+	end
+end)
 
 -- 버튼 안내 -------------------------------------------------------------------
 local guideGui = Instance.new("ScreenGui")
@@ -618,10 +810,22 @@ keyLabel.Size = UDim2.fromOffset(40, 40)
 keyLabel.BackgroundTransparency = 0
 keyLabel.BackgroundColor3 = BACKGROUND
 addCorner(keyLabel, 8)
-local bubbleText = addText(bubble, 2, 15, BACKGROUND)
-bubbleText.TextWrapped = false
-bubbleText.AutomaticSize = Enum.AutomaticSize.XY
-bubbleText.Size = UDim2.new()
+local bubbleLines = Instance.new("Frame") -- 할 일과 그 아래의 단축키
+bubbleLines.LayoutOrder = 2
+bubbleLines.AutomaticSize = Enum.AutomaticSize.XY
+bubbleLines.BackgroundTransparency = 1
+bubbleLines.Parent = bubble
+local linesLayout = Instance.new("UIListLayout")
+linesLayout.SortOrder = Enum.SortOrder.LayoutOrder
+linesLayout.Padding = UDim.new(0, 2)
+linesLayout.Parent = bubbleLines
+local bubbleText = addText(bubbleLines, 1, 15, BACKGROUND)
+local shortcutText = addText(bubbleLines, 2, 13, Color3.fromRGB(29, 78, 216))
+for _, label in { bubbleText, shortcutText } do
+	label.TextWrapped = false
+	label.AutomaticSize = Enum.AutomaticSize.XY
+	label.Size = UDim2.new()
+end
 local confirmButton = addButton(bubble, "확인", UDim2.fromOffset(64, 30), Color3.fromRGB(37, 99, 235))
 confirmButton.LayoutOrder = 3
 local confirmed: { [string]: boolean } = {} -- 이번 단계에서 "확인"을 누른 안내
@@ -647,8 +851,7 @@ end
 player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 	local window = player:GetAttribute("OpenWindow") or ""
 	if lastWindow == "Equipment" and window ~= "Equipment" and isCheckingGear() then
-		-- 버튼 안내를 껐으면 창을 열었다 닫기만 해도 됨
-		isGearChecked = player:GetAttribute("TutorialGuideOff") == true or (confirmed.Slot == true and confirmed.Totals == true)
+		isGearChecked = confirmed.Slot == true and confirmed.Totals == true
 	end
 	lastWindow = window
 end)
@@ -676,6 +879,13 @@ local function isOpenAlready(target: string): boolean
 	return target == "OpenBuild" and player:GetAttribute("BuildMode") == true
 end
 
+-- 가야 할 곳이 내 캐릭터에서 range 보다 먼지
+local function isFarther(range: number): boolean
+	local target = player:GetAttribute("TutorialTarget")
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	return target ~= nil and root ~= nil and (root.Position - target).Magnitude > range
+end
+
 local function canGuide(entry: any): boolean
 	if (entry.TouchOnly and not isTouch) or (entry.Key and isTouch and not entry.Touch) then
 		return false
@@ -684,6 +894,10 @@ local function canGuide(entry: any): boolean
 	elseif entry.NoTarget and (player:GetAttribute("TutorialTarget") ~= nil or os.clock() - changedAt < SETTLE_SECONDS) then
 		return false
 	elseif entry.TargetName and (player:GetAttribute("TutorialTarget") == nil or player:GetAttribute("TutorialTargetName") ~= entry.TargetName) then
+		return false
+	elseif entry.Aiming and player:GetAttribute("Throwing") ~= entry.Aiming then
+		return false
+	elseif entry.Farther and not isFarther(entry.Farther) then
 		return false
 	elseif entry.Held and Inventory.GetKind((Inventory.GetEquipped(player, player:GetAttribute("HeldSlot") or ""))) ~= entry.Held then
 		return false
@@ -704,14 +918,14 @@ end
 local function findGuide(): (any, GuiObject?, boolean)
 	local info = TutorialSteps[player:GetAttribute("TutorialMission") or 0]
 	local step = info and info.Steps[player:GetAttribute("TutorialStep") or 1]
-	if not step or introduced ~= player:GetAttribute("TutorialMission") or player:GetAttribute("TutorialGuideOff") or player:GetAttribute("ModalOpen") or intro.Visible or banner.Visible or player:GetAttribute("Downed") or player:GetAttribute("Editing")
+	if not step or briefed ~= player:GetAttribute("TutorialMission") or player:GetAttribute("ModalOpen") or intro.Visible or banner.Visible or player:GetAttribute("Downed") or player:GetAttribute("Editing")
 		or (player:GetAttribute("CraftName") or "") ~= "" or (player:GetAttribute("Resting") or "") ~= "" or workspace:GetAttribute("Phase") == "Over"
 		or workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable then -- 조준경을 보는 중에는 가리지 않게
 		return nil, nil, false
 	end
 	for _, entry in step.Guide do
 		if canGuide(entry) then
-			if entry.Key then
+			if entry.Key or entry.Icon then
 				return entry, nil, false
 			end
 			local button, isScroll = GuideTarget.Find(entry.Target)
@@ -723,10 +937,86 @@ local function findGuide(): (any, GuiObject?, boolean)
 	return nil, nil, false
 end
 
+-- 창 저절로 닫기: 단계가 바뀌었을 때 다음 할 일에 필요 없는 창과, 쓸 장비를 장착한 뒤의 가방
+-- 바뀌는 순간에 한 번만 닫으므로, 그 뒤에 직접 연 창은 그대로 둠 (그때는 버튼 안내가 닫기 버튼을 가리킴)
+local WINDOW_TARGETS = { -- 창 → 버튼 안내가 이것을 가리키면 그 창이 필요한 단계
+	Inventory = { "^Bag:", "^Menu:", "^TakeAll:", "^OpenBag" },
+	Equipment = { "^EquipSlot:", "^OpenEquip" },
+	Skills = { "^Recipe:", "^Tab:", "^Skill:" },
+}
+local function needsWindow(step: any, window: string): boolean
+	for _, entry in step.Guide do
+		for _, pattern in WINDOW_TARGETS[window] do
+			if entry.Target and string.match(entry.Target, pattern) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- 이번 단계에서 손에 들고 쓸 장비를 장비 칸에 넣었는지
+local function hasStepGear(step: any): boolean
+	for _, entry in step.Guide do
+		for _, slotId in if entry.Held then { "Gear1", "Gear2", "Gear3" } else {} do
+			if Inventory.GetKind((Inventory.GetEquipped(player, slotId))) == entry.Held then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local seenMission, seenStep, hadGear = 0, 0, false
+local function closeUnneeded(mission: number)
+	local number = player:GetAttribute("TutorialStep") or 1
+	local info = TutorialSteps[mission]
+	local step = info and info.Steps[number]
+	if not step then
+		seenMission = mission
+		return
+	end
+	local hasGear = hasStepGear(step)
+	local window = player:GetAttribute("OpenWindow") or ""
+	local shouldClose
+	if mission ~= seenMission then
+		shouldClose = seenMission ~= 0 -- 임무를 마쳤으면 항상
+	elseif number ~= seenStep then
+		shouldClose = WINDOW_TARGETS[window] ~= nil and not needsWindow(step, window)
+	else
+		shouldClose = hasGear and not hadGear and window == "Inventory"
+	end
+	seenMission, seenStep, hadGear = mission, number, hasGear
+	if shouldClose and WINDOW_TARGETS[window] then -- 맵 에디터 같은 다른 창은 그대로
+		player:SetAttribute("OpenWindow", "")
+	end
+end
+
+-- 말풍선에 함께 알려 주는 단축키: 버튼의 이름표 = 키. 장비 칸은 칸의 번호. 바꾸면 tools/make_translations.py 를 다시 실행할 것
+local SHORTCUTS = {
+	OpenBag = "B", CloseBag = "B", OpenCraft = "K", CloseCraft = "K", OpenSkills = "K", OpenEquip = "C", CloseEquip = "C", OpenBuild = "X",
+	["Skill:Fire"] = "Y", ["Prompt:Fire"] = "E", ["Prompt:BurntFire"] = "E", ["Menu:Throw:Stone"] = "H",
+}
+local function getShortcut(target: string?): string?
+	if isTouch or not target then
+		return nil
+	end
+	local kind = string.match(target, "^Gear:(.+)")
+	for index = 1, if kind then 3 else 0 do
+		if Inventory.GetKind((Inventory.GetEquipped(player, "Gear" .. index))) == kind then
+			return tostring(index)
+		end
+	end
+	return SHORTCUTS[target]
+end
+
 local guide: any, guideButton: GuiObject?, isScroll = nil, nil, false
 confirmButton.Activated:Connect(function()
 	if guide and guide.Confirm then
 		confirmed[guide.Confirm] = true
+		if isCheckingGear() and confirmed.Slot and confirmed.Totals then
+			player:SetAttribute("OpenWindow", "") -- 다 확인했으면 장비 창을 닫음
+		end
 	end
 end)
 RunService.RenderStepped:Connect(function()
@@ -739,7 +1029,7 @@ RunService.RenderStepped:Connect(function()
 	local size = bubble.AbsoluteSize
 	ring.Visible, pointer.Visible = guideButton ~= nil, guideButton ~= nil
 	if not guideButton then -- 키 안내: 장비 칸과 상호작용 안내보다 위
-		bubble.Position = UDim2.fromOffset((screen.X - size.X) / 2, screen.Y * 0.68 - size.Y - wave * 6)
+		bubble.Position = UDim2.fromOffset((screen.X - size.X) / 2, screen.Y * (if guide.Aiming or player:GetAttribute("Shooting") then 0.24 else 0.68) - size.Y - wave * 6) -- 겨누는 중에는 표시와 명중률을 가리지 않게 위쪽
 		return
 	end
 	local corner, area = guideButton.AbsolutePosition - guideGui.AbsolutePosition, guideButton.AbsoluteSize
@@ -771,10 +1061,13 @@ task.spawn(function()
 	while true do
 		guide, guideButton, isScroll = findGuide()
 		if guide then
-			keyLabel.Visible = guide.Key ~= nil
+			keyLabel.Visible = guide.Key ~= nil or guide.Icon ~= nil
 			confirmButton.Visible = guide.Confirm ~= nil and not isScroll
-			keyLabel.Text = if isTouch then "👆" else guide.Key or ""
+			keyLabel.Text = guide.Icon or if isTouch then "👆" else guide.Key or ""
 			bubbleText.Text = if isScroll then SCROLL_TEXT elseif isTouch and guide.Touch then guide.Touch else guide.Text
+			local shortcut = getShortcut(guide.Target)
+			shortcutText.Visible = shortcut ~= nil and not isScroll
+			shortcutText.Text = if shortcut then string.format("단축키는 %s입니다", shortcut) else ""
 		end
 		task.wait(0.1)
 	end
@@ -792,7 +1085,9 @@ while true do
 	task.wait(0.25)
 	local mission = player:GetAttribute("TutorialMission") or 0
 	updateTodo()
+	closeUnneeded(mission)
 	if mission == 0 then
+		briefed, warned = 0, 0
 		todoShown = 0 -- 새 판에서 다시 보여 줄 수 있게
 		continue
 	end
@@ -802,10 +1097,5 @@ while true do
 		PlayerAction:FireServer("OpenBag") -- 가방을 열었는지는 내 화면만 알 수 있음
 	elseif isGearChecked and isCheckingGear() then
 		PlayerAction:FireServer("CheckGear")
-	elseif mission == 9 then
-		local camera = workspace.CurrentCamera
-		if camera.CameraType == Enum.CameraType.Scriptable then -- 조준경을 보는 중 (Hunting). 보이는지는 서버가 확인
-			PlayerAction:FireServer("Spot", camera.CFrame.Position + camera.CFrame.LookVector * 1000)
-		end
 	end
 end

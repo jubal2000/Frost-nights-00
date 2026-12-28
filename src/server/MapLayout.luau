@@ -11,6 +11,7 @@
 --   Terrains(바닥 재질·물·절벽): { 종류(GameConfig.Terrain 의 Floors 의 이름, Water, Cliff, RockMountain), x, z, 각도, { 꼭짓점들의 x, z (3개부터 AreaShape.MaxPoints 개까지) }, 수면 높이(물만) }. 겹치면 뒤의 것이 위
 --   CaveMouths(동굴 입구): { x, y, z, 각도 } / Caves(동굴): { x, z, 각도, { 꼭짓점들의 x, z } }. 가까운 것끼리는 불러올 때 다시 이음
 --   Piers(부두): { x, z, 각도 }
+--   Granites(맵 에디터로 놓은 화강암 덩어리): { x, z, 각도 }. 저절로 놓이는 것은 저장하지 않음
 --   Suitcases: { x, z, 각도 } / Forests: { 비행기까지 거리, 골짜기 숲인지(1/0) } / Trees: "x,z,숲 번호;..." (숲 밖이면 0, 침엽수는 뒤에 ",C" 가 더 붙음)
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))

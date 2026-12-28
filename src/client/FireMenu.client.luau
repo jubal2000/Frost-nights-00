@@ -2,7 +2,7 @@
 -- 로컬 파일: src/client/FireMenu.client.luau
 --
 -- 모닥불과 난로 메뉴: 불을 클릭하거나 가까이에서 E 키를 누르면 나옴 (표시와 요청만. 판단은 서버)
---   타고 있을 때: 앉아서 쉬기, 굽기, 요리법 보기(SkillUI 의 요리 탭), 땔감 추가, 횃불 빼기, 끄기 / 꺼져 있을 때: 땔감 추가, 불 붙이기
+--   타고 있을 때: 앉아서 쉬기, 굽기, 요리법 보기(SkillUI 의 요리 탭), 나무토막 추가, 횃불 빼기, 끄기 / 꺼져 있을 때: 나무토막 추가, 불 피우기(꺼진 모닥불), 불 붙이기
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -13,6 +13,7 @@ local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
 local FireTarget = require(script.Parent:WaitForChild("FireTarget"))
 local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
 
@@ -73,13 +74,15 @@ end
 cover.Activated:Connect(close)
 cover.MouseButton2Click:Connect(close)
 
--- 가방에 있는 날고기와 물고기, 옥수수처럼 구울 수 있는 것의 개수
-local function countRaw(): number
-	local count = 0
+-- 가방에 있는 날고기와 물고기, 옥수수처럼 구울 수 있는 것의 개수와, 그 가운데 데우는 음식(통조림 등)의 개수
+local function countRaw(): (number, number)
+	local count, heated = 0, 0
 	for id, item in Inventory.Items do
-		count += if item.CooksTo then Inventory.Count(player, id) else 0
+		local owned = if item.CooksTo then Inventory.Count(player, id) else 0
+		count += owned
+		heated += if item.IsHeated then owned else 0
 	end
-	return count
+	return count, heated
 end
 
 local function open(source: Instance, position: Vector2)
@@ -124,19 +127,26 @@ local function open(source: Instance, position: Vector2)
 	end
 
 	local isLit = source:GetAttribute("Lit") == true
-	local wood, raw = Inventory.Count(player, "Wood"), countRaw()
+	local igniteWood = source:GetAttribute("IgniteWood") -- 꺼진 모닥불에만 있음
+	local wood = Inventory.Count(player, "Wood")
+	local raw, heated = countRaw()
 	if isLit then
 		if (player:GetAttribute("Resting") or "") == "" then
 			addRow("😌 앉아서 쉬기 · 기력 회복", "Rest", WHITE, (player:GetAttribute("Carrying") or "") == "")
 		end
-		addRow(string.format("🍖 굽기 · 재료 %d개", raw), "Cook", WHITE, raw > 0)
+		addRow(string.format("🍖 %s · 재료 %d개", if heated == 0 then "굽기" elseif heated == raw then "데우기" else "굽기·데우기", raw), "Cook", WHITE, raw > 0)
 		addRow("🍲 요리하기 · 요리법 보기", "", WHITE, true, function()
 			player:SetAttribute("SkillTab", "Cook") -- SkillUI 가 보고 요리 탭을 엶
 		end)
 	end
-	addRow(string.format("🪵 땔감 추가 · %d개 있음", wood), "Wood", WHITE, wood > 0)
+	if igniteWood then
+		local chance = if (player:GetAttribute("TutorialMission") or 0) > 0 then 1 -- 임무 중에는 항상 성공 (서버)
+			else math.min(1, SkillCatalog.GetChance(SkillCatalog.GetLevel(player, "Fire")) + (source:GetAttribute("IgniteBonus") or 0))
+		addRow(string.format("🔥 불 피우기%s · %d%%", if igniteWood > 0 then string.format(" · 나무토막 %d개", igniteWood) else "", math.round(chance * 100)), "Ignite", WHITE, wood >= igniteWood)
+	end
+	addRow(string.format("🪵 나무토막 추가 · %d개 있음", wood), "Wood", WHITE, wood > 0)
 	if isLit then
-		addRow("🔥 횃불 빼기 · 땔감 1개만큼 씀", "Torch", WHITE, true)
+		addRow("🔥 횃불 빼기 · 나무토막 1개만큼 씀", "Torch", WHITE, true)
 		addRow("💨 끄기", "PutOut", Color3.fromRGB(252, 165, 165), true)
 	elseif source:GetAttribute("NeedsMatch") then
 		addRow("🧨 불 붙이기 · 성냥", "Light", WHITE, Inventory.Count(player, "Match") > 0)
@@ -157,8 +167,8 @@ end
 
 -- 클릭: 창 위를 누른 것은 여기로 오지 않음
 mouse.Button1Down:Connect(function()
-	if player:GetAttribute("BuildMode") then
-		return -- 건축 중의 클릭은 짓기에 씀
+	if player:GetAttribute("BuildMode") or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+		return -- 건축 중의 클릭은 짓기에, 오른쪽 버튼을 누른 채의 클릭은 전진(MoveControl)에 씀
 	end
 	local source = FireTarget.GetUnderMouse()
 	if source then

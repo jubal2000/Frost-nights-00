@@ -174,6 +174,7 @@ function BaitService.Open(player: Player)
 		Amount = Config.Amount,
 		CanBuy = canBuyRandomItems(player),
 		VanishSeconds = GameConfig.Fishing.Chest.VanishSeconds,
+		RecipeChance = GameConfig.Fishing.Chest.FancyRecipeChance,
 		Odds = ChestLoot.GetFancyOdds(),
 	})
 end

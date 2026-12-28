@@ -1,7 +1,7 @@
 -- ReplicatedStorage -> SkillCatalog (ModuleScript)
 -- 로컬 파일: src/replicated/SkillCatalog.luau
 --
--- 스킬 11종과 레벨별 효과 (서버는 계산에, 클라이언트는 설명에 같은 식을 사용)
+-- 스킬 12종과 레벨별 효과 (서버는 계산에, 클라이언트는 설명에 같은 식을 사용)
 --   레벨은 플레이어 속성 "Skill_스킬Id", 다음 레벨까지 쌓은 사용 횟수는 "SkillUses_스킬Id"
 --   Action 이 있는 스킬은 스킬 창의 버튼이나 Key 로 직접 사용. 나머지는 관련 행동을 하면 오름
 
@@ -26,6 +26,24 @@ end
 
 function SkillCatalog.GetBowChance(level: number): number
 	return 0.35 + 0.05 * level
+end
+
+-- 빗맞은 화살이 부러질 확률 (1레벨 50% ~ 10레벨 5%)
+function SkillCatalog.GetArrowBreakChance(level: number): number
+	return 0.55 - 0.05 * level
+end
+
+-- 총과 활의 명중률. reach: 사거리에서 얼마나 먼지 (0~1, 멀수록 최대 30% 낮아짐), missReduction: 조준해서 빗나갈 확률이 줄어드는 비율 (0~1)
+-- 서버의 판정과 조준경(Hunting)의 표시가 함께 씀
+function SkillCatalog.GetShotChance(skillId: string, level: number, reach: number, missReduction: number): number
+	local chance = if skillId == "Bow" then SkillCatalog.GetBowChance(level) else SkillCatalog.GetChance(level)
+	chance *= 1 - 0.3 * reach
+	return 1 - (1 - chance) * (1 - missReduction)
+end
+
+-- 돌 던지기 (1레벨 55% ~ 10레벨 100%). reach: 닿는 거리에서 얼마나 먼지 (0~1). 멀수록 최대 30% 낮아짐
+function SkillCatalog.GetThrowChance(level: number, reach: number): number
+	return (0.5 + 0.05 * level) * (1 - 0.3 * math.clamp(reach, 0, 1))
 end
 
 function SkillCatalog.GetChopHits(base: number, level: number): number
@@ -67,18 +85,23 @@ function SkillCatalog.GetCraftChance(level: number, need: number): number
 	return math.clamp(0.5 + 0.05 * (level - need + 1), 0, 0.95)
 end
 
--- 수선 한 번에 회복하는 내구도 비율
+-- 수선 한 번에 회복하는 옷의 내구도 비율 (1레벨 20% ~ 10레벨 30%)
 function SkillCatalog.GetRepairRatio(level: number): number
-	return 0.3 + 0.05 * level
+	return 0.2 + 0.1 * (level - 1) / (SkillCatalog.MaxLevel - 1)
 end
 
--- 낚시: 입질까지 기다리는 시간의 비율 (10레벨: 55%), 제때 당겼을 때 놓치지 않을 확률 (59% ~ 95%), 큰 물고기일 확률 (24% ~ 60%)
+-- 수선 한 번에 바느질도구가 닳는 비율 (1레벨 10% ~ 10레벨 5%)
+function SkillCatalog.GetSewToolWear(level: number): number
+	return 0.1 - 0.05 * (level - 1) / (SkillCatalog.MaxLevel - 1)
+end
+
+-- 낚시: 입질까지 기다리는 시간의 비율 (10레벨: 55%), 제때 당겼을 때 놓치지 않을 확률 (1레벨 20% ~ 10레벨 95%), 큰 물고기일 확률 (24% ~ 60%)
 function SkillCatalog.GetBiteScale(level: number): number
 	return 1 - 0.05 * (level - 1)
 end
 
 function SkillCatalog.GetFishChance(level: number): number
-	return 0.55 + 0.04 * level
+	return math.min(1, 0.2 + 0.75 * (level - 1) / (SkillCatalog.MaxLevel - 1)) -- 화려한 미끼로 10레벨을 넘을 수 있음
 end
 
 function SkillCatalog.GetBigFishChance(level: number): number
@@ -96,21 +119,21 @@ end
 
 SkillCatalog.List = {
 	{
-		Id = "Fire", Name = "불피우기", Icon = "🔥", Action = "불 피우기", Key = "Z",
+		Id = "Fire", Name = "불피우기", Icon = "🔥", Action = "불 피우기", Key = "Y",
 		Describe = function(level: number): string
-			return string.format("땔감 2개로 바닥에 모닥불을 피움 · 성공률 %d%%", percent(SkillCatalog.GetChance(level)))
+			return string.format("나무토막 2개로 바닥에 모닥불을 피움 · 성공률 %d%%", percent(SkillCatalog.GetChance(level)))
 		end,
 	},
 	{
 		Id = "Chop", Name = "나무하기", Icon = "🪓",
 		Describe = function(level: number): string
-			return string.format("도끼질 횟수 -%d번, 나무마다 땔감 +%d개", level // 3, level // 3)
+			return string.format("도끼질 횟수 -%d번, 나무마다 나무토막 +%d개", level // 3, level // 3)
 		end,
 	},
 	{
 		Id = "Build", Name = "건축기술", Icon = "🏗️", Action = "건축하기", Key = "X", -- 건축 모드를 켜고 끔 (클라이언트의 BuildUI)
 		Describe = function(level: number): string
-			return string.format("나무와 돌로 집을 지음 · 재료 -%d%%, 짓는 시간 -%d%%", percent(1 - SkillCatalog.GetBuildCostScale(level)), percent(1 - SkillCatalog.GetBuildTimeScale(level)))
+			return string.format("나무와 돌, 화강암으로 집을 지음 · 재료 -%d%%, 짓는 시간 -%d%%", percent(1 - SkillCatalog.GetBuildCostScale(level)), percent(1 - SkillCatalog.GetBuildTimeScale(level)))
 		end,
 	},
 	{
@@ -122,7 +145,13 @@ SkillCatalog.List = {
 	{
 		Id = "Bow", Name = "활사격", Icon = "🏹",
 		Describe = function(level: number): string
-			return string.format("활의 명중률 %d%% (멀수록 낮아짐)", percent(SkillCatalog.GetBowChance(level)))
+			return string.format("활의 명중률 %d%% (멀수록 낮아짐), 빗맞은 화살이 부러질 확률 %d%%", percent(SkillCatalog.GetBowChance(level)), percent(SkillCatalog.GetArrowBreakChance(level)))
+		end,
+	},
+	{
+		Id = "Throw", Name = "던지기", Icon = "🪨", -- 겨누고 던지는 것은 클라이언트의 ThrowAim
+		Describe = function(level: number): string
+			return string.format("돌의 명중률 %d%% (멀수록 낮아짐)", percent(SkillCatalog.GetThrowChance(level, 0)))
 		end,
 	},
 	{
@@ -160,7 +189,7 @@ SkillCatalog.List = {
 	{
 		Id = "Sew", Name = "재봉기술", Icon = "🧵",
 		Describe = function(level: number): string
-			return string.format("옷 제작과 수선 · 수선할 때 내구도 +%d%%", percent(SkillCatalog.GetRepairRatio(level)))
+			return string.format("옷 제작과 수선 · 수선할 때 내구도 +%d%%, 바느질도구 -%d%%", percent(SkillCatalog.GetRepairRatio(level)), percent(SkillCatalog.GetSewToolWear(level)))
 		end,
 	},
 }

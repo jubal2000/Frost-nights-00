@@ -11,6 +11,11 @@
       "$className": "ReplicatedStorage",
       "$path": "src/replicated"
     },
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "$ignoreUnknownInstances": true,
+      "$path": "src/first"
+    },
     "LocalizationService": {
       "$className": "LocalizationService",
       "GameText": {

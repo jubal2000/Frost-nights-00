@@ -6,6 +6,7 @@
 --   극한 눈보라에는 속성 Sight(캐릭터에서 보이는 거리, 0 이면 없음)에 맞춰 아주 짙어짐. 직접 지은 막힌 방이나 컨테이너 안에서는 평소 안개로 돌아감
 --     Atmosphere 로는 이만큼 짙게 할 수 없어서, 그동안만 빼고 Lighting 의 안개와 카메라 둘레의 벽으로 하늘까지 덮음
 --   눈보라가 셀수록 카메라를 멀리 뺄 수 있는 거리도 줄어듦 (속성 MaxZoom, 평소에는 NormalZoom)
+--   판을 시작할 때의 추락 장면(OpeningUI)에서는 날씨와 상관없이 플레이어 속성 OpeningStorm(0~1) 만큼 극한 눈보라를 보여 줌
 --   눈보라 때의 바람 소리도 냄. 크기는 Workspace 속성 WindSound. 피난처와 실내에서는 벽 너머로 들리듯 작고 먹먹해짐
 
 local Lighting = game:GetService("Lighting")
@@ -13,10 +14,13 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
+local LowSpec = require(script.Parent:WaitForChild("LowSpec"))
+
 local player = Players.LocalPlayer
 
 local CHANGE_SECONDS = 5 -- 서서히 짙어지고 걷히는 시간
 local CLEAR_DISTANCE = 700 -- 극한 눈보라가 짙어지기 시작할 때 보이는 거리
+local OPENING_SIGHT, OPENING_ZOOM = 14, 11 -- 추락 장면에서 보이는 거리와 카메라 거리 (극한 눈보라와 같음)
 local DAY_COLOR, NIGHT_COLOR = Color3.fromRGB(218, 226, 234), Color3.fromRGB(50, 58, 72)
 
 local function makePart(size: Vector3): Part
@@ -44,6 +48,7 @@ end
 -- 바람을 타고 눈앞을 스치는 눈안개와 눈발
 local source = makePart(Vector3.new(70, 30, 1))
 source.Parent = workspace
+local MIST_RATE, FLAKE_RATE = 35, 450 -- 1초에 나오는 수. 저사양 모드에서는 LowSpec 의 Snow 만큼 줄임 (짙은 안개는 그대로)
 local function makeEmitter(texture: string, rate: number, size: number, transparency: number): ParticleEmitter
 	local emitter = Instance.new("ParticleEmitter")
 	emitter.Texture = texture
@@ -64,9 +69,9 @@ local function makeEmitter(texture: string, rate: number, size: number, transpar
 	emitter.Parent = source
 	return emitter
 end
-local mist = makeEmitter("rbxasset://textures/particles/smoke_main.dds", 35, 11, 0.8)
+local mist = makeEmitter("rbxasset://textures/particles/smoke_main.dds", MIST_RATE, 11, 0.8)
 mist.Rotation = NumberRange.new(0, 360)
-local flakes = makeEmitter("rbxasset://textures/particles/sparkles_main.dds", 450, 0.35, 0.1)
+local flakes = makeEmitter("rbxasset://textures/particles/sparkles_main.dds", FLAKE_RATE, 0.35, 0.1)
 
 -- 바람 소리: 로블록스에 기본으로 들어 있는 바람 소리를 낮게(우르릉)와 높게(휘이잉) 겹쳐 씀
 local WIND_VOLUME = 0.9 -- 바람 소리 크기
@@ -91,7 +96,11 @@ local rumble, howl = makeWind(0.5), makeWind(0.85)
 local loudness, muffled = 0, 0 -- 지금 소리 크기(0~1)와 먹먹한 정도(0~1)
 
 local function updateWind(dt: number)
-	local goal = workspace:GetAttribute("WindSound") or 0
+	local opening = player:GetAttribute("OpeningStorm") or 0
+	local goal = math.max(workspace:GetAttribute("WindSound") or 0, opening)
+	if opening >= 1 then
+		loudness = 1 -- 추락 장면은 처음부터 거센 소리로
+	end
 	local step = dt / CHANGE_SECONDS
 	loudness += math.clamp(goal - loudness, -step, step) -- 날씨에 맞는 크기로 서서히
 	if loudness <= 0 then
@@ -121,6 +130,10 @@ end
 local function updateZoom(dt: number, camera: Camera)
 	local defaultZoom = workspace:GetAttribute("NormalZoom") or 64 -- 평소의 최대 거리
 	local limit = workspace:GetAttribute("MaxZoom") or 0
+	local opening = player:GetAttribute("OpeningStorm") or 0
+	if opening > 0 then
+		limit = defaultZoom + (OPENING_ZOOM - defaultZoom) * opening
+	end
 	if limit <= 0 or limit >= defaultZoom or player:GetAttribute("Indoors") == true then
 		if player.CameraMaxZoomDistance ~= defaultZoom then
 			player.CameraMaxZoomDistance = defaultZoom
@@ -171,8 +184,9 @@ RunService.RenderStepped:Connect(function(dt)
 	atmosphere.Density = fog
 	atmosphere.Haze = 1 + 8 * math.clamp((fog - 0.42) / 0.43, 0, 1) -- 날씨가 나쁠수록 하늘도 뿌옇게
 
-	local limit = workspace:GetAttribute("Sight") or 0
-	if player:GetAttribute("Indoors") == true or (limit <= 0 and strength <= 0) then
+	local opening = player:GetAttribute("OpeningStorm") or 0
+	local limit = if opening > 0 then OPENING_SIGHT else workspace:GetAttribute("Sight") or 0
+	if (player:GetAttribute("Indoors") == true and opening <= 0) or (limit <= 0 and strength <= 0) then
 		if strength > 0 then
 			stopStorm()
 		end
@@ -181,7 +195,7 @@ RunService.RenderStepped:Connect(function(dt)
 	if limit > 0 then
 		sight = limit
 	end
-	strength = math.clamp(strength + (if limit > 0 then dt else -dt) / CHANGE_SECONDS, 0, 1)
+	strength = if opening > 0 then opening else math.clamp(strength + (if limit > 0 then dt else -dt) / CHANGE_SECONDS, 0, 1)
 	if strength <= 0 then
 		stopStorm()
 		return
@@ -203,8 +217,11 @@ RunService.RenderStepped:Connect(function(dt)
 		wall.Part.Parent = workspace
 	end
 
-	local isBlowing = strength > 0.35 and player:GetAttribute("Sheltered") ~= true -- 동굴이나 집 안에는 눈발이 들이치지 않음
+	local isBlowing = strength > 0.35 and (opening > 0 or player:GetAttribute("Sheltered") ~= true) -- 동굴이나 집 안에는 눈발이 들이치지 않음
 	mist.Enabled, flakes.Enabled = isBlowing, isBlowing
+	local amount = LowSpec.Get("Snow")
+	mist.Rate = MIST_RATE * amount
+	flakes.Rate = FLAKE_RATE * amount * (1 + opening) -- 추락 장면에서는 두 배까지
 	if isBlowing then
 		local wind: Vector3 = workspace:GetAttribute("Wind") or Vector3.zero
 		local direction = if wind.Magnitude > 0.1 then wind.Unit else Vector3.xAxis

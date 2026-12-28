@@ -86,15 +86,9 @@ function CureMenu.CloseFor(debuffId: string)
 	end
 end
 
--- 가방에서 그 아이템이 든 칸을 씀. 나눠 쓰는 것은 이미 뜯어서 조금 남은 것부터. action: "UseSlot" 또는 "EatSlot"
+-- 가방에서 그 아이템이 든 칸을 씀. 상하지 않은 것, 이미 뜯어서 조금 남은 것부터. action: "UseSlot" 또는 "EatSlot"
 local function use(itemId: string, action: string)
-	local best, fewest = nil, math.huge
-	for slot = 1, Inventory.GetCapacity(player) do
-		local id, _, left = Inventory.Read(player, slot)
-		if id == itemId and (left or 1) < fewest then
-			best, fewest = slot, left or 1
-		end
-	end
+	local best = Inventory.FindFood(player, itemId)
 	if best then
 		PlayerAction:FireServer(action, best, itemId)
 	end
@@ -136,9 +130,10 @@ local function listFoods(): { Row }
 	end)
 	local rows: { Row } = {}
 	for _, item in foods do
+		local _, isSpoiling = Inventory.FindFood(player, item.Id) -- 멀쩡한 것이 하나도 없으면 식중독 위험
 		table.insert(rows, {
-			Id = item.Id, CanUse = true, IsRisky = item.IsRaw == true,
-			Text = string.format("   %s %s x%d · 포만감 +%d%s", item.Icon, item.Name, Inventory.Count(player, item.Id), item.Hunger, if item.IsRaw then " · ⚠️ 감염" else ""),
+			Id = item.Id, CanUse = true, IsRisky = item.IsRaw == true or isSpoiling,
+			Text = string.format("   %s %s x%d · 포만감 +%d%s", item.Icon, item.Name, Inventory.Count(player, item.Id), item.Hunger, if isSpoiling then " · ⚠️ 식중독" elseif item.IsRaw then " · ⚠️ 감염" elseif item.Effects then " · ✨" else ""),
 		})
 	end
 	if #rows == 0 then

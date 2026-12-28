@@ -5,8 +5,9 @@
 --   필요한 버튼은 따로 적지 않고 TutorialSteps 의 그 단계 Guide 가 가리키는 이름(GuideTarget)을 그대로 씀
 --   가방은 먹고 치료해야 하므로 항상 열림. 다쳤을 때는 붕대와 부목을 만들 수 있게 제작도 열림
 --   가방의 아이템도 그 단계의 Guide 가 "Bag:이름" 으로 가리키는 것과 단계의 Items 에 적은 것만 누를 수 있음. 입은 장비는 모두 잠금
---   살아남는 데 필요한 것은 풀림: 다쳤을 때의 치료 아이템, 배고플 때의 음식, HP 가 적을 때의 구급상자. 가방이 가득 차면 버릴 수 있게 모두 풀림
---   잠기는 것은 창을 여는 버튼(키 포함)과 스킬 창의 탭뿐. 닫기와 Z 키의 불 피우기, 방장의 멤버 관리는 잠그지 않음
+--   제작 창의 "만들기"도 그 단계의 Guide 가 "Recipe:이름" 으로 가리키는 것만 누를 수 있음. 다쳤는데 치료할 것이 없으면 붕대와 부목은 풀림
+--   살아남는 데 필요한 것은 풀림: 다쳤을 때의 치료 아이템, 배고플 때의 음식, HP 가 적을 때의 구급상자, 기력이 적을 때의 피로회복제. 가방이 가득 차면 버릴 수 있게 모두 풀림
+--   잠기는 것은 창을 여는 버튼(키 포함)과 스킬 창의 탭뿐. 닫기와 Y 키의 불 피우기, 방장의 멤버 관리는 잠그지 않음
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -41,14 +42,18 @@ local function getStep(): any
 end
 
 -- 지금 이 아이템으로 낫거나 배를 채워야 하는지
-local LOW_HP = 50
+local LOW_HP, LOW_STAMINA = 50, 50
 local function isNeeded(item: any): boolean
 	if item.Cures == "Infection" then
 		return (player:GetAttribute("InfectedUntil") or 0) > 0 or player:GetAttribute("SevereWound") == true
 	elseif item.Cures then
-		return player:GetAttribute(item.Cures) == true
+		return player:GetAttribute(item.Cures) == true or (item.Cures == "Parasite" and (player:GetAttribute("FoodPoisonUntil") or 0) > 0)
+	elseif item.Vitamin and not item.Hunger then
+		return player:GetAttribute("Scurvy") == true or player:GetAttribute("ScurvyRisk") == true
 	elseif item.Heal then
 		return (player:GetAttribute("HP") or 100) <= LOW_HP
+	elseif item.Energy then
+		return (player:GetAttribute("Stamina") or 100) <= LOW_STAMINA
 	end
 	return item.Hunger ~= nil and player:GetAttribute("Starving") == true
 end
@@ -74,6 +79,27 @@ function ButtonLock.IsItemLocked(id: string): boolean
 		end
 	end
 	return false -- 빈칸이 없음
+end
+
+-- 제작·재봉·요리의 "만들기"와 수선을 누를 수 없는지 (id: 제작법 Id. 수선은 "Repair")
+function ButtonLock.IsRecipeLocked(id: string): boolean
+	local step = getStep()
+	if not step then
+		return false
+	elseif (id == "Bandage" and player:GetAttribute("Bleeding")) or (id == "Splint" and player:GetAttribute("Fracture")) then
+		return Inventory.Count(player, id) > 0 -- 이미 있으면 더 만들지 않음
+	end
+	for _, entry in step.Guide do
+		if entry.Target == "Recipe:" .. id then
+			for _, fact in entry.Without or {} do
+				if (player:GetAttribute("TutorialFact_" .. fact) or 0) > 0 then
+					return true -- 이번 임무에서 이미 만듦
+				end
+			end
+			return false
+		end
+	end
+	return true
 end
 
 -- 아래쪽 장비 칸을 누를 수 없는지. 손에 들 장비가 정해진 단계에서 다른 장비만 잠금 (숫자 키는 위험할 때를 위해 항상 됨)
@@ -112,19 +138,21 @@ function ButtonLock.AddCover(button: GuiObject, radius: number): Frame
 end
 
 -- 이 속성이 바뀌면 잠긴 것이 달라질 수 있음
-local RELATED = { "TutorialMission", "TutorialStep", "Bleeding", "Fracture", "Parasite", "InfectedUntil", "SevereWound", "Starving" }
+local RELATED = { "TutorialMission", "TutorialStep", "Bleeding", "Fracture", "Parasite", "FoodPoisonUntil", "InfectedUntil", "SevereWound", "Starving", "Scurvy", "ScurvyRisk" }
 function ButtonLock.OnChange(run: () -> ())
 	for _, attribute in RELATED do
 		player:GetAttributeChangedSignal(attribute):Connect(run)
 	end
-	local wasLow = false
-	player:GetAttributeChangedSignal("HP"):Connect(function() -- HP 는 자주 바뀌므로 기준을 넘나들 때만
-		local isLow = (player:GetAttribute("HP") or 100) <= LOW_HP
-		if isLow ~= wasLow then
-			wasLow = isLow
-			run()
-		end
-	end)
+	for attribute, limit in { HP = LOW_HP, Stamina = LOW_STAMINA } do -- 자주 바뀌므로 기준을 넘나들 때만
+		local wasLow = false
+		player:GetAttributeChangedSignal(attribute):Connect(function()
+			local isLow = (player:GetAttribute(attribute) or 100) <= limit
+			if isLow ~= wasLow then
+				wasLow = isLow
+				run()
+			end
+		end)
+	end
 end
 
 -- 잠기면 흐려지고 눌리지 않는 버튼으로 만듦

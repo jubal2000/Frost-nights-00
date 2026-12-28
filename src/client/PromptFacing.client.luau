@@ -3,6 +3,7 @@
 --
 -- 내 캐릭터의 정면에 있는 사물 가운데 하나만 상호작용 안내가 나오게 함
 --   가깝고 정면에 있을수록 먼저 고름(점수가 가장 낮은 것). 한 사물에 안내가 여럿이면("열기"와 "들기") 함께 나옴
+--   오른쪽 클릭 메뉴를 연 사물(ClickTarget)이 닿는 거리에 있으면 방향과 상관없이 그것을 먼저 고름
 --   벽이나 다른 사물에 막혔거나, 나와 사물 중 한쪽만 집 안에 있으면 고르지 않음 (Reach)
 --   고르지 않은 사물의 안내는 닿는 거리(MaxActivationDistance)를 내 화면에서만 0 으로 만듦
 --   그래서 버튼(PromptBar)과 노란 점(PromptDot)이 나오지 않고 키도 듣지 않음
@@ -15,6 +16,7 @@ local ProximityPromptService = game:GetService("ProximityPromptService")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
+local ClickTarget = require(script.Parent:WaitForChild("ClickTarget"))
 local Reach = require(script.Parent:WaitForChild("Reach"))
 
 local FRONT_ANGLE = 45 -- 몸이 향한 쪽에서 좌우로 이 각도 안이면 정면 (도)
@@ -29,7 +31,7 @@ local PICKUP_WAIT = 1.5 -- 주운 것이 이 시간 안에 사라지지 않으�
 local player = Players.LocalPlayer
 local FLAT = Vector3.new(1, 0, 1)
 
-local ranges: { [ProximityPrompt]: number } = {} -- 안내 → 서버가 정한 원래 거리
+local ranges = ClickTarget.Ranges -- 안내 → 서버가 정한 원래 거리
 local held: { [ProximityPrompt]: boolean } = {} -- 꾹 누르는 중. 도중에 끊기지 않게 다른 사물로 바꾸지 않음
 local chosen: Instance? = nil -- 지금 안내가 나오는 사물
 
@@ -94,6 +96,14 @@ end
 
 -- 닿는 거리 안의 사물 가운데 가장 가깝고 정면인 것 하나
 local function choose(root: BasePart): Instance?
+	local clicked = ClickTarget.Get()
+	if clicked then
+		for _, prompt in ClickTarget.GetPrompts(clicked) do
+			if ClickTarget.CanUse(root, prompt) then
+				return clicked
+			end
+		end
+	end
 	local best, bestScore = nil, math.huge
 	local seen: { [Instance]: boolean } = {}
 	for prompt, range in ranges do
