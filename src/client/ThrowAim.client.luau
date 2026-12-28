@@ -1,7 +1,7 @@
 -- StarterPlayer -> StarterPlayerScripts -> ThrowAim (LocalScript)
 -- 로컬 파일: src/client/ThrowAim.client.luau
 --
--- 돌 던지기 겨누기: 겨누는 동안 표시가 가까운 동물(늑대와 곰도)에 달라붙고, 이름과 명중률이 나옴. 맞았는지는 서버(throwStone)가 판단
+-- 돌 던지기 겨누기: 겨누는 동안 표시가 마우스를 따라가고, 동물(늑대와 곰도) 위에 올리면 이름과 명중률이 나옴. 맞았는지는 서버(throwStone)가 판단
 --   H 키: 누르고 있는 동안 마우스로 겨누고, 오른쪽 클릭하면 던짐. 떼면 취소
 --   가방 메뉴의 던지기 (내 화면의 속성 ThrowAim): 마우스로 겨누고 오른쪽 클릭하면 던짐. 왼쪽 클릭은 취소
 --   터치: 가방 메뉴로 시작해서 화면 가운데로 겨누고, "던지기"나 "취소" 버튼을 누름
@@ -43,7 +43,7 @@ cover.Parent = gui
 GuideTarget.Set(marker.FireButton, "Throw")
 
 local mode: string? = nil -- "Key"(H 를 누르는 중), "Menu"(가방 메뉴로 시작)
-local target: BasePart? = nil -- 표시가 달라붙은 동물의 몸통
+local target: BasePart? = nil -- 표시로 겨눈 동물의 몸통
 
 local function getEye(): Vector3? -- 서버가 돌이 나가는 곳으로 보는 자리
 	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")

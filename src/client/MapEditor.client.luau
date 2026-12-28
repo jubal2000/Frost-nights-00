@@ -4,7 +4,9 @@
 -- 맵 에디터 화면 (Studio 에서 테스트할 때만). M 키 또는 "맵 에디터" 버튼으로 열고 닫음
 --   섬 전체를 위에서 내려다본 지도. 휠로 확대·축소, 빈 곳이나 오른쪽 버튼을 끌어 이동. 가운데 버튼으로 끌면 영역의 점을 찍는 중이나 놓을 것을 고른 중에도 이동
 --   "선택"은 고르기만 하고, "옮기기"를 켜야 이미 놓인 물건을 끌어서 옮길 수 있음 (지도를 끌다가 실수로 옮기지 않게)
---   "실외"·"실내"·"지형" 탭에 따라 놓을 종류와 고를 수 있는 물건이 나뉨. 실내 탭은 가구만, 지형 탭은 바닥 재질·물·절벽·동굴만 다룸
+--   "실외"·"야외시설"·"실내"·"지형" 탭에 따라 놓을 종류와 고를 수 있는 물건이 나뉨. 실내 탭은 가구만, 지형 탭은 바닥 재질·물·절벽·동굴만 다룸
+--   "야외시설" 탭: 담장·놀이터·야외 가구·표지판·보관함 등. 담장 문은 다른 담장의 끝 가까이에 놓으면 딱 맞게 이어짐
+--   나무 담장과 울타리는 선으로 그림: 꺾이는 곳마다 점을 찍고, 마지막 점을 한 번 더 클릭하거나 Enter 를 누르면 선을 따라 놓임. 시작점을 클릭하면 한 바퀴 둘러짐. 다른 담장의 끝에는 점이 달라붙음
 --   동굴은 다각형으로, 동굴 입구는 절벽이나 비탈 앞을 클릭해서 놓음. 가까운 것끼리 저절로 이어지고, 이어진 길은 지도에 어두운 선으로 보임
 --   지형도 밭처럼 다각형으로 그림. 겹치면 나중에 그린 바닥이 위에 덮이고, 지우면 원래 땅으로 돌아감
 --   나무와 침엽수는 한 그루씩 놓거나, "영역" 버튼으로 다각형을 그려 그 안에 한꺼번에 심음 (바로 Delete 를 누르면 방금 심은 것을 모두 지움)
@@ -48,8 +50,9 @@ local SEA = Color3.fromRGB(22, 44, 62)
 -- 놓을 수 있는 종류. Size: 지도에 그리는 크기 (스터드. 건물은 서버가 알려 줌), Least: 아무리 축소해도 이 픽셀보다 작아지지 않음,
 --   IsSmall: 확대해야 보이는 가구 (실내 탭), IsTree: 나무 (방향은 서버가 무작위로 정함), IsField: 다각형으로 영역을 그리는 밭과 풀밭 (다른 것들 아래에 그림),
 --   IsTreeArea: 다각형으로 그린 영역 안에 나무를 심음 (영역은 남지 않고 나무만 한 그루씩 남음), IsErase: 다각형으로 그린 영역 안의 것을 모두 지움 (모든 탭에 나옴),
+--   IsFacility: 야외시설 탭 (서버의 FacilityShapes 의 Build 와 이름이 같아야 함. Size 는 GameConfig.Facilities.Scale 을 곱한 크기), IsFence: 끝끼리 이어지는 담장, IsLine: 선으로 그려서 놓는 담장,
 --   IsTerrain: 바닥 재질·물·절벽·바위산·동굴·화강암 덩어리 (지형 탭. 화강암 덩어리 말고는 서버의 GameConfig.Terrain 과 이름이 같아야 함)
-type Kind = { Id: string, Name: string, Color: Color3, Size: Vector2, Least: number, IsBuilding: boolean?, IsSmall: boolean?, IsTree: boolean?, IsField: boolean?, IsTreeArea: boolean?, IsErase: boolean?, IsTerrain: boolean? }
+type Kind = { Id: string, Name: string, Color: Color3, Size: Vector2, Least: number, IsBuilding: boolean?, IsSmall: boolean?, IsTree: boolean?, IsField: boolean?, IsTreeArea: boolean?, IsErase: boolean?, IsTerrain: boolean?, IsFacility: boolean?, IsFence: boolean?, IsLine: boolean? }
 local KINDS: { Kind } = {
 	{ Id = "WholeHouse", Name = "온전한 집", Color = Color3.fromRGB(176, 52, 44), Size = Vector2.new(23, 21), Least = 9, IsBuilding = true },
 	{ Id = "House", Name = "부서진 집", Color = Color3.fromRGB(214, 120, 62), Size = Vector2.new(23, 21), Least = 9, IsBuilding = true },
@@ -86,6 +89,37 @@ local KINDS: { Kind } = {
 	{ Id = "CaveMouth", Name = "동굴 입구", Color = Color3.fromRGB(150, 96, 200), Size = Vector2.new(18, 14), Least = 10, IsTerrain = true }, -- 밝은 줄이 바깥쪽
 	{ Id = "Cave", Name = "동굴", Color = Color3.fromRGB(46, 58, 80), Size = Vector2.zero, Least = 7, IsField = true, IsTerrain = true },
 	{ Id = "Granite", Name = "화강암 덩어리", Color = Color3.fromRGB(196, 150, 140), Size = Vector2.new(5, 4.6), Least = 7, IsTerrain = true }, -- 곡괭이로 캠. 동굴 위에 놓으면 동굴 바닥에 놓임
+	{ Id = "WoodFence", Name = "나무 담장", Color = Color3.fromRGB(126, 96, 68), Size = Vector2.new(8, 0.8), Least = 5, IsFacility = true, IsFence = true, IsLine = true },
+	{ Id = "RailFence", Name = "울타리", Color = Color3.fromRGB(160, 122, 84), Size = Vector2.new(8, 0.8), Least = 5, IsFacility = true, IsFence = true, IsLine = true },
+	{ Id = "FenceGate", Name = "담장 문", Color = Color3.fromRGB(200, 160, 110), Size = Vector2.new(8, 0.8), Least = 5, IsFacility = true, IsFence = true },
+	{ Id = "Swing", Name = "그네", Color = Color3.fromRGB(190, 44, 40), Size = Vector2.new(14.4, 8.4), Least = 6, IsFacility = true },
+	{ Id = "Slide", Name = "미끄럼틀", Color = Color3.fromRGB(240, 192, 50), Size = Vector2.new(4.2, 20.8), Least = 6, IsFacility = true },
+	{ Id = "Seesaw", Name = "시소", Color = Color3.fromRGB(220, 90, 70), Size = Vector2.new(16.5, 3), Least = 6, IsFacility = true },
+	{ Id = "PicnicTable", Name = "야외 테이블", Color = Color3.fromRGB(150, 110, 74), Size = Vector2.new(9, 9), Least = 6, IsFacility = true },
+	{ Id = "OutdoorChair", Name = "야외 의자", Color = Color3.fromRGB(186, 152, 112), Size = Vector2.new(4.1, 4.1), Least = 6, IsFacility = true },
+	{ Id = "Bench", Name = "벤치", Color = Color3.fromRGB(110, 82, 58), Size = Vector2.new(8.1, 2.7), Least = 6, IsFacility = true },
+	{ Id = "SignStop", Name = "정지", Color = Color3.fromRGB(200, 40, 36), Size = Vector2.new(3.8, 1.5), Least = 7, IsFacility = true },
+	{ Id = "SignYield", Name = "양보", Color = Color3.fromRGB(240, 140, 130), Size = Vector2.new(3.8, 1.5), Least = 7, IsFacility = true },
+	{ Id = "SignSpeed", Name = "속도 제한", Color = Color3.fromRGB(250, 250, 250), Size = Vector2.new(3.8, 1.5), Least = 7, IsFacility = true },
+	{ Id = "SignNoEntry", Name = "진입 금지", Color = Color3.fromRGB(170, 20, 30), Size = Vector2.new(3.8, 1.5), Least = 7, IsFacility = true },
+	{ Id = "SignCurve", Name = "급커브", Color = Color3.fromRGB(250, 214, 70), Size = Vector2.new(3.8, 1.5), Least = 7, IsFacility = true },
+	{ Id = "SignSlippery", Name = "미끄럼 주의", Color = Color3.fromRGB(255, 190, 40), Size = Vector2.new(3.8, 1.5), Least = 7, IsFacility = true },
+	{ Id = "SignAnimal", Name = "동물 주의", Color = Color3.fromRGB(222, 166, 40), Size = Vector2.new(3.8, 1.5), Least = 7, IsFacility = true },
+	{ Id = "SignVillage", Name = "마을 안내판", Color = Color3.fromRGB(38, 130, 82), Size = Vector2.new(7.8, 1.6), Least = 7, IsFacility = true },
+	{ Id = "SignBeach", Name = "해변 안내판", Color = Color3.fromRGB(40, 100, 180), Size = Vector2.new(7.8, 1.6), Least = 7, IsFacility = true },
+	{ Id = "OutdoorBox", Name = "야외 보관함", Color = Color3.fromRGB(38, 110, 72), Size = Vector2.new(6.5, 3.4), Least = 6, IsFacility = true },
+	{ Id = "ToolShed", Name = "공구 창고", Color = Color3.fromRGB(100, 72, 52), Size = Vector2.new(6.2, 4.5), Least = 6, IsFacility = true },
+	{ Id = "WoodPile", Name = "장작더미", Color = Color3.fromRGB(196, 158, 112), Size = Vector2.new(6.5, 4.8), Least = 6, IsFacility = true },
+	{ Id = "Mailbox", Name = "우체통", Color = Color3.fromRGB(220, 30, 30), Size = Vector2.new(2.6, 2.3), Least = 6, IsFacility = true },
+	{ Id = "TrashCan", Name = "쓰레기통", Color = Color3.fromRGB(70, 140, 90), Size = Vector2.new(2.6, 2.6), Least = 6, IsFacility = true },
+	{ Id = "Barrel", Name = "드럼통", Color = Color3.fromRGB(58, 98, 138), Size = Vector2.new(3, 3), Least = 6, IsFacility = true },
+	{ Id = "DogHouse", Name = "개집", Color = Color3.fromRGB(180, 90, 70), Size = Vector2.new(5, 4.9), Least = 6, IsFacility = true },
+	{ Id = "StreetLamp", Name = "가로등", Color = Color3.fromRGB(80, 84, 92), Size = Vector2.new(2, 5), Least = 6, IsFacility = true },
+	{ Id = "UtilityPole", Name = "전봇대", Color = Color3.fromRGB(90, 66, 50), Size = Vector2.new(7.4, 1.8), Least = 6, IsFacility = true },
+	{ Id = "Well", Name = "우물", Color = Color3.fromRGB(128, 130, 136), Size = Vector2.new(8.6, 6.8), Least = 6, IsFacility = true },
+	{ Id = "BusStop", Name = "버스 정류장", Color = Color3.fromRGB(60, 110, 180), Size = Vector2.new(15.4, 7.8), Least = 7, IsFacility = true },
+	{ Id = "TrafficCone", Name = "교통콘", Color = Color3.fromRGB(232, 98, 36), Size = Vector2.new(2.1, 2.1), Least = 5, IsFacility = true },
+	{ Id = "Barricade", Name = "바리케이드", Color = Color3.fromRGB(230, 120, 110), Size = Vector2.new(8, 3), Least = 6, IsFacility = true },
 	{ Id = "Start", Name = "시작 지점", Color = Color3.fromRGB(225, 45, 70), Size = Vector2.new(8, 8), Least = 14 },
 	{ Id = "Erase", Name = "영역 지우기", Color = Color3.fromRGB(235, 70, 70), Size = Vector2.zero, Least = 7, IsField = true, IsErase = true },
 }
@@ -210,7 +244,7 @@ status.Position = UDim2.fromOffset(10, 0)
 status.BackgroundTransparency = 1
 
 local bottom = addPanel(Vector2.new(0.5, 1), UDim2.new(0.5, 0, 1, -14), UDim2.fromOffset(8 * 82 + 14, 150))
--- 윗줄: 실외·실내·지형 탭과 선택·옮기기 도구 / 아래: 놓을 종류 (여덟 개씩 두 줄)
+-- 윗줄: 실외·야외시설·실내·지형 탭과 선택·옮기기 도구 / 아래: 놓을 종류 (여덟 개씩. 줄 수에 맞춰 refreshTools 가 높이를 바꿈)
 local tools = Instance.new("Frame")
 tools.Size = UDim2.new(1, 0, 0, 34)
 tools.Position = UDim2.fromOffset(0, 8)
@@ -248,7 +282,7 @@ local WARNINGS = {
 local panels = { top, bottom, side, warning }
 
 -- 상태 ----------------------------------------------------------------------
-type Item = { Id: string, Kind: string, X: number, Z: number, Turn: number, Corners: { number }?, Size: Vector2? } -- Corners: 영역의 꼭짓점 (가운데에서 잰 x, z 쌍들), Size: 그것을 감싸는 크기
+type Item = { Id: string, Kind: string, X: number, Z: number, Turn: number, Corners: { number }?, Length: number?, Size: Vector2? } -- Corners: 영역의 꼭짓점 (가운데에서 잰 x, z 쌍들), Size: 그것을 감싸는 크기
 local items: { [string]: Item } = {}
 local frames: { [string]: Frame } = {}
 local isOpen, isBusy = false, false
@@ -258,7 +292,7 @@ local placing: string? = nil            -- 놓으려고 고른 종류
 local placingTurn = 0
 local selected: string? = nil
 local stage = ""
-local tab = "Outdoor"                   -- 켜진 탭: Outdoor, Indoor, Terrain
+local tab = "Outdoor"                   -- 켜진 탭: Outdoor, Facility, Indoor, Terrain
 local pan: { From: Vector2, View: Vector2 }? = nil -- 가운데 버튼으로 지도를 끄는 중: 누른 자리와 그때의 view
 local isMoveMode = false                -- 옮기기 도구를 켰는지
 
@@ -300,7 +334,7 @@ end
 
 -- 이 종류를 다루는 탭
 local function getTab(kind: Kind): string
-	return if kind.IsSmall then "Indoor" elseif kind.IsTerrain then "Terrain" else "Outdoor"
+	return if kind.IsSmall then "Indoor" elseif kind.IsTerrain then "Terrain" elseif kind.IsFacility then "Facility" else "Outdoor"
 end
 
 local function newMarker(kind: Kind, parent: Instance): Frame
@@ -374,6 +408,9 @@ end
 local function draw(item: Item)
 	local kind = kindOf[item.Kind]
 	local corners = item.Corners
+	if item.Length then -- 담장마다 길이가 다름
+		item.Size = Vector2.new(item.Length, kind.Size.Y)
+	end
 	if corners then
 		local width, depth = 0, 0
 		for i = 1, #corners - 1, 2 do
@@ -409,7 +446,35 @@ sketch.Parent = canvas
 local function isClosing(point: Vector2): boolean
 	return #points >= AreaShape.MinPoints and (point - points[1]).Magnitude * zoom <= CLOSE_DISTANCE
 end
+-- 선으로 그리는 담장: 점을 근처에 있는 다른 담장의 끝에 붙임
+local function snapPoint(point: Vector2): Vector2
+	local best, found = CLOSE_DISTANCE / zoom, point
+	for _, item in items do
+		if kindOf[item.Kind].IsFence then
+			local reach, turn = (item.Length or kindOf[item.Kind].Size.X) / 2, math.rad(item.Turn)
+			local along = Vector2.new(math.cos(turn), -math.sin(turn)) * reach
+			for _, side in { -1, 1 } do
+				local tip = Vector2.new(item.X, item.Z) + along * side
+				if (tip - point).Magnitude < best then
+					best, found = (tip - point).Magnitude, tip
+				end
+			end
+		end
+	end
+	return found
+end
 local function sayPoints(kindId: string)
+	if kindOf[kindId].IsLine then
+		local length = 0
+		for i = 2, #points do
+			length += (points[i] - points[i - 1]).Magnitude
+		end
+		say(string.format(
+			if #points < 2 then "%s: 시작점을 찍었어요. 다음 점을 찍으세요. 오른쪽 클릭으로 점 취소" else "%s: 점 %d개, 길이 %.0f. 마지막 점을 다시 클릭하거나 Enter: 놓기, 시작점 클릭: 한 바퀴 두르기, 오른쪽 클릭: 점 취소",
+			kindOf[kindId].Name, #points, length
+		))
+		return
+	end
 	say(string.format(
 		if #points < AreaShape.MinPoints then "%s: 점 %d개. 둘레를 따라 계속 찍으세요. 오른쪽 클릭으로 점 취소" else "%s: 점 %d개. 시작점(노란 점)을 클릭하면 완성돼요. 오른쪽 클릭으로 점 취소",
 		kindOf[kindId].Name, #points
@@ -566,6 +631,7 @@ end
 -- 고르기와 서버에 요청하기 ---------------------------------------------------------
 local actionButtons: { TextButton } = {} -- 물건을 골라야 쓸 수 있는 버튼들
 local lastNotice: string? = nil -- 방금 요청은 됐지만 서버가 알려 줄 것이 있을 때 (이어지지 않은 동굴 등)
+local lastSkipped = 0 -- 방금 선으로 놓을 때 물이나 건물에 걸려 비워 둔 담장의 수
 local lastArea: { string }? = nil -- 방금 영역으로 심은 나무들. 지도를 클릭해 고르거나 다른 것을 고치면 잊음 (나중에 실수로 지우지 않게)
 local function select(id: string?)
 	selected = id
@@ -615,6 +681,7 @@ local function request(...: any): boolean
 	end
 	if result.Set then
 		lastArea = result.Area
+		lastSkipped = result.Skipped or 0
 	end
 	if result.Links then
 		drawLinks(result.Links)
@@ -630,16 +697,21 @@ local function request(...: any): boolean
 end
 
 local kindButtons: { [string]: TextButton } = {}
-local toolButtons: { [string]: TextButton } = {} -- Outdoor, Indoor, Terrain, Select, Move
+local toolButtons: { [string]: TextButton } = {} -- Outdoor, Facility, Indoor, Terrain, Select, Move
 -- 켜진 탭과 도구를 표시하고, 탭에 맞는 종류만 보여 줌
 local function refreshTools()
 	local active = { [tab] = true, Select = not isMoveMode and not placing, Move = isMoveMode }
 	for id, button in toolButtons do
 		button.BackgroundColor3 = if active[id] then ACTIVE_COLOR else BUTTON_COLOR
 	end
+	local count = 0
 	for id, button in kindButtons do
 		button.Visible = kindOf[id].IsErase == true or getTab(kindOf[id]) == tab
+		count += if button.Visible then 1 else 0
 	end
+	local height = 50 + math.max(2, math.ceil(count / 8)) * 50 -- 한 줄에 여덟 개
+	bottom.Size = UDim2.fromOffset(8 * 82 + 14, height)
+	warning.Position = UDim2.new(0.5, 0, 1, -height - 22)
 end
 local function setPlacing(id: string?)
 	placing = id
@@ -656,7 +728,10 @@ local function setPlacing(id: string?)
 		ghost:Destroy()
 		ghost = nil
 	end
-	if id and kindOf[id].IsField then
+	if id and kindOf[id].IsLine then
+		select(nil)
+		say(string.format("%s: 담장을 따라 꺾이는 곳마다 점을 찍으세요. 마지막 점을 다시 클릭하거나 Enter 를 누르면 놓여요. 오른쪽 클릭으로 점 취소", kindOf[id].Name))
+	elseif id and kindOf[id].IsField then
 		select(nil)
 		say(string.format(
 			if kindOf[id].IsErase then "%s: 점을 3개 이상 찍고 시작점을 다시 클릭하면 지울 것의 수를 보여 줘요. 오른쪽 클릭으로 점 취소" else "%s: 점을 3개 이상 찍고 시작점을 다시 클릭하면 그 안을 채워요. 오른쪽 클릭으로 점 취소",
@@ -699,7 +774,7 @@ local function cancelErase()
 	drawSketch()
 end
 
--- 가운데가 영역 안에 있는 것을 모아 종류별 수를 보여 주고, Delete 를 기다림. 시작 지점은 빼고, 실내 탭에서는 가구만, 지형 탭에서는 지형만. 실외 탭에서는 지형만 남김
+-- 가운데가 영역 안에 있는 것을 모아 종류별 수를 보여 주고, Delete 를 기다림. 시작 지점은 빼고, 실내 탭에서는 가구만, 지형 탭에서는 지형만, 야외시설 탭에서는 야외시설만. 실외 탭에서는 지형과 야외시설을 남김
 local function prepareErase(center: Vector2, offsets: { number })
 	local ids, counts = {}, {}
 	for id, item in items do
@@ -742,10 +817,12 @@ local function removeSelected()
 		end
 	elseif selected then
 		request("Remove", selected)
-	elseif lastArea then -- 방금 영역으로 심은 나무를 모두 지움
+	elseif lastArea then -- 방금 영역으로 심은 나무나 선으로 놓은 담장을 모두 지움
 		local count = #lastArea
+		local first = items[lastArea[1]]
+		local isFence = first ~= nil and kindOf[first.Kind].IsFence == true
 		if request("RemoveAll", lastArea) then
-			say(string.format("방금 심은 나무 %d그루를 지웠어요.", count))
+			say(string.format(if isFence then "방금 놓은 담장 %d개를 지웠어요." else "방금 심은 나무 %d그루를 지웠어요.", count))
 		end
 	end
 end
@@ -771,6 +848,8 @@ local function setTab(newTab: string)
 	end
 	if isOn and zoom < PROP_ZOOM then
 		say("가구는 확대해야 보여요. 꾸밀 건물을 휠로 확대하세요. (실외 탭에서 건물을 고르고 실내를 누르면 바로 확대돼요)")
+	elseif newTab == "Facility" then
+		say("야외시설: 종류를 고르고 지도를 클릭하세요. 누른 채 좌우로 움직이면 회전해요. 밝은 줄이 앞쪽이에요. 나무 담장과 울타리는 점을 찍어 선으로 그려요.")
 	elseif newTab == "Terrain" then
 		say("지형: 아래에서 바닥을 고르고 둘레를 따라 점을 찍은 뒤, 시작점을 다시 클릭하세요. 겹치면 나중에 그린 것이 위에 덮이고, 지우면 원래 땅으로 돌아가요.")
 	end
@@ -966,7 +1045,7 @@ for order, kind in KINDS do
 end
 
 local function addTool(order: number, id: string, text: string, action: () -> ())
-	local button = addText("TextButton", text, UDim2.fromOffset(118, 32), tools)
+	local button = addText("TextButton", text, UDim2.fromOffset(100, 32), tools)
 	button.LayoutOrder = order
 	addCorner(button)
 	toolButtons[id] = button
@@ -979,21 +1058,24 @@ end
 addTool(1, "Outdoor", "🌲 실외", function()
 	setTab("Outdoor")
 end)
-addTool(2, "Indoor", "🛋️ 실내", function()
+addTool(2, "Facility", "🪑 야외시설", function()
+	setTab("Facility")
+end)
+addTool(3, "Indoor", "🛋️ 실내", function()
 	setTab("Indoor")
 end)
-addTool(3, "Terrain", "⛰️ 지형", function()
+addTool(4, "Terrain", "⛰️ 지형", function()
 	setTab("Terrain")
 end)
 local gap = Instance.new("Frame") -- 탭과 도구 사이
 gap.Size = UDim2.fromOffset(24, 1)
 gap.BackgroundTransparency = 1
-gap.LayoutOrder = 4
+gap.LayoutOrder = 5
 gap.Parent = tools
-addTool(5, "Select", "👆 선택", function()
+addTool(6, "Select", "👆 선택", function()
 	setMoveMode(false)
 end)
-addTool(6, "Move", "✋ 옮기기", function()
+addTool(7, "Move", "✋ 옮기기", function()
 	setMoveMode(true)
 end)
 refreshTools()
@@ -1100,6 +1182,48 @@ local function addPoint(kindId: string, point: Vector2)
 	sayPoints(kindId)
 end
 
+-- 그린 선을 따라 담장을 놓음. isLoop: 마지막 점에서 시작점까지도 이음
+local function finishLine(kindId: string, isLoop: boolean)
+	local start, offsets = points[1], {}
+	for _, point in points do
+		table.insert(offsets, point.X - start.X)
+		table.insert(offsets, point.Y - start.Y)
+	end
+	if isLoop then
+		table.insert(offsets, 0)
+		table.insert(offsets, 0)
+	end
+	if not request("Add", kindId, start.X, start.Y, 0, offsets) then
+		return -- 까닭은 request 가 알려 줌. 고쳐서 다시 놓을 수 있게 그린 선은 남겨 둠
+	end
+	table.clear(points)
+	drawSketch()
+	say(string.format(
+		"%s %d개 놓음.%s Delete 로 모두 취소, 다시 점을 찍어 계속 놓기, 오른쪽 클릭으로 그만두기",
+		kindOf[kindId].Name, if lastArea then #lastArea else 0, if lastSkipped > 0 then string.format(" %d개는 물이나 건물에 걸려 비워 뒀어요.", lastSkipped) else ""
+	), lastSkipped > 0)
+end
+
+-- 선의 점을 하나 찍음. 시작점을 찍으면 한 바퀴 두르고, 마지막 점을 다시 찍으면 거기서 끝남
+local function addLinePoint(kindId: string, point: Vector2)
+	local last = points[#points]
+	if isClosing(point) then
+		finishLine(kindId, true)
+		return
+	elseif last and (point - last).Magnitude * zoom <= CLOSE_DISTANCE then
+		if #points >= 2 then
+			finishLine(kindId, false)
+		end
+		return
+	elseif #points >= AreaShape.MaxPoints then
+		say(string.format("점은 %d개까지 찍을 수 있어요. 마지막 점을 다시 클릭해 놓으세요.", AreaShape.MaxPoints), true)
+		return
+	end
+	table.insert(points, snapPoint(point))
+	drawSketch()
+	sayPoints(kindId)
+end
+
 type Drag = { From: Vector2, View: Vector2, Item: string?, IsMoving: boolean, IsRight: boolean, IsPlacing: boolean, CanMove: boolean, Turn: number } -- IsPlacing: 새로 놓으려고 누르고 있는 중, CanMove: 옮기기 도구로 물건을 잡았는지
 local drag: Drag? = nil
 
@@ -1134,6 +1258,10 @@ UserInputService.InputBegan:Connect(function(input, handled)
 	end
 	if input.KeyCode == Enum.KeyCode.R then
 		rotate()
+	elseif input.KeyCode == Enum.KeyCode.Return or input.KeyCode == Enum.KeyCode.KeypadEnter then
+		if placing and kindOf[placing].IsLine and #points >= 2 and not drag then
+			finishLine(placing, false)
+		end
 	elseif input.KeyCode == Enum.KeyCode.Delete or input.KeyCode == Enum.KeyCode.Backspace then
 		removeSelected()
 	elseif input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 then
@@ -1168,6 +1296,9 @@ UserInputService.InputChanged:Connect(function(input)
 			updateView()
 		end
 		pointer = toWorld(point) -- 옮긴 지도를 기준으로
+		if placing and kindOf[placing].IsLine then
+			pointer = snapPoint(pointer)
+		end
 		if #points > 0 then
 			drawSketch()
 		end
@@ -1214,7 +1345,9 @@ UserInputService.InputEnded:Connect(function(input)
 	end
 	local point = getPoint(input)
 	if current.IsPlacing then
-		if placing and kindOf[placing].IsField then
+		if placing and kindOf[placing].IsLine then
+			addLinePoint(placing, toWorld(current.From))
+		elseif placing and kindOf[placing].IsField then
 			addPoint(placing, toWorld(current.From))
 		elseif placing then
 			local world = toWorld(current.From) -- 처음 누른 자리에 놓음

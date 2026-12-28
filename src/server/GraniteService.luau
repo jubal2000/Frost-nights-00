@@ -5,6 +5,7 @@
 --   두 가지가 있음
 --     맵 에디터로 놓은 것: 저장한 자리(MapLayout.Granites)에 늘 있음. Id 는 "R번호"
 --     저절로 놓이는 것: 바위 땅·벼랑 아래와 동굴 안에 새 판마다 무작위로 놓임. 에디터에는 나오지 않음
+--   절벽 중간처럼 가파른 곳에 놓이면 바로 아래의 땅으로 옮겨짐 (FindRest). 맵 에디터로 놓거나, 지형을 바꿔서 가파르게 된 것도 같음
 --   다 캔 것은 새 판이 시작되면 다시 생김. 설정은 GameConfig.Granite
 
 local Players = game:GetService("Players")
@@ -23,8 +24,9 @@ local COLOR = Color3.fromRGB(150, 141, 140)
 local SIZE = Vector3.new(5, 4, 4.6) -- 부딪히는 크기
 local SUNK = 0.9 -- 땅에 묻힌 깊이
 
+-- IsRolled: 절벽에서 굴러 내려온 것 (바위 땅이 아니어도 됨)
 -- Left: 남은 화강암, Total: 처음의 개수, Hits: 다음 하나가 떨어질 때까지 친 횟수, Model: 다 캤으면 nil
-export type Lump = { Id: string, X: number, Y: number, Z: number, Turn: number, IsAuto: boolean, Left: number, Total: number, Hits: number, Model: Model? }
+export type Lump = { Id: string, X: number, Y: number, Z: number, Turn: number, IsAuto: boolean, IsRolled: boolean?, Left: number, Total: number, Hits: number, Model: Model? }
 local lumps: { Lump } = {}
 local count = 0 -- 에디터로 놓은 것의 마지막 번호
 local folder: Folder? = nil
@@ -32,6 +34,64 @@ local folder: Folder? = nil
 -- 놓일 바닥의 높이. 동굴이 있으면 동굴 바닥
 local function getFloor(x: number, z: number): number
 	return LandscapeBuilder.GetCaveFloor(x, z) or LandscapeBuilder.GetGround(x, z)
+end
+
+-- (x, z)에서 내려다본 가장 가파른 쪽으로 한 걸음 옮긴 자리. 둘레가 MaxSlope 보다 완만하면 nil
+--   좁은 턱에 걸리지 않게 가까운 곳과 조금 먼 곳을 함께 봄
+local STEEP = math.tan(math.rad(Config.MaxSlope))
+local function stepDown(x: number, z: number): (number?, number?)
+	local own = LandscapeBuilder.GetGround(x, z)
+	local steepest, nextX, nextZ = STEEP, nil, nil
+	for _, away in { 4, 8 } do
+		for i = 0, 7 do
+			local px, pz = x + math.cos(i * math.pi / 4) * away, z + math.sin(i * math.pi / 4) * away
+			local slope = (own - LandscapeBuilder.GetGround(px, pz)) / away
+			if slope > steepest then
+				steepest, nextX, nextZ = slope, px, pz
+			end
+		end
+	end
+	return nextX, nextZ
+end
+
+-- 덩어리가 멈춰 설 자리. 가파르지 않으면 그대로이고, 절벽 중간이면 바로 아래의 땅
+--   굴러 내려간 곳이 물이나 얼음처럼 놓을 수 없는 곳이면 nil
+function GraniteService.FindRest(x: number, z: number): (number?, number?)
+	if LandscapeBuilder.GetCaveFloor(x, z) then
+		return x, z
+	end
+	local atX, atZ = x, z
+	for _ = 1, 100 do
+		local nextX, nextZ = stepDown(atX, atZ)
+		if not nextX then
+			break
+		end
+		atX, atZ = nextX, nextZ :: number
+	end
+	if atX == x and atZ == z then
+		return x, z
+	end
+	for _ = 1, 4 do -- 절벽에 파묻히지 않게 벽에서 조금 떨어뜨림
+		local own, push = LandscapeBuilder.GetGround(atX, atZ), Vector3.zero
+		for i = 0, 7 do
+			local side = Vector3.new(math.cos(i * math.pi / 4), 0, math.sin(i * math.pi / 4))
+			if (LandscapeBuilder.GetGround(atX + side.X * 4, atZ + side.Z * 4) - own) / 4 > STEEP then
+				push -= side
+			end
+		end
+		if push.Magnitude < 0.1 then
+			break
+		end
+		local moved = push.Unit * 1.5
+		if stepDown(atX + moved.X, atZ + moved.Z) or not GraniteService.CanPlace(atX + moved.X, atZ + moved.Z) then
+			break -- 더 물러나면 다시 가파르거나 물
+		end
+		atX, atZ = atX + moved.X, atZ + moved.Z
+	end
+	if stepDown(atX, atZ) or not GraniteService.CanPlace(atX, atZ) then
+		return nil, nil
+	end
+	return atX, atZ
 end
 
 local function getFolder(): Folder
@@ -97,15 +157,21 @@ local function destroy(lump: Lump)
 	end
 end
 
--- 바뀐 땅의 높이에 맞춤
-local function align(lump: Lump)
+-- 바뀐 땅의 높이에 맞춤. 가파른 곳이 되었으면 아래로 옮김 (옮길 곳이 없으면 그대로 둠). 돌려주는 값: 옮겼는지
+local function align(lump: Lump): boolean
+	local x, z = GraniteService.FindRest(lump.X, lump.Z)
+	local isMoved = x ~= nil and (x ~= lump.X or z ~= lump.Z)
+	if isMoved then
+		lump.X, lump.Z, lump.IsRolled = x :: number, z :: number, true
+	end
 	local y = getFloor(lump.X, lump.Z)
-	if math.abs(y - lump.Y) > 0.05 then
+	if isMoved or math.abs(y - lump.Y) > 0.05 then
 		lump.Y = y
 		if lump.Model then
 			lump.Model:PivotTo(getFrame(lump))
 		end
 	end
+	return isMoved
 end
 
 -- 바위 땅과 동굴에 저절로 놓음. 지형이 다 만들어진 뒤 여러 프레임에 나눠서
@@ -127,7 +193,7 @@ local function scatter()
 		local params = OverlapParams.new()
 		params.FilterType = Enum.RaycastFilterType.Exclude
 		params.FilterDescendantsInstances = { workspace.Terrain }
-		local function tryPlace(x: number, z: number, y: number): boolean
+		local function tryPlace(x: number, z: number, y: number, isRolled: boolean?): boolean
 			for _, other in lumps do
 				if (other.X - x) ^ 2 + (other.Z - z) ^ 2 < Config.Spacing ^ 2 and math.abs(other.Y - y) < 20 then
 					return false
@@ -136,7 +202,9 @@ local function scatter()
 			if #workspace:GetPartBoundsInBox(CFrame.new(x, y + 3, z), Vector3.new(9, 5, 9), params) > 0 then
 				return false -- 나무, 건물, 돌과 겹침
 			end
-			rebuild(create("Auto", x, z, math.random(0, 359), true, y))
+			local lump = create("Auto", x, z, math.random(0, 359), true, y)
+			lump.IsRolled = isRolled
+			rebuild(lump)
 			return true
 		end
 
@@ -150,7 +218,12 @@ local function scatter()
 			for _ = 1, 20 do
 				local spot = list[math.random(#list)]
 				local x, z = spot.X + (math.random() - 0.5) * 8, spot.Y + (math.random() - 0.5) * 8
-				if x * x + z * z >= GameConfig.Resources.MinDistance ^ 2 and LandscapeBuilder.IsStoneGround(x, z) and not LandscapeBuilder.GetCaveFloor(x, z) and tryPlace(x, z, LandscapeBuilder.GetGround(x, z)) then
+				if not LandscapeBuilder.IsStoneGround(x, z) or LandscapeBuilder.GetCaveFloor(x, z) then
+					continue
+				end
+				local restX, restZ = GraniteService.FindRest(x, z) -- 절벽 중간이면 그 아래
+				if restX and restZ and restX * restX + restZ * restZ >= GameConfig.Resources.MinDistance ^ 2
+					and tryPlace(restX, restZ, LandscapeBuilder.GetGround(restX, restZ), restX ~= x or restZ ~= z) then
 					onLand += 1
 					break
 				end
@@ -285,23 +358,24 @@ function GraniteService.Remove(lump: Lump)
 	destroy(lump)
 end
 
--- 맵을 고친 뒤: 바뀐 땅에 높이를 맞추고, 물에 잠기거나 건물(isBlocked)과 겹친 것은 없앰. 돌려주는 값: 없앤 것의 Id (에디터로 놓은 것만)
-function GraniteService.Settle(isBlocked: (number, number) -> boolean): { string }
-	local removed = {}
+-- 맵을 고친 뒤: 바뀐 땅에 맞추고, 물에 잠기거나 건물(isBlocked)과 겹친 것은 없앰. 돌려주는 값: 없앤 것의 Id, 절벽 아래로 옮긴 것 (에디터로 놓은 것만)
+function GraniteService.Settle(isBlocked: (number, number) -> boolean): ({ string }, { Lump })
+	local removed, moved = {}, {}
 	for _, lump in table.clone(lumps) do
-		local isLand = if lump.IsAuto
+		local isLand = if lump.IsAuto and not lump.IsRolled
 			then LandscapeBuilder.GetCaveFloor(lump.X, lump.Z) ~= nil or LandscapeBuilder.IsStoneGround(lump.X, lump.Z)
 			else GraniteService.CanPlace(lump.X, lump.Z)
+		local isMoved = isLand and align(lump)
 		if not isLand or isBlocked(lump.X, lump.Z) then
 			if not lump.IsAuto then
 				table.insert(removed, lump.Id)
 			end
 			destroy(lump)
-		else
-			align(lump)
+		elseif isMoved and not lump.IsAuto then
+			table.insert(moved, lump)
 		end
 	end
-	return removed
+	return removed, moved
 end
 
 -- 저장된 것. 모양은 Reset 에서 만듦 (지형의 높이가 정해진 뒤에 불러야 함)

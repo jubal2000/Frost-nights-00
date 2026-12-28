@@ -11,6 +11,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local FoodEffects = require(ReplicatedStorage:WaitForChild("FoodEffects"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
 
@@ -198,6 +199,9 @@ function ItemTooltip.Show(owner: string, id: string, durability: number?, count:
 			local row, value = statRows[stat.Id], item[stat.Id]
 			row.Name.Visible, row.Value.Visible = value ~= nil, value ~= nil
 			if value then
+				if stat.Id == "Range" then
+					value = SkillCatalog.GetRange(Players.LocalPlayer, item) -- 활은 내 활사격 레벨이 더해진 사거리
+				end
 				row.Name.Position, row.Value.Position = UDim2.fromOffset(12, y), UDim2.fromOffset(12, y)
 				row.Value.Text = if stat.Id == "Work" then string.format("%d%%", math.round(value * 100)) elseif stat.Id == "Defense" then tostring(value) .. "%" else tostring(value)
 				row.Value.TextColor3 = if isWornOut then GRAY else Color3.new(1, 1, 1)

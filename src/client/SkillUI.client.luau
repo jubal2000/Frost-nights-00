@@ -2,6 +2,7 @@
 -- 로컬 파일: src/client/SkillUI.client.luau
 --
 -- 스킬 창: K 키 또는 "스킬" 버튼으로 열고 닫음. "제작" 버튼은 제작 탭을 바로 열고, "건설" 버튼은 건축 모드(BuildUI)를 켜고 끔 (표시와 요청만. 판단은 서버)
+--   "만들기"를 누르면 몇 번 만들지 고르는 창(AmountPanel)이 나옴
 --   탭 네 개: 스킬(레벨·효과·사용 버튼) / 제작(제작기술) / 재봉(옷 수선과 제작) / 요리(항상 성공. 대부분 불 옆에서)
 --   다른 화면에서 속성 SkillTab 에 탭 이름을 적으면 그 탭을 엶 (불 메뉴의 요리하기)
 --   직접 쓰는 스킬은 창을 열지 않고 단축키로도 사용 (SkillCatalog 의 Key)
@@ -14,6 +15,7 @@ local player = Players.LocalPlayer
 local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local FoodEffects = require(ReplicatedStorage:WaitForChild("FoodEffects"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
+local AmountPanel = require(script.Parent:WaitForChild("AmountPanel")) -- 몇 개 만들지 고르는 팝업
 local ButtonLock = require(script.Parent:WaitForChild("ButtonLock"))
 local GuideTarget = require(script.Parent:WaitForChild("GuideTarget")) -- 임무의 버튼 안내가 가리킬 이름표
 local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
@@ -246,6 +248,38 @@ local function getRecipeItem(recipe: any): string
 	return if recipe.Items and #recipe.Items > 1 then string.sub(id, 1, -2) else id
 end
 
+-- "만들기"를 누름: 두 번 이상 만들 수 있으면 몇 번 만들지 고르는 창을 띄움. 임무 중에는 버튼 안내를 가리지 않게 바로 하나만 만듦
+local function startCraft(recipe: any)
+	local most = RecipeCatalog.GetMaxAmount(player, recipe)
+	if most <= 1 or (player:GetAttribute("TutorialMission") or 0) > 0 then
+		PlayerAction:FireServer("Craft", recipe.Id, 1)
+		return
+	end
+	local chance = math.round(SkillCatalog.GetCraftChance(SkillCatalog.GetLevel(player, recipe.Skill), recipe.Level) * 100)
+	AmountPanel.Open({
+		Id = getRecipeItem(recipe),
+		Icon = recipe.Icon,
+		Title = recipe.Name,
+		Max = most,
+		Button = "만들기",
+		GetInfo = function(amount: number): string
+			local parts = {}
+			for _, entry in recipe.Cost do
+				local item = Inventory.Items[entry[1]]
+				table.insert(parts, string.format("%s %s %d개", item.Icon, item.Name, entry[2] * amount))
+			end
+			local text = "재료: " .. table.concat(parts, "   ")
+			if recipe.Count > 1 then
+				text = string.format("한 번에 %d개씩, 모두 %d개\n", recipe.Count, recipe.Count * amount) .. text
+			end
+			return if recipe.Skill == "Cook" then text else text .. string.format("\n성공률 %d%% · 실패한 만큼 적게 만들어져요", chance)
+		end,
+		OnConfirm = function(amount: number)
+			PlayerAction:FireServer("Craft", recipe.Id, amount) -- 만들 수 있는지는 서버가 하나마다 다시 확인
+		end,
+	})
+end
+
 local function drawRecipes(skillId: string)
 	local level = SkillCatalog.GetLevel(player, skillId)
 	for _, entry in sortRecipes(skillId, level) do
@@ -288,7 +322,7 @@ local function drawRecipes(skillId: string)
 		end
 		local color = if recipe.Tier then Inventory.TierColors[recipe.Tier] else WHITE
 		addButton(addRow(recipe.Icon, title, color, costText, getRecipeItem(recipe), note), "만들기", enough and not isCrafting() and not ButtonLock.IsRecipeLocked(recipe.Id), function()
-			PlayerAction:FireServer("Craft", recipe.Id)
+			startCraft(recipe)
 		end, nil, "Recipe:" .. recipe.Id)
 	end
 end
@@ -392,6 +426,8 @@ player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 	panel.Visible = player:GetAttribute("OpenWindow") == "Skills"
 	if panel.Visible then
 		refresh()
+	else
+		AmountPanel.Close()
 	end
 end)
 player:GetAttributeChangedSignal("SkillTab"):Connect(function()

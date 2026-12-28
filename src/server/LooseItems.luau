@@ -2,13 +2,14 @@
 -- 로컬 파일: src/server/LooseItems.luau
 --
 -- 테이블 위와 집 바닥에 놓인 물건. 새 판마다 테이블 하나와 집 하나마다 1~2개씩 새로 놓음
---   테이블에는 누가 쓰다 둔 도구나 먹을 것, 바닥에는 떨어진 나무토막이나 천 같은 것. 비중은 GameConfig.LooseItems
+--   테이블에는 누가 쓰다 둔 도구나 먹을 것, 바닥에는 떨어진 나뭇가지나 천 같은 것. 비중은 GameConfig.LooseItems
 --   바닥에 버린 아이템과 똑같이 누구나 줍고, 새 판이 시작되면 WorldBuilder.ResetTrees 가 치움
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local GameConfig = require(script.Parent:WaitForChild("GameConfig"))
 local CoastBuilder = require(script.Parent:WaitForChild("CoastBuilder"))
+local FacilityService = require(script.Parent:WaitForChild("FacilityService"))
 local HouseBuilder = require(script.Parent:WaitForChild("HouseBuilder"))
 local PropService = require(script.Parent:WaitForChild("PropService"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
@@ -27,15 +28,18 @@ function LooseItems.Setup(newPlace: Place)
 	place = newPlace
 end
 
--- 비중 표에서 하나를 무작위로 고름
-local function pickWeighted(weights: { [any]: number }): any
+-- 비중 표에서 하나를 무작위로 고름. skip: 이번에는 나오지 않을 것
+local function pickWeighted(weights: { [any]: number }, skip: { [any]: boolean }?): any
 	local total = 0
-	for _, weight in weights do
-		total += weight
+	for key, weight in weights do
+		total += if skip and skip[key] then 0 else weight
 	end
 	local roll = math.random() * total
 	local picked
 	for key, weight in weights do
+		if skip and skip[key] then
+			continue
+		end
 		picked = key
 		roll -= weight
 		if roll <= 0 then
@@ -45,19 +49,20 @@ local function pickWeighted(weights: { [any]: number }): any
 	return picked
 end
 
--- 표에서 하나를 뽑아 아이템 Id 로 바꿈
-local function pickItem(list: any): string
-	local kind = pickWeighted(list.Weights)
+-- 표에서 하나를 뽑아 아이템 Id 로 바꿈. 두 번째 값: 그 종류. skip: 나오지 않을 종류
+local function pickItem(list: any, skip: { [any]: boolean }?): (string, string)
+	local kind = pickWeighted(list.Weights, skip)
+	local id = kind
 	if kind == "Gear" then
-		return Inventory.GetGearId(pickWeighted(list.GearWeights), pickWeighted(GameConfig.Gear.TierWeights))
+		id = Inventory.GetGearId(pickWeighted(list.GearWeights), pickWeighted(GameConfig.Gear.TierWeights))
 	elseif kind == "Food" then
-		return pickWeighted(GameConfig.FoodWeights)
+		id = pickWeighted(GameConfig.FoodWeights)
 	elseif kind == "Medicine" then
-		return pickWeighted(GameConfig.Containers.Loot.MedicineWeights)
+		id = pickWeighted(GameConfig.Containers.Loot.MedicineWeights)
 	elseif kind == "CookTool" then
-		return pickWeighted(GameConfig.Containers.Loot.CookToolWeights)
+		id = pickWeighted(GameConfig.Containers.Loot.CookToolWeights)
 	end
-	return kind
+	return id, kind
 end
 
 local function put(id: string, position: Vector3, turn: CFrame?)
@@ -70,8 +75,11 @@ local function fillTable(frame: CFrame)
 	local config = GameConfig.LooseItems
 	local count = math.random(config.Amount[1], config.Amount[2])
 	local used = {}
+	local onlyOne = GameConfig.Containers.Loot.OnlyOne
+	local hasOne = false -- 도구가 이미 놓였는지. 테이블 하나에 도구는 하나만
 	for index = 1, count do
-		local id = pickItem(config.Table)
+		local id, kind = pickItem(config.Table, if hasOne then onlyOne else nil)
+		hasOne = hasOne or onlyOne[kind] == true
 		if used[id] then
 			continue -- 같은 것이 두 번 나오면 하나만
 		end
@@ -109,7 +117,8 @@ local function fillFloor(frame: CFrame, size: Vector3, front: number, stove: Bas
 	for _ = 1, math.random(config.Amount[1], config.Amount[2]) do
 		local spot = findFloor(frame, size, front, stove)
 		if spot then
-			put(pickItem(config.Floor), spot + Vector3.new(0, 0.5, 0))
+			local id = pickItem(config.Floor)
+			put(id, spot + Vector3.new(0, 0.5, 0))
 		end
 	end
 end
@@ -119,6 +128,11 @@ function LooseItems.Fill()
 	for _, home in PropService.GetHomes() do
 		if home.Id == "Table" and home.Model and home.Model.Parent then
 			fillTable(home.Frame)
+		end
+	end
+	for _, frame in FacilityService.GetTables() do -- 야외 테이블은 가끔만. 긴 쪽으로 나란히 놓이게 돌림
+		if math.random() < GameConfig.LooseItems.OutdoorChance then
+			fillTable(frame * CFrame.Angles(0, math.pi / 2, 0))
 		end
 	end
 	for _, house in HouseBuilder.GetAll() do

@@ -92,13 +92,22 @@ function StaminaService.GetBedWarmth(player: Player): number
 	return if rest and rest.Kind == "Bed" then rest.Source:GetAttribute("BedWarmth") or 0 else 0
 end
 
+-- 쉬던 자리를 비움. 앉아 있던 그네는 클라이언트의 SwingView 가 서서히 멈춤
+local function forget(player: Player)
+	local rest = rests[player]
+	if rest then
+		rest.Source:SetAttribute("Sitter", nil)
+		rests[player] = nil
+	end
+end
+
 -- 일어남. 쉬고 있지 않으면 아무 일도 없음
 function StaminaService.Stop(player: Player)
 	local rest = rests[player]
 	if not rest then
 		return
 	end
-	rests[player] = nil
+	forget(player)
 	player:SetAttribute("Resting", "")
 	if rest.Root.Parent then
 		rest.Root.CFrame = rest.From
@@ -124,6 +133,9 @@ local function start(player: Player, kind: string, source: Instance, root: BaseP
 	humanoid.PlatformStand = true -- 서 있는 동작을 멈춤
 	root.CFrame = pose
 	player:SetAttribute("Resting", kind)
+	if kind == "Chair" then
+		source:SetAttribute("Sitter", player.UserId) -- 그네를 흔들 때 씀
+	end
 end
 
 -- 쉴 수 있으면 몸통과 Humanoid 를 돌려줌
@@ -150,6 +162,7 @@ local function addSpot(part: BasePart, kind: string, name: string, action: strin
 	prompt.MaxActivationDistance = 8
 	prompt.RequiresLineOfSight = false
 	local offset = part.CFrame:ToObjectSpace(pose) -- 맵 에디터로 건물을 옮겨도 자리가 맞게
+	part:SetAttribute("Pose", offset)
 	prompt.Triggered:Connect(function(player)
 		if rests[player] then
 			StaminaService.Stop(player) -- 쉬는 채로 다시 누르면 일어남
@@ -176,9 +189,9 @@ function StaminaService.AddBed(part: BasePart, top: CFrame, id: string)
 	addSpot(part, "Bed", item.Name, "누워서 쉬기", "🛏️ 다른 사람이 쉬고 있어요.", top * CFrame.new(0, 0.6, 0.2) * CFrame.Angles(math.pi / 2, 0, 0)) -- 하늘을 보고 누움
 end
 
--- 앉을 수 있는 의자로 만듦. top 은 앉는 판 윗면의 가운데 (+Z 쪽이 등받이)
-function StaminaService.AddChair(part: BasePart, top: CFrame)
-	addSpot(part, "Chair", "의자", "앉아서 쉬기", "🪑 다른 사람이 앉아 있어요.", top * CFrame.new(0, 1.4, 0.05))
+-- 앉을 수 있는 의자로 만듦. top 은 앉는 판 윗면의 가운데 (+Z 쪽이 등받이), name: 안내에 나오는 이름 (생략하면 의자)
+function StaminaService.AddChair(part: BasePart, top: CFrame, name: string?)
+	addSpot(part, "Chair", name or "의자", "앉아서 쉬기", "🪑 다른 사람이 앉아 있어요.", top * CFrame.new(0, 1.4, 0.05))
 end
 
 -- 타고 있는 불을 바라보고 그 자리에 앉음
@@ -251,7 +264,7 @@ end
 -- 리스폰하거나 나가면 잊음
 local function watch(player: Player)
 	player.CharacterRemoving:Connect(function()
-		rests[player] = nil
+		forget(player)
 		lastSpots[player] = nil
 		player:SetAttribute("Resting", "")
 	end)
@@ -261,7 +274,7 @@ for _, player in Players:GetPlayers() do
 	watch(player)
 end
 Players.PlayerRemoving:Connect(function(player)
-	rests[player] = nil
+	forget(player)
 	lastSpots[player] = nil
 end)
 

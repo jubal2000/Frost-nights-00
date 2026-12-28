@@ -3,7 +3,7 @@
 --
 -- 화면 중앙 아래의 장비 1·2·3 칸 (표시와 요청만). 권총 홀스터를 차면 권총만 넣는 4번 칸이 더 생김
 --   낚싯대는 고른 미끼(속성 BaitChoice)의 그림과 남은 개수를 보여 줌
---   총과 활은 오른쪽 아래에 남은 총알·화살 수, 맨 아래에 내구도 막대. 손에 든 칸은 노란 테두리
+--   총과 활은 오른쪽 아래에 남은 탄약·화살 수, 맨 아래에 내구도 막대. 손에 든 칸은 노란 테두리
 --   창문이나 가구를 두 손으로 들고 있으면 위에 안내가 나오고, G 를 다시 누르거나 칸을 누르면 바닥에 내려놓음
 --   칸을 누르면 그 장비를 들거나 내림 (숫자 키 1~4 는 EquipmentUI 가 처리)
 
@@ -175,7 +175,7 @@ local function refresh()
 	bar.Size = UDim2.fromOffset(barWidth, SLOT)
 	fitScreen()
 end
--- 장비, 든 칸, 가방(총알·화살)이 바뀌면 다시 그림. 한꺼번에 여러 개 바뀌어도 한 번만
+-- 장비, 든 칸, 가방(탄약·화살)이 바뀌면 다시 그림. 한꺼번에 여러 개 바뀌어도 한 번만
 local refreshQueued = false
 ButtonLock.OnChange(refresh)
 player.AttributeChanged:Connect(function(attribute)

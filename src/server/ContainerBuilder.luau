@@ -45,6 +45,8 @@ local function addToMoving(size: Vector3, closed: CFrame, open: CFrame, offset: 
 	makeMoving(size, closed * offset, open * offset, color, material, parent)
 end
 
+ContainerBuilder.AddMoving = makeMoving -- 야외 보관함(FacilityShapes)의 뚜껑과 문도 같은 방법으로
+
 local IRON = Color3.fromRGB(62, 62, 66)
 
 -- 아래 함수들의 frame 은 가구 바닥의 가운데, 앞쪽은 -Z
@@ -210,6 +212,8 @@ local function resize(frame: CFrame, model: Model, scale: number)
 	end
 end
 
+ContainerBuilder.Resize = resize -- 야외시설(FacilityService)도 같은 방법으로 키움
+
 -- 건져 올린 상자를 줄임. 물가의 좁은 곳에도 놓이므로 부딪히지 않게 함
 local function shrinkChest(frame: CFrame, model: Model)
 	resize(frame, model, FISHED_SCALE)
@@ -309,6 +313,7 @@ local function buildDryingRack(frame: CFrame, model: Model)
 end
 
 local BUILDERS = { DryingRack = buildDryingRack, Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, FishedChest = buildFishedChest, FancyChest = buildFancyChest, Suitcase = buildSuitcase, MySuitcase = buildSuitcase, Sled = buildSled }
+ContainerBuilder.Builders = BUILDERS :: { [string]: (CFrame, Model) -> () } -- 야외 보관함은 FacilityService 가 여기에 더함
 
 -- "열기" 프롬프트를 part 에 붙임. action: 열기 대신 쓸 말 (잡은 동물은 "확인")
 -- 한 번이라도 열어 봤으면 이름 아래에 "확인완료(남은 개수)" 표시. 내용물이 바뀌면 숫자도 바뀜

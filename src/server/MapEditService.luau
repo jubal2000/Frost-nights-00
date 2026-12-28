@@ -8,8 +8,9 @@
 --   종류가 "TreeArea", "ConiferArea" 면 꼭짓점 안에 나무를 여러 그루 심고, 심은 나무의 Id 를 Area 로 돌려줌. ("RemoveAll", Id 들)은 한꺼번에 지우기
 --   지형 종류(바닥 재질 Floor..., Water, Cliff, RockMountain)도 밭처럼 다각형으로 놓음. 물과 절벽, 바위산은 땅의 높이가 바뀌므로 그 위의 나무·가구·밭도 새 땅에 맞춤
 --   바꾸는 요청에 돌려주는 값: { Error = 안 된 까닭 } 또는 { Set = { 바뀐 것들 }, Removed = { 없어진 Id }, Id = 다룬 것의 Id }
+--   나무 담장과 울타리는 꺾은선의 점들을 보내면 선을 따라 이어 놓고, 놓은 것의 Id 를 Area 로, 놓지 못한 수를 Skipped 로 돌려줌
 --   동굴(Cave)은 다각형, 동굴 입구(CaveMouth)는 한 점으로 놓음. 입구의 방향은 저절로 정하고(각도 0), 가까운 입구와 동굴은 LandscapeBuilder 가 이음. Notice: 아직 이어지지 않은 까닭 등, Links: 지도에 그릴 이어진 길들
--- 물건의 Id: 집 "H번호", 주거용 컨테이너 "C번호", 부두 "D번호", 가구 "P번호", 나무 "T번호", 여행가방 "S번호", 화강암 덩어리 "R번호", 밭 "F번호", 지형 "G번호", 동굴 "V번호", 동굴 입구 "E번호", 시작 지점 "Start"
+-- 물건의 Id: 집 "H번호", 주거용 컨테이너 "C번호", 부두 "D번호", 가구 "P번호", 나무 "T번호", 여행가방 "S번호", 화강암 덩어리 "R번호", 야외시설 "O번호", 밭 "F번호", 지형 "G번호", 동굴 "V번호", 동굴 입구 "E번호", 시작 지점 "Start"
 -- 고친 맵은 Play 를 멈추면 사라짐. 저장하면 전체 배치를 출력 창에 남기고, tools/save_map.py 가 MapLayouts 의 파일로 옮김
 --   에디터를 닫을 때와 Play 를 멈출 때는 고친 것이 있으면 자동으로 저장함
 
@@ -22,6 +23,7 @@ local ServerScriptService = game:GetService("ServerScriptService")
 local CoastBuilder = require(ServerScriptService:WaitForChild("CoastBuilder"))
 local ContainerBuilder = require(ServerScriptService:WaitForChild("ContainerBuilder"))
 local StaminaService = require(ServerScriptService:WaitForChild("StaminaService"))
+local FacilityService = require(ServerScriptService:WaitForChild("FacilityService"))
 local FieldService = require(ServerScriptService:WaitForChild("FieldService"))
 local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
 local GraniteService = require(ServerScriptService:WaitForChild("GraniteService"))
@@ -50,7 +52,7 @@ local suitcases: { [string]: Model } = {}
 local suitcaseCount = 0
 local anchored: { [Player]: BasePart } = {} -- 에디터를 여는 동안 붙잡아 둔 몸
 
-type Item = { Id: string, Kind: string, X: number, Z: number, Turn: number, Corners: { number }? } -- Corners: 밭과 풀밭의 꼭짓점 (FieldService 참고)
+type Item = { Id: string, Kind: string, X: number, Z: number, Turn: number, Corners: { number }?, Length: number? } -- Length: 담장의 길이, Corners: 밭과 풀밭의 꼭짓점 (FieldService 참고)
 
 local function getTurn(frame: CFrame): number
 	local _, y = frame:ToOrientation()
@@ -405,6 +407,11 @@ local function getMouthObstacle(from: Vector3, to: Vector3): string?
 			problem = "입구를 팔 자리에 여행가방이 있어요. 먼저 옮겨 주세요."
 		end
 	end
+	for _, facility in FacilityService.GetAll() do
+		if isOnPath(Vector3.new(facility.X, facility.Y, facility.Z), 3) then
+			problem = "입구를 팔 자리에 야외시설이 있어요. 먼저 옮겨 주세요."
+		end
+	end
 	for _, field in FieldService.GetAll() do
 		local area = LandscapeBuilder.PlanTerrain("FloorSoil", field.X, field.Z, field.Turn, field.Corners)
 		for i = 0, 8 do
@@ -509,14 +516,103 @@ local function describeGranite(lump: GraniteService.Lump): Item
 	return { Id = lump.Id, Kind = "Granite", X = lump.X, Z = lump.Z, Turn = lump.Turn }
 end
 
+-- 야외시설 -------------------------------------------------------------------
+local function describeFacility(facility: FacilityService.Facility): Item
+	return { Id = facility.Id, Kind = facility.Kind, X = facility.X, Z = facility.Z, Turn = facility.Turn, Length = facility.Length }
+end
+
+-- 점들(x, z 에서 잰 자리)을 잇는 선을 따라 담장을 놓음
+local MAX_LINE = 2400 -- 한 번에 그릴 수 있는 길이 (스터드)
+local function addFenceLine(kind: string, x: number, z: number, corners: any): any
+	local count = #corners
+	if count < 4 or count % 2 ~= 0 or count > (AreaShape.MaxPoints + 1) * 2 then
+		return { Error = "점을 두 개 이상 찍어 주세요." }
+	end
+	local points: { Vector2 }, length = {}, 0
+	for i = 1, count - 1, 2 do
+		local dx, dz = corners[i], corners[i + 1]
+		if typeof(dx) ~= "number" or typeof(dz) ~= "number" or not (math.abs(dx) < 10000 and math.abs(dz) < 10000) then
+			return { Error = "선의 모양이 올바르지 않아요." }
+		end
+		table.insert(points, Vector2.new(x + dx, z + dz))
+		if #points > 1 then
+			length += (points[#points] - points[#points - 1]).Magnitude
+		end
+	end
+	if length > MAX_LINE then
+		return { Error = string.format("선이 너무 길어요. %d 스터드까지 한 번에 놓을 수 있어요.", MAX_LINE) }
+	end
+	local added, skipped = FacilityService.AddLine(kind, points, function(px, pz)
+		return FacilityService.CanPlace(px, pz) and not getBuildingAt(px, pz)
+	end)
+	if #added == 0 then
+		return { Error = "바다나 얼음, 건물 위에는 놓을 수 없어요." }
+	end
+	local set, ids = {}, {}
+	for index, facility in added do
+		set[index], ids[index] = describeFacility(facility), facility.Id
+	end
+	return { Set = set, Removed = {}, Area = ids, Skipped = skipped }
+end
+
+local function removeFacility(facility: FacilityService.Facility)
+	local frame = FacilityService.GetTableFrame(facility) -- 테이블일 때만 씀
+	handlers.Containers[facility.Model] = nil
+	FacilityService.Remove(facility)
+	if facility.Kind == "PicnicTable" then
+		WorldBuilder.DropFromTable(frame) -- 위에 놓여 있던 물건을 바닥으로
+	end
+end
+
+-- 새로 놓거나(old 가 nil) 옮김. 담장은 가까운 담장의 끝에 이어 붙임 (제자리에서 돌리기만 할 때는 그대로)
+local function setFacility(old: FacilityService.Facility?, kind: string, x: number, z: number, turn: number): any
+	if not old or math.abs(old.X - x) > 0.05 or math.abs(old.Z - z) > 0.05 then
+		x, z = FacilityService.Snap(old and old.Id, kind, x, z, turn)
+	end
+	if not FacilityService.CanPlace(x, z) or getBuildingAt(x, z) then
+		return { Error = "바다나 얼음, 건물 위에는 놓을 수 없어요." }
+	end
+	local facility
+	if old then
+		local before = FacilityService.GetTableFrame(old)
+		FacilityService.Move(old, x, z, turn)
+		if kind == "PicnicTable" then
+			WorldBuilder.DropFromTable(before)
+		end
+		facility = old
+	else
+		facility = FacilityService.Add(kind, x, z, turn)
+		if FacilityService.IsContainer(kind) then
+			handlers.Containers[facility.Model] = true
+			handlers.Fill(facility.Model)
+		end
+	end
+	return { Set = { describeFacility(facility) }, Removed = {}, Id = facility.Id }
+end
+
+-- 맵을 고칠 때마다: 야외시설을 바뀐 땅에 맞추고, 물에 잠기거나 건물과 겹친 것은 없앰 (settleGranites 다음에 부름)
+local function settleFacilities(result: any)
+	for _, facility in FacilityService.Settle(function(x, z)
+		return getBuildingAt(x, z) ~= nil
+	end) do
+		table.insert(result.Removed, facility.Id)
+		removeFacility(facility)
+	end
+end
+
 -- 맵을 고칠 때마다: 화강암 덩어리를 바뀐 땅과 동굴 바닥에 맞추고, 놓을 수 없게 된 것은 없앤 목록에 더함
 local function settleGranites(result: any)
 	task.wait() -- 바뀐 지형을 레이캐스트로 확인할 수 있을 때까지
 	task.wait()
-	for _, id in GraniteService.Settle(function(x, z)
+	local removed, moved = GraniteService.Settle(function(x, z)
 		return getBuildingAt(x, z) ~= nil
-	end) do
+	end)
+	for _, id in removed do
 		table.insert(result.Removed, id)
+	end
+	for _, lump in moved do -- 땅이 가팔라져서 절벽 아래로 옮겨진 것
+		result.Set = result.Set or {}
+		table.insert(result.Set, describeGranite(lump))
 	end
 end
 
@@ -554,6 +650,10 @@ local function add(kind: string, x: number, z: number, turn: number, corners: an
 		return { Set = { describe(id, kind, frame) }, Removed = {}, Id = id }
 	elseif kind == "Start" then
 		return moveStart(x, z, turn)
+	elseif FacilityService.IsLine(kind) and typeof(corners) == "table" then
+		return addFenceLine(kind, x, z, corners)
+	elseif FacilityService.IsKind(kind) then
+		return setFacility(nil, kind, x, z, turn)
 	elseif FieldService.Kinds[kind] then
 		local problem = FieldService.GetProblem(corners)
 		if problem then
@@ -568,6 +668,8 @@ local function add(kind: string, x: number, z: number, turn: number, corners: an
 		local field = FieldService.Add(kind, x, z, turn, rounded)
 		return { Set = { describeField(field) }, Removed = {}, Id = field.Id }
 	elseif kind == "Granite" then
+		local restX, restZ = GraniteService.FindRest(x, z) -- 절벽 중간이면 바로 아래의 땅에 놓음
+		x, z = restX or x, restZ or z
 		if not GraniteService.CanPlace(x, z) or getBuildingAt(x, z) then
 			return { Error = "바다나 얼음, 건물 위에는 놓을 수 없어요." }
 		end
@@ -688,11 +790,18 @@ local function move(id: string, x: number, z: number, turn: number): any
 
 	local lump = GraniteService.Get(id)
 	if lump then
+		local restX, restZ = GraniteService.FindRest(x, z) -- 절벽 중간이면 바로 아래의 땅에 놓음
+		x, z = restX or x, restZ or z
 		if not GraniteService.CanPlace(x, z) or getBuildingAt(x, z) then
 			return { Error = "바다나 얼음, 건물 위에는 놓을 수 없어요." }
 		end
 		GraniteService.Move(lump, x, z, turn)
 		return { Set = { describeGranite(lump) }, Removed = {}, Id = id }
+	end
+
+	local facility = FacilityService.Get(id)
+	if facility then
+		return setFacility(facility, facility.Kind, x, z, turn)
 	end
 
 	local suitcase, home = suitcases[id], findHome(id)
@@ -759,6 +868,8 @@ local function remove(id: string): any
 		PropService.RemoveHome(home)
 	elseif GraniteService.Get(id) then
 		GraniteService.Remove(GraniteService.Get(id) :: any)
+	elseif FacilityService.Get(id) then
+		removeFacility(FacilityService.Get(id) :: any)
 	elseif suitcases[id] then
 		handlers.Containers[suitcases[id]] = nil
 		suitcases[id]:Destroy()
@@ -950,6 +1061,9 @@ local function open(player: Player, needsMap: any): any
 	for _, lump in GraniteService.GetPlaced() do
 		table.insert(items, describeGranite(lump))
 	end
+	for _, facility in FacilityService.GetAll() do
+		table.insert(items, describeFacility(facility))
+	end
 	for _, field in FieldService.GetAll() do
 		table.insert(items, describeField(field))
 	end
@@ -985,7 +1099,7 @@ local function save(): any
 	local function round(value: number): number
 		return math.round(value * 100) / 100
 	end
-	local layout = { Houses = {}, Homes = {}, Props = {}, Piers = {}, Suitcases = {}, Granites = {}, Fields = {}, Terrains = {}, CaveMouths = {}, Caves = {}, Start = {}, Forests = {}, Trees = "" }
+	local layout = { Houses = {}, Homes = {}, Props = {}, Piers = {}, Suitcases = {}, Granites = {}, Facilities = {}, Fields = {}, Terrains = {}, CaveMouths = {}, Caves = {}, Start = {}, Forests = {}, Trees = "" }
 	local newIds: { [string]: string } = { Free = "Free" } -- 없앤 건물을 빼고 번호를 다시 매김
 	for prefix, records in { H = HouseBuilder.GetAll() :: { any }, C = CoastBuilder.GetHomes() :: { any } } do
 		local list = if prefix == "H" then layout.Houses else layout.Homes
@@ -1014,6 +1128,9 @@ local function save(): any
 	end
 	for _, lump in GraniteService.GetPlaced() do
 		table.insert(layout.Granites, { round(lump.X), round(lump.Z), round(lump.Turn) })
+	end
+	for _, facility in FacilityService.GetAll() do
+		table.insert(layout.Facilities, { facility.Kind, round(facility.X), round(facility.Z), math.round(facility.Turn * 10) / 10, facility.Length and round(facility.Length) })
 	end
 	local start = WorldBuilder.GetStart()
 	layout.Start = { round(start.X), round(start.Z), getTurn(start) }
@@ -1157,6 +1274,10 @@ function MapEditService.Setup(newHandlers: Handlers)
 			local isSettled, problem = pcall(settleGranites, result)
 			if not isSettled then
 				warn("[MapEditService] 화강암 덩어리를 맞추지 못함: " .. tostring(problem))
+			end
+			isSettled, problem = pcall(settleFacilities, result)
+			if not isSettled then
+				warn("[MapEditService] 야외시설을 맞추지 못함: " .. tostring(problem))
 			end
 		end
 		isBusy = false

@@ -1,7 +1,7 @@
 -- StarterPlayer -> StarterPlayerScripts -> AimMarker (ModuleScript)
 -- 로컬 파일: src/client/AimMarker.luau
 --
--- 가까운 동물(늑대와 곰도)에 달라붙는 겨누는 표시. 돌 던지기(ThrowAim)와 권총·활(Hunting)이 함께 사용
+-- 마우스(터치는 화면 가운데)를 그대로 따라가는 겨누는 표시. 동물에 저절로 달라붙지 않고, 동물 위에 올려야 이름과 명중률이 나옴. 돌 던지기(ThrowAim)와 권총·활(Hunting)이 함께 사용
 --   new(이름, 터치 버튼의 글자, 쏘는 함수): Gui 를 켜고 끄고, 겨누는 동안 매 프레임 Update 를 부름. FireButton, CancelButton 은 터치용
 --   겨누는 동안 오른쪽 클릭(터치는 FireButton)하면 쏘는 함수를 부름. 오른쪽 버튼을 누른 채 끌면 평소처럼 카메라만 돌아감
 --   SetHint: 화면 아래쪽에 나오는 조작 안내
@@ -12,18 +12,23 @@
 -- 표시의 색: 초록 = 닿는 거리, 빨강 = 너무 멀어 닿지 않음 (명중률 0%), 흰색 = 겨눈 동물이 없음
 
 local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local UserInputService = game:GetService("UserInputService")
+
+local AnimalShapes = require(ReplicatedStorage:WaitForChild("AnimalShapes"))
 
 local player = Players.LocalPlayer
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
-local SNAP = if isTouch then 170 else 80 -- 겨눈 곳에서 이만큼(픽셀) 안에 있는 동물에 달라붙음
+local MIN_REACH = if isTouch then 32 else 16 -- 멀어서 작게 보이는 동물도 가운데에서 이만큼(픽셀) 안이면 겨눈 것으로 봄
 local CLICK_SECONDS = 0.3 -- 오른쪽 버튼을 이보다 오래 누르면 클릭이 아니라 카메라를 돌리는 것
 local SEE_RANGE = 4 -- 닿는 거리의 이 배수까지는 멀리 있는 동물도 빨간 표시로 보여 줌
 local TURN_SPEED = 14 -- 표시를 따라 몸을 돌리는 빠르기 (클수록 빠름)
 local WHITE = Color3.new(1, 1, 1)
 local GREEN = Color3.fromRGB(74, 222, 128)
 local RED = Color3.fromRGB(248, 113, 113)
+
+local PADDING = Vector3.one * 0.5 -- 몸의 가장자리에서 이만큼(스터드) 벗어나도 겨눈 것으로 봄
 
 local AimMarker = {}
 
@@ -33,7 +38,27 @@ local function addCorner(instance: Instance, radius: UDim)
 	corner.Parent = instance
 end
 
--- 겨눈 곳(화면의 픽셀)에서 가장 가까이 보이는 동물. 나무나 언덕에 가린 것은 뺌
+-- 마우스가 가리키는 선(ray)이 동물의 몸(AnimalShapes 의 네모들)을 지나는지
+local function isOnBody(root: BasePart, ray: Ray): boolean
+	local shape = AnimalShapes[(root.Parent :: Instance).Name]
+	local origin, direction = root.CFrame:PointToObjectSpace(ray.Origin), root.CFrame:VectorToObjectSpace(ray.Direction)
+	for _, part in if shape then shape.Parts else {} do
+		local low, high = part.Offset - part.Size / 2 - PADDING, part.Offset + part.Size / 2 + PADDING
+		local enter, leave = 0, math.huge -- 선이 네모 안에 들어가고 나오는 거리
+		for _, axis in { "X", "Y", "Z" } do
+			local from, step = (origin :: any)[axis], (direction :: any)[axis]
+			step = if math.abs(step) < 1e-6 then 1e-6 else step
+			local a, b = ((low :: any)[axis] - from) / step, ((high :: any)[axis] - from) / step
+			enter, leave = math.max(enter, math.min(a, b)), math.min(leave, math.max(a, b))
+		end
+		if enter <= leave then
+			return true
+		end
+	end
+	return false
+end
+
+-- 겨눈 곳(화면의 픽셀)에 몸이 보이는 동물. 겹쳐 있으면 가운데가 더 가까운 것. 나무나 언덕에 가린 것은 뺌
 local function findTarget(eye: Vector3, pointer: Vector2, range: number): BasePart?
 	local animals = workspace:FindFirstChild("Animals")
 	if not animals then
@@ -43,7 +68,8 @@ local function findTarget(eye: Vector3, pointer: Vector2, range: number): BasePa
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = { player.Character :: Model, animals }
 	local camera = workspace.CurrentCamera
-	local best, bestOffset = nil, SNAP
+	local best, bestOffset = nil, math.huge
+	local ray = camera:ViewportPointToRay(pointer.X, pointer.Y)
 	for _, model in animals:GetChildren() do
 		local root = model:FindFirstChild("Root")
 		if not root or model:GetAttribute("State") == "Dead" or (root.Position - eye).Magnitude > range * SEE_RANGE then
@@ -51,14 +77,14 @@ local function findTarget(eye: Vector3, pointer: Vector2, range: number): BasePa
 		end
 		local point, isOnScreen = camera:WorldToViewportPoint(root.Position)
 		local offset = (Vector2.new(point.X, point.Y) - pointer).Magnitude
-		if isOnScreen and offset < bestOffset and not workspace:Raycast(eye, root.Position - eye, params) then
+		if isOnScreen and offset < bestOffset and (offset <= MIN_REACH or isOnBody(root, ray)) and not workspace:Raycast(eye, root.Position - eye, params) then
 			best, bestOffset = root, offset
 		end
 	end
 	return best
 end
 
--- 표시가 가리키는 곳. 동물에 달라붙지 않았으면 마우스가 가리키는 땅이나 사물 (내 몸은 지나침)
+-- 표시가 가리키는 곳. 동물 위가 아니면 마우스가 가리키는 땅이나 사물 (내 몸은 지나침)
 local function getAimPoint(eye: Vector3, pointer: Vector2, target: BasePart?): Vector3
 	local camera = workspace.CurrentCamera
 	if target then
@@ -237,17 +263,14 @@ function AimMarker.new(name: string, fireText: string, onFire: () -> ())
 		end
 	end)
 
-	-- 표시를 그리고, 달라붙은 동물의 몸통을 돌려줌. 터치는 화면 가운데로 겨눔
+	-- 표시를 그리고, 겨눈 동물의 몸통을 돌려줌. 터치는 화면 가운데로 겨눔
 	-- getChance: 닿는 거리에서 얼마나 먼지(0~1)로 명중률(0~1)을 계산
 	function marker.Update(eye: Vector3, range: number, getChance: (number) -> number): BasePart?
 		local camera = workspace.CurrentCamera
 		local pointer = if isTouch then camera.ViewportSize / 2 else UserInputService:GetMouseLocation()
 		local target = findTarget(eye, pointer, range)
-		local position, size, color, text = pointer, 40, WHITE, ""
+		local size, color, text = 44, WHITE, ""
 		if target then
-			local point = camera:WorldToViewportPoint(target.Position)
-			position = Vector2.new(point.X, point.Y)
-			size = math.clamp(4000 / math.max(point.Z, 1), 44, 110) -- 가까울수록 크게
 			local distance = (target.Position - eye).Magnitude
 			local animalName = (target.Parent :: Instance):GetAttribute("DisplayName") or "동물"
 			if distance > range then
@@ -256,7 +279,7 @@ function AimMarker.new(name: string, fireText: string, onFire: () -> ())
 				color, text = GREEN, string.format("%s\n명중률 %d%%", animalName, math.round(getChance(distance / range) * 100))
 			end
 		end
-		ring.Position = UDim2.fromOffset(position.X, position.Y)
+		ring.Position = UDim2.fromOffset(pointer.X, pointer.Y)
 		ring.Size = UDim2.fromOffset(size, size)
 		ringLine.Color = color
 		for _, mark in marks do

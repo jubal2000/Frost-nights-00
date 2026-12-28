@@ -96,18 +96,19 @@ rbox('BulletBox_Tan', (1.4, 0.05, 0.9), (0, 0.03, 0), 0.01); rbox('BulletBox_Tan
 rbox('BulletBox_Cream', (0.5, 0.3, 0.03), (0, 0.28, 0.5), 0.01)
 for i in range(5):
     for j in range(3): x, z = -0.52 + i * 0.26, -0.28 + j * 0.28; lathe('BulletBox_Brass', [(0.38, 0.1), (0.6, 0.1), (0.64, 0.075)], (x, 0, z), 12); lathe('BulletBox_Copper', [(0.63, 0.075), (0.73, 0.066), (0.79, 0.04), (0.805, 0.012)], (x, 0, z), 12)
-# 고기 미끼: 가장자리가 울퉁불퉁하고 물결치듯 휜 육포 한 조각과 하얀 기름결
-def jerky(t):  # t: 0~1. 가운데의 높이와 반너비
-    return 0.2 + 0.11 * sin(t * 9.5), (0.4 + 0.035 * sin(t * 17) + 0.025 * sin(t * 31 + 1)) * max(0.3, 1 - abs(2 * t - 1) ** 6) ** 0.5
-def strip(name, over, w, th, x=0.0, t0=0.0, t1=1.0, n=40):
-    rings = []
-    for i in range(n + 1):
-        t = t0 + (t1 - t0) * i / n; y, h = jerky(t); e = max(0.12, 1 - abs(2 * i / n - 1) ** 8); mid = x + 0.05 * sin(t * 11 + x * 9)
-        rings.append([(mid + a * (h if w is None else w) * (e if w else 1), y + 0.1 * (mid + a * (h if w is None else w)) * sin(t * 5) + over + b * th, -0.95 + 1.9 * t) for a, b in (se(2 * pi * k / 20, 1, 1, 3) for k in range(20))])
+# 고기 미끼: 새우처럼 둥글게 구부린 얇은 고기 한 조각과 하얀 기름결. 가장자리는 조금 울퉁불퉁하고 끝은 둥글게
+def cutlet(name, path, width, th, y):  # 바닥에 눕힌 얇은 조각. path: (x, z) 들, width: 자리(0~1)마다의 반너비, th: 두께의 절반
+    m = len(path) - 1; rings = []
+    for i, (x, z) in enumerate(path):
+        (ax, az), (bx, bz) = path[max(0, i - 1)], path[min(m, i + 1)]; d = math.hypot(bx - ax, bz - az); w = width(i / m)
+        rings.append([(x - (bz - az) / d * w * u, y + v * th, z + (bx - ax) / d * w * u) for u, v in (se(2 * pi * k / 16, 1, 1, 3) for k in range(16))])
     loft(name, rings)
-strip('Bait_Meat', 0, None, 0.075)
-for x, a, b in ((-0.2, 0.1, 0.6), (0.02, 0.3, 0.92), (0.21, 0.08, 0.5), (0.2, 0.62, 0.9)): strip('Bait_Butter', 0.066, 0.028, 0.022, x, a, b)
-for x, a, b in ((-0.1, 0.12, 0.4), (-0.21, 0.68, 0.9), (0.12, 0.35, 0.66)): strip('Bait_Char', 0.066, 0.02, 0.018, x, a, b, 20)
+def bait_line(t, off=0.0):  # 구부러진 조각의 가운데 선. t: 0~1, off: 바깥쪽으로 벗어난 거리
+    a = pi * (-0.4 + 1.25 * t); return cos(a) * (0.6 + off), sin(a) * (0.6 + off)
+def round_ends(w, power): return lambda t: w * max(0.06, 1 - abs(2 * t - 1) ** power) ** 0.5
+cutlet('Bait_Meat', [bait_line(i / 60) for i in range(61)], lambda t: round_ends(0.25 - 0.07 * t, 9)(t) * (1 + 0.06 * sin(t * 19) + 0.04 * sin(t * 37 + 1)), 0.06, 0.07)
+for name, w, lines in (('Bait_Butter', 0.024, ((0.1, 0.08, 0.5), (-0.04, 0.3, 0.88), (-0.13, 0.1, 0.36), (0.08, 0.62, 0.92))), ('Bait_Char', 0.017, ((0.02, 0.1, 0.28), (0.12, 0.54, 0.7), (-0.11, 0.5, 0.74)))):
+    for off, t0, t1 in lines: cutlet(name, [bait_line(t0 + (t1 - t0) * i / 24, off * (1.1 - 0.4 * t0) + 0.018 * sin(i * 0.5 + off * 40)) for i in range(25)], round_ends(w, 3), 0.014, 0.13)
 def shrimp(shape, x, z, k):
     path = [(x + k * 0.32 * cos(a), 0.09 * k + 0.04, z + k * 0.32 * sin(a)) for a in [pi * (-0.35 + 1.35 * i / 14) for i in range(15)]]
     tube(shape + '_Shrimp', path, lambda t: k * (0.12 - 0.07 * t) * (1 + 0.1 * abs(sin(t * 16))), 10); p = Vector(path[-1]); leaf(shape + '_Orange', p, p + Vector((0.02, 0.02, -0.24)) * k, 0.2 * k)

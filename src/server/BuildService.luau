@@ -18,6 +18,7 @@ local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
 local SwingMotions = require(ReplicatedStorage:WaitForChild("SwingMotions"))
 local ContainerBuilder = require(ServerScriptService:WaitForChild("ContainerBuilder"))
 local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
+local CampBuilder = require(ServerScriptService:WaitForChild("CampBuilder"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
 local PropService = require(ServerScriptService:WaitForChild("PropService"))
 local ShapeKit = require(ServerScriptService:WaitForChild("ShapeKit"))
@@ -239,10 +240,15 @@ local function refreshShapes(x: number, z: number)
 	end
 end
 
+local FLAME_SIZE, LIGHT_RANGE = 4, 26 -- 벽난로가 가장 셀 때
 local function setFireplace(piece: any, seconds: number)
 	local lit, wasLit = seconds > 0, piece.Model:GetAttribute("Lit")
 	piece.Seconds = seconds
+	piece.Model:SetAttribute("BurnSeconds", math.ceil(seconds)) -- 불 메뉴에 나오는 남은 시간
 	piece.Prompt.ObjectText = if lit then string.format("벽난로 (%d초 남음)", math.ceil(seconds)) else "꺼진 벽난로"
+	if lit then
+		CampBuilder.ShrinkFlame(piece.Ember, seconds, FLAME_SIZE, LIGHT_RANGE)
+	end
 	if lit == wasLit then
 		return
 	end
@@ -271,11 +277,11 @@ local function buildFireplace(frame: CFrame, piece: any, model: Model)
 	local ember = makePart("Ember", Vector3.new(2.2, 0.5, 0.7), frame * CFrame.new(0, 0.75, -2), ASH_COLOR, Enum.Material.Slate, model)
 	ember.CanCollide = false
 	local flame = Instance.new("Fire")
-	flame.Size, flame.Heat = 4, 5
+	flame.Size, flame.Heat = FLAME_SIZE, 5
 	flame.Parent = ember
 	local light = Instance.new("PointLight")
 	light.Color = Color3.fromRGB(255, 160, 80)
-	light.Range, light.Brightness = 26, 2
+	light.Range, light.Brightness = LIGHT_RANGE, 2
 	light.Parent = ember
 	piece.Ember = ember
 	piece.Prompt = addPrompt(ember, "불 다루기", "꺼진 벽난로") -- 메뉴는 클라이언트의 FireMenu 가 띄움
@@ -710,7 +716,7 @@ function BuildService.GetRoom(position: Vector3): Room
 	end
 	local isHeated = false
 	for _, piece in pieces do
-		if piece.Seconds and piece.Seconds > 0 and (piece.Ember.Position - position).Magnitude <= Config.FireRadius then
+		if piece.Seconds and piece.Seconds > 0 and (piece.Ember.Position - position).Magnitude <= Config.FireRadius * CampBuilder.GetHeatScale(piece.Seconds) then
 			isHeated = true
 		end
 	end
@@ -807,7 +813,7 @@ function BuildService.GetFireHandle(player: Player, source: Instance): any
 		AddWood = function()
 			feed(piece, player)
 		end,
-		Light = function() end, -- 난로처럼 나무토막을 넣으면 바로 탐
+		Light = function() end, -- 집의 난로와 달리 나무토막을 넣으면 바로 탐
 		SpendWood = function()
 			if piece.Seconds <= Config.SecondsPerWood then
 				return false

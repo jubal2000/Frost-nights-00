@@ -4,6 +4,14 @@ Key,Source,Context,Example,en
 ,등대 관리소,,,LIGHTHOUSE OFFICE
 ,전파 송신소,,,RADIO STATION
 ,수력 발전소,,,HYDRO POWER PLANT
+,정지,,,STOP
+,양보,,,YIELD
+,진입 금지,,,NO ENTRY
+,미끄럼 주의,,,SLIPPERY
+,야생동물 주의,,,WILDLIFE
+,마을 →,,,VILLAGE →
+,해변 →,,,BEACH →
+,버스 정류장,,,BUS STOP
 ,사무실,,,OFFICE
 ,소장실,,,MANAGER
 ,당직실,,,DUTY ROOM
@@ -91,6 +99,10 @@ Done (X)"
 ,짓는 중 · 오른쪽 클릭: 취소,,,Building · Right-click: cancel
 ,모두 획득,,,Take All
 ,정돈,,,Sort
+,최대,,,Max
+,그만,,,Stop
+,나누기,,,Split
+,몇 개를 떼어 낼까요?,,,How many to split off?
 ,누르면 가방으로 꺼내기,,,Click to take
 ,누르면 메뉴,,,Click for menu
 ,"누르면 넣기 (나무토막, 돌, 화강암만) · 오른쪽 클릭: 메뉴",,,"Click to store (wood, stone & granite only) · Right-click: menu"
@@ -233,6 +245,10 @@ Survive until rescue arrives."
 ,꺼진 벽난로,,,Unlit Fireplace
 ,꺼진 난로,,,Unlit Stove
 ,꺼진 모닥불,,,Burnt-out Campfire
+,그네,,,Swing
+,야외 테이블,,,Picnic Table
+,야외 의자,,,Outdoor Chair
+,벤치,,,Bench
 ,버섯,,,Mushroom
 ,베리 덤불,,,Berry Bush
 ,조개,,,Clam
@@ -253,7 +269,7 @@ Survive until rescue arrives."
 ,활이 있으면 멀리서 안전하게 사냥할 수 있어요.,,,A bow lets you hunt safely from afar.
 ,K 키를 누르고 제작 탭에서 활을 만드세요.,,,Press K and make a bow in the Craft tab.
 ,오른쪽 아래의 제작 버튼을 누르고 활을 만드세요.,,,Tap the Craft button at the bottom right and make a bow.
-,화살: 나뭇가지 1개와 깃털 5개로 5개를 만들어요.,,,Arrow: 1 branch and 5 feathers make 5 of them.
+,화살: 나뭇가지 1개와 깃털 1개로 1개를 만들어요.,,,Arrow: 1 branch and 1 feather make one.
 ,화살은 쏠 때마다 하나씩 줄어요. 떨어지기 전에 미리 만들어 두세요.,,,Every shot uses one arrow. Make more before you run out.
 ,활로 토끼를 잡아 얻은 고기를 모닥불에서 구우세요.,,,Hunt a rabbit with your bow and grill its meat at the campfire.
 ,나뭇가지 2개 줍기,,,Pick up 2 branches
@@ -562,6 +578,7 @@ From your next game, you can skip the tutorial by pressing 'Start Now' on the pa
 ,  🍴 먹기,,,  🍴 Eat
 ,  🍴 먹기 · ⚠️ 감염 주의,,,  🍴 Eat · ⚠️ Infection risk
 ,  👕 장착하기,,,  👕 Equip
+,  ➗ 나누기,,,  ➗ Split
 ,  🔥 굽기 · 불 옆에서,,,  🔥 Cook · Near a fire
 ,  🔥 데우기 · 불 옆에서,,,  🔥 Warm up · Near a fire
 ,  🗑️ 버리기,,,  🗑️ Drop
@@ -1174,8 +1191,8 @@ From your next game, you can skip the tutorial by pressing 'Start Now' on the pa
 ,➵ 화살,,,➵ Arrow
 ,부러진 화살,,,Broken Arrow
 ,🪃 부러진 화살,,,🪃 Broken Arrow
-,총알,,,Bullet
-,🔸 총알,,,🔸 Bullet
+,탄약,,,Ammo
+,🔸 탄약,,,🔸 Ammo
 ,창문,,,Window
 ,🪟 창문,,,🪟 Window
 ,테이블,,,Table
@@ -1464,6 +1481,13 @@ Granite Window Wall"
 ,청새치 만찬   실패,,,Marlin Feast   Failed
 ,여행가방,,,Suitcase
 ,내 여행가방,,,My Suitcase
+,야외 보관함,,,Outdoor Storage
+,공구 창고,,,Tool Shed
+,장작더미,,,Woodpile
+,우체통,,,Mailbox
+,쓰레기통,,,Trash Can
+,드럼통,,,Barrel
+,개집,,,Doghouse
 ,건져 올린 상자,,,Salvaged Chest
 ,화려한 상자,,,Fancy Chest
 ,공용상자,,,Shared Chest

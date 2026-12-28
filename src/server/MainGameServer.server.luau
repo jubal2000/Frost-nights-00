@@ -447,15 +447,18 @@ for id, item in Inventory.Items do
 	end
 end
 
--- 비중 표에서 하나를 무작위로 고름. 비중이 클수록 잘 나옴
-local function pickWeighted(weights: { [any]: number }): any
+-- 비중 표에서 하나를 무작위로 고름. 비중이 클수록 잘 나옴. skip: 이번에는 나오지 않을 것
+local function pickWeighted(weights: { [any]: number }, skip: { [any]: boolean }?): any
 	local total = 0
-	for _, weight in weights do
-		total += weight
+	for key, weight in weights do
+		total += if skip and skip[key] then 0 else weight
 	end
 	local roll = math.random() * total
 	local picked
 	for key, weight in weights do
+		if skip and skip[key] then
+			continue
+		end
 		picked = key
 		roll -= weight
 		if roll <= 0 then
@@ -481,8 +484,9 @@ local function pickFood(): string
 	return pickWeighted(GameConfig.FoodWeights)
 end
 
-local function pickLoot(): string
-	local kind = pickWeighted(GameConfig.Containers.Loot.Weights)
+-- hasOne: 도구나 옷이 이미 들어 있어서 더 나오면 안 되는지 (Loot.OnlyOne)
+local function pickLoot(hasOne: boolean): string
+	local kind = pickWeighted(GameConfig.Containers.Loot.Weights, if hasOne then GameConfig.Containers.Loot.OnlyOne else nil)
 	if kind == "Clothes" then
 		return pickClothing()
 	elseif kind == "Food" then
@@ -528,59 +532,147 @@ local function spreadItem(container: Model, id: string, amount: number)
 	end
 end
 
+-- 보관함에 든 물건의 수. 총알 같은 묶음은 하나로 셈
+local function countLoot(container: Model): number
+	local total = 0
+	for slot = 1, Inventory.GetCapacity(container) do
+		local id, count = Inventory.Read(container, slot)
+		if id ~= "" then
+			total += if GameConfig.Containers.Loot.Bundles[id] then 1 else count
+		end
+	end
+	return total
+end
+
+-- 도구나 옷인지: 하나만 나오는 종류 (Loot.OnlyOne)
+local function isToolOrClothes(id: string): boolean
+	local loot, item = GameConfig.Containers.Loot, Inventory.Items[id]
+	return item.IsGear or item.Tier ~= nil or item.IsWaist == true or loot.CookToolWeights[id] ~= nil or loot.OnlyOne[id] == true
+end
+
 -- 보관함 하나를 비우고 무작위 아이템으로 채움. 한 보관함에 같은 아이템은 한 번만 뽑힘
+--   모두 합쳐 Loot.MaxItems 개까지이고, 도구와 옷은 그 가운데 하나만
 local function fillContainer(container: Model)
 	local loot = GameConfig.Containers.Loot
 	local config = GameConfig.Containers.Kinds[container.Name]
 	container:SetAttribute("Checked", false)
 	Inventory.Setup(container, config.Capacity)
+	if config.Only then -- 장작더미처럼 든 것이 정해진 보관함
+		Inventory.Add(container, config.Only.Id, math.random(config.Only.Amount[1], config.Only.Amount[2]))
+		return
+	elseif config.OnlyRecipes then
+		return -- 우체통: 조리법만 hideRecipes 가 나눠 넣음
+	end
 
 	-- 무엇을 넣을지 먼저 정함
 	local used: { [string]: boolean } = {}
-	local singles: { string } = {} -- 한 칸만 차지하는 것 (장비, 그리고 모두 서로 다른 옷)
-	local function addClothes(amount: number)
-		for _ = 1, amount do
-			local id = pickNew(used, pickClothing)
-			if id then
-				table.insert(singles, id)
-			end
-		end
+	local left = loot.MaxItems -- 더 넣을 수 있는 물건 수
+	local single: string? = nil -- 도구나 옷 하나
+	if config.Clothes and math.random(config.Clothes[1], config.Clothes[2]) > 0 then
+		single = pickNew(used, pickClothing)
+		left -= 1
 	end
-	if config.Clothes then
-		addClothes(math.random(config.Clothes[1], config.Clothes[2]))
+	-- 공장 가구의 통조림이나 고철은 늘 들어 있으므로 먼저 자리를 잡음
+	local bonus = container:GetAttribute("Bonus")
+	if bonus then
+		local range = GameConfig.Coast.BonusAmount
+		local amount = math.min(left, math.random(range[1], range[2]))
+		used[bonus] = true
+		spreadItem(container, bonus, amount)
+		left -= amount
 	end
 	local kinds = if container:GetAttribute("InRuin") then loot.RuinKinds else loot.Kinds
 	for _ = 1, math.random(kinds[1], kinds[2]) do
-		local id = pickNew(used, pickLoot)
-		local range = if id and loot.AmountByItem[id] then loot.AmountByItem[id] else loot.Amount
-		local amount = math.random(range[1], range[2])
-		if id and Inventory.Items[id].IsGear then
-			table.insert(singles, id)
-		elseif id and Inventory.Items[id].Tier then
-			table.insert(singles, id)
-			addClothes(amount - 1)
-		elseif id then
+		local id = if left > 0 then pickNew(used, function()
+			return pickLoot(single ~= nil)
+		end) else nil
+		if not id then
+			break
+		elseif isToolOrClothes(id) then
+			single = id
+			left -= 1
+		else
+			local range = loot.AmountByItem[id] or loot.Amount
+			local amount = math.random(range[1], range[2])
+			if loot.Bundles[id] then
+				left -= 1
+			else
+				amount = math.min(left, amount)
+				left -= amount
+			end
 			spreadItem(container, id, amount)
 		end
 	end
-	local bonus = container:GetAttribute("Bonus")
-	if bonus and not used[bonus] then
-		local range = GameConfig.Coast.BonusAmount
-		spreadItem(container, bonus, math.random(range[1], range[2]))
-	end
-	for _, id in singles do
-		Inventory.Add(container, id, 1) -- 남은 칸을 앞에서부터 채움
+	if single then
+		Inventory.Add(container, single, 1) -- 남은 칸 가운데 맨 앞에
 	end
 end
 
--- 섬에서 찾는 고급요리의 조리법을 하나씩, 서로 다른 보관함에 넣음
-local function hideRecipes()
+-- 꼭 나와야 하는 물건(Loot.AtLeast)이 맵 전체에 모자라면 자리가 있는 보관함에 더 넣음. 한 보관함의 규칙(최대 개수, 도구와 옷은 하나)은 그대로 지킴
+local function fillShortage()
+	local loot = GameConfig.Containers.Loot
 	local places: { Model } = {}
+	local counts: { [string]: number } = {} -- 종류 → 지금 있는 수 (화살은 묶음 수)
+	local function hasItem(container: Model, isMatch: (string) -> boolean): boolean
+		for slot = 1, Inventory.GetCapacity(container) do
+			local id = Inventory.Read(container, slot)
+			if id ~= "" and isMatch(id) then
+				return true
+			end
+		end
+		return false
+	end
 	for container in containers do
-		if container.Parent then
+		local config = GameConfig.Containers.Kinds[container.Name]
+		if not container.Parent or config.Only or config.OnlyRecipes then
+			continue
+		end
+		table.insert(places, math.random(#places + 1), container) -- 무작위 순서로
+		for kind in loot.AtLeast do
+			if hasItem(container, function(id)
+				return Inventory.GetKind(id) == kind
+			end) then
+				counts[kind] = (counts[kind] or 0) + 1
+			end
+		end
+	end
+	for kind, least in loot.AtLeast do
+		local isGear = Inventory.Items[kind].IsGear == true
+		for _, container in places do
+			if (counts[kind] or 0) >= least then
+				break
+			end
+			local isTaken = countLoot(container) >= loot.MaxItems or hasItem(container, if isGear then isToolOrClothes else function(id)
+				return id == kind
+			end)
+			if isTaken then
+				continue
+			end
+			if isGear then
+				Inventory.Add(container, Inventory.GetGearId(kind, pickWeighted(GameConfig.Gear.TierWeights)), 1)
+			else
+				local range = loot.AmountByItem[kind] or loot.Amount
+				spreadItem(container, kind, math.random(range[1], range[2]))
+			end
+			counts[kind] = (counts[kind] or 0) + 1
+		end
+	end
+end
+
+-- 섬에서 찾는 고급요리의 조리법을 종류마다 하나씩, 서로 다른 보관함에 넣음. 우체통들에도 따로 하나씩 더 넣음
+local function hideRecipes()
+	local places: { Model }, mailboxes: { Model } = {}, {}
+	for container in containers do
+		local config = GameConfig.Containers.Kinds[container.Name]
+		if not container.Parent or config.Only then
+			continue
+		elseif config.OnlyRecipes then
+			table.insert(mailboxes, math.random(#mailboxes + 1), container) -- 무작위 순서로
+		elseif countLoot(container) < GameConfig.Containers.Loot.MaxItems then -- 이미 가득 채운 곳은 뺌
 			table.insert(places, container)
 		end
 	end
+	local nextBox = 0 -- 우체통을 차례로 돌아가며 하나씩. 조리법보다 우체통이 적으면 한 곳에 여러 장
 	for id, item in Inventory.Items do
 		if not item.Teaches or item.Source ~= "World" then
 			continue
@@ -594,6 +686,10 @@ local function hideRecipes()
 				break
 			end
 		end
+		if #mailboxes > 0 then
+			Inventory.Add(mailboxes[nextBox % #mailboxes + 1], id, 1)
+			nextBox += 1
+		end
 	end
 end
 
@@ -602,6 +698,7 @@ local function fillContainers()
 	for container in containers do
 		fillContainer(container)
 	end
+	fillShortage()
 	hideRecipes()
 	require(ServerScriptService:WaitForChild("LooseItems")).Fill() -- 테이블 위와 바닥에 놓인 물건
 end
@@ -866,8 +963,8 @@ local function giveFishedChest(player: Player, kind: string)
 	notify(player, if isFancy then "✨ 화려한 상자를 건져 올렸어요! 옆에 놓인 상자를 열어 보세요." else "🧰 묵직한 상자를 건져 올렸어요! 옆에 놓인 상자를 열어 보세요.", "#FDE047")
 end
 
--- weapon: 맞힌 도구의 종류 (돌이면 "Stone")
-local function hitAnimal(player: Player, animal: any, attack: number, from: Vector3, weapon: string)
+-- weapon: 맞힌 도구의 종류 (돌이면 "Stone"). 돌려주는 값: 이번에 쓰러졌는지
+local function hitAnimal(player: Player, animal: any, attack: number, from: Vector3, weapon: string): boolean
 	local damage = math.round(attack * SkillCatalog.GetDamageScale(SkillCatalog.GetLevel(player, "Animal")))
 	local name = AnimalService.GetName(animal)
 	local position = animal.Position + Vector3.new(0, animal.Height, 0)
@@ -882,6 +979,7 @@ local function hitAnimal(player: Player, animal: any, attack: number, from: Vect
 		notify(player, string.format("🎯 %s에게 피해 %d!", name, damage), "#FDE68A")
 	end
 	SkillService.Use(player, "Animal")
+	return isKill
 end
 
 -- 늑대와 곰의 위협: 같은 사람에게는 몇 초에 한 번만 알림
@@ -1301,7 +1399,8 @@ local function shoot(player: Player, aim: any)
 	GameEvent:FireClient(player, "Face", { Position = aim }) -- 겨누는 사이 동물이 움직였을 수 있으므로 쏠 때 다시 돌아봄
 
 	local origin = root.Position + Vector3.new(0, 1.5, 0)
-	local animal, distance = AnimalService.FindTarget(origin, aim, item.Range)
+	local range = SkillCatalog.GetRange(player, item) -- 활은 활사격 레벨만큼 멀리 나감
+	local animal, distance = AnimalService.FindTarget(origin, aim, range)
 	local tool = (player.Character :: Model):FindFirstChildOfClass("Tool")
 	-- 총알은 바로, 화살은 날아가는 시간만큼 뒤에 맞음
 	local function getFlightSeconds(to: Vector3): number
@@ -1310,9 +1409,13 @@ local function shoot(player: Player, aim: any)
 	local function showShot(to: Vector3, isHit: boolean)
 		showEffect({ Kind = "Shot", Tool = tool, From = origin, To = to, IsHit = isHit, IsArrow = item.Ammo == "Arrow", Seconds = getFlightSeconds(to), ToolId = item.Kind })
 	end
-	-- 빗맞은 화살: 날아간 뒤 바닥에 떨어져 다시 주울 수 있음. 활사격 레벨이 낮을수록 잘 부러짐. 돌려주는 값: 부러졌는지
+	-- 쏜 화살은 맞아도 빗나가도 회수할 수 있음. 활사격 레벨이 낮을수록 잘 부러짐
+	local function rollBreak(): boolean
+		return math.random() < SkillCatalog.GetArrowBreakChance(SkillCatalog.GetLevel(player, item.Skill))
+	end
+	-- 빗맞은 화살: 날아간 뒤 바닥에 떨어져 다시 주울 수 있음. 돌려주는 값: 부러졌는지
 	local function missArrow(to: Vector3): boolean
-		local isBroken = math.random() < SkillCatalog.GetArrowBreakChance(SkillCatalog.GetLevel(player, item.Skill))
+		local isBroken = rollBreak()
 		local spot = findArrowSpot(origin, to)
 		showShot(spot or to, false)
 		if spot then
@@ -1331,7 +1434,7 @@ local function shoot(player: Player, aim: any)
 		end
 		local offset = aim - origin
 		if offset.Magnitude > 0.1 then
-			local to = origin + offset.Unit * math.min(offset.Magnitude + 1, item.Range) -- 겨눈 바닥이나 벽에 닿게 조금 더
+			local to = origin + offset.Unit * math.min(offset.Magnitude + 1, range) -- 겨눈 바닥이나 벽에 닿게 조금 더
 			if isGun then
 				showShot(to, false)
 			else
@@ -1340,7 +1443,7 @@ local function shoot(player: Player, aim: any)
 		end
 		return -- 겨눈 동물이 없으면 스킬 횟수에 넣지 않음
 	end
-	local chance = FoodEffects.Boost(player, "Aim", SkillCatalog.GetShotChance(item.Skill, SkillCatalog.GetLevel(player, item.Skill), distance / item.Range, GameConfig.Aiming.MissReduction * aimed)) -- 조준할수록 덜 빗나감
+	local chance = FoodEffects.Boost(player, "Aim", SkillCatalog.GetShotChance(item.Skill, SkillCatalog.GetLevel(player, item.Skill), distance / range, GameConfig.Aiming.MissReduction * aimed)) -- 조준할수록 덜 빗나감
 	local target = animal.Position + Vector3.new(0, animal.Height, 0)
 	local isHit = math.random() < chance
 	if isGun then
@@ -1352,8 +1455,16 @@ local function shoot(player: Player, aim: any)
 		if flightSeconds > 0 then
 			task.wait(flightSeconds)
 		end
+		local isKill = false
 		if player.Parent and not animal.Dead and animal.Model.Parent then -- 날아가는 사이 다른 사람이 잡았을 수 있음
-			hitAnimal(player, animal, item.Attack, root.Position, item.Kind)
+			isKill = hitAnimal(player, animal, item.Attack, root.Position, item.Kind)
+		end
+		-- 맞힌 화살: 쓰러졌으면 잡은 동물의 칸에 고기와 함께 들어가고, 살아 있으면 맞은 자리의 바닥에 떨어짐
+		if item.Ammo == "Arrow" and phase ~= "Over" then
+			local arrowId = if rollBreak() then "BrokenArrow" else "Arrow"
+			if not isKill or Inventory.Add(animal.Model, arrowId, 1) > 0 then
+				placeBundle(Inventory.Items[arrowId], 1, animal.Position + Vector3.new(0, 1, 0))
+			end
 		end
 	elseif isGun then -- 소리에 놀라 이미 달아나고 있음
 		showShot(target + Vector3.new(math.random(-3, 3), math.random(2, 4), math.random(-3, 3)), false)
@@ -1590,7 +1701,7 @@ local function sortBag(player: Player)
 	end
 end
 
--- 가방의 오른쪽 클릭 메뉴 (먹기, 사용하기, 분해하기, 버리기)
+-- 가방의 오른쪽 클릭 메뉴 (먹기, 사용하기, 분해하기, 나누기, 버리기)
 -- 메뉴를 연 사이 칸의 내용이 바뀔 수 있어서, 고른 아이템의 Id 가 지금도 그 칸에 있는지 확인
 -- 쓰는 데 시간이 걸리는 아이템의 가방 칸을 끝날 때까지 잠금 (화면에는 모래시계가 나옴)
 local function setUsing(player: Player, slot: number, isUsing: boolean)
@@ -1721,7 +1832,6 @@ end
 local onFeedStove: (Player, number) -> () -- 아래에서 정의
 local useSkill: (Player, any, any?) -> () -- 아래에서 정의
 local stoveSeconds: { number } = {} -- 집 번호 → 난로가 더 탈 시간 (초)
-local stoveKept: { number } = {} -- 집 번호 → 끈 난로에 남겨 둔 시간. 나무토막을 넣어 다시 켜면 이어서 탐
 local function useItem(player: Player, slot: any, id: any)
 	local item = readMenuSlot(player, slot, id)
 	local root = getBody(player)
@@ -1863,7 +1973,10 @@ local function getFireHandle(player: Player, source: Instance): FireHandle?
 			AddWood = function()
 				onFeedStove(player, index)
 			end,
-			Light = function() end, -- 난로는 나무토막을 넣으면 바로 탐
+			Light = function() end, -- 난로는 성냥이 아니라 불피우기로 피움
+			Ignite = function()
+				useSkill(player, "Fire", index)
+			end,
 			SpendWood = function()
 				local perWood = GameConfig.Houses.StoveSecondsPerWood
 				if stoveSeconds[index] <= perWood then
@@ -1873,9 +1986,10 @@ local function getFireHandle(player: Player, source: Instance): FireHandle?
 				return true
 			end,
 			PutOut = function()
-				stoveKept[index], stoveSeconds[index] = stoveSeconds[index], 0
+				HouseBuilder.SetKept(index, stoveSeconds[index]) -- 남은 나무토막은 다시 피울 때 이어서 탐
+				stoveSeconds[index] = 0
 				HouseBuilder.SetStove(index, 0)
-				notify(player, "💨 난로를 껐어요. 나무토막을 넣으면 남은 불과 함께 다시 타요.", "#CBD5E1")
+				notify(player, "💨 난로를 껐어요. 불 피우기로 다시 피울 수 있어요.", "#CBD5E1")
 			end,
 		}
 	end
@@ -1989,6 +2103,22 @@ local function salvageSlot(player: Player, slot: any, id: any)
 	end
 	Inventory.Add(player, material.Id, gained)
 	notify(player, string.format("✂️ %s을(를) 분해해서 %s %s %d개를 얻었어요!", item.Name, material.Icon, material.Name, gained), "#86EFAC")
+end
+
+-- 겹친 아이템에서 amount 개를 떼어 가방의 빈칸으로 옮김. 음식의 남은 내구도는 그대로
+local function splitSlot(player: Player, slot: any, id: any, amount: any)
+	local item, count, durability, expire = readMenuSlot(player, slot, id)
+	if not item or type(amount) ~= "number" or amount % 1 ~= 0 or amount < 1 or amount >= count then
+		return
+	end
+	for target = 1, Inventory.GetCapacity(player) do
+		if Inventory.Read(player, target) == "" and not player:GetAttribute("Using" .. target) then
+			Inventory.Write(player, slot, item.Id, count - amount, durability, expire)
+			Inventory.Write(player, target, item.Id, amount, durability, expire)
+			return
+		end
+	end
+	notify(player, "🎒 빈칸이 없어서 나눌 수 없어요!", "#FCA5A5")
 end
 
 -- 앞쪽 바닥에 묶음으로 내려놓음
@@ -2107,7 +2237,7 @@ local function findCampSpot(root: BasePart, forward: number): Vector3?
 	return ground
 end
 
--- burnt: 불 메뉴에서 고른 꺼진 모닥불 (없으면 가까운 것을 찾고, 그것도 없으면 새로 만듦)
+-- burnt: 불 메뉴에서 고른 꺼진 모닥불이나 꺼진 난로(집 번호). 없으면 가까운 것을 찾고, 그것도 없으면 새로 만듦
 function useSkill(player: Player, id: any, burnt: any)
 	local config = if type(id) == "string" then GameConfig.Camp[id] else nil
 	local root = getBody(player)
@@ -2122,23 +2252,38 @@ function useSkill(player: Player, id: any, burnt: any)
 		return
 	end
 	local level = SkillCatalog.GetLevel(player, id)
+	local stove: number? = nil -- 꺼진 난로를 피우는 것이면 그 집의 번호
 	if id == "Fire" then
-		burnt = burnt or CampBuilder.FindBurnt(root.Position, GameConfig.Camp.Fire.Burnt.Range)
+		if type(burnt) == "number" then
+			stove, burnt = burnt, nil
+		elseif not burnt then
+			-- Y 키나 스킬 창: 난로가 꺼진 집 안이면 그 난로, 아니면 가까운 꺼진 모닥불
+			local house = HouseBuilder.GetHouseAt(root.Position)
+			local part = house and HouseBuilder.GetStove(house)
+			if house and part and stoveSeconds[house] <= 0 and (part.Position - root.Position).Magnitude <= GameConfig.Inventory.UseDistance then
+				stove = house
+			else
+				burnt = CampBuilder.FindBurnt(root.Position, GameConfig.Camp.Fire.Burnt.Range)
+			end
+		end
 	end
-	local chance = SkillCatalog.GetChance(level) + (if burnt then GameConfig.Camp.Fire.Burnt.Bonus else 0)
+	local chance = SkillCatalog.GetChance(level) + (if stove then GameConfig.Houses.StoveIgnite.Bonus elseif burnt then GameConfig.Camp.Fire.Burnt.Bonus else 0)
 	local isLucky = TutorialService.IsSure(player, id) or math.random() < chance
 
 	if id == "Track" then
-		local animal = AnimalService.FindTrack(root.Position, config.Range)
+		local animal = AnimalService.FindNearest(root.Position, SkillCatalog.GetTrackRange(level))
 		if not animal then
-			notify(player, "🐾 근처에 발자국이 없어요. 설원을 더 둘러보세요!", "#CBD5E1")
+			notify(player, string.format("🐾 %dm 안에 동물이 없어요. 설원을 더 둘러보세요!", SkillCatalog.GetTrackRange(level)), "#CBD5E1")
 			return
 		end
 		if isLucky then
 			-- 레벨이 낮을수록 실제 위치에서 멀리 어긋남
 			local angle, error = math.random() * math.pi * 2, math.random() * SkillCatalog.GetTrackError(level)
 			GameEvent:FireClient(player, "Track", {
-				Position = animal.Position + Vector3.new(math.cos(angle) * error, 0, math.sin(angle) * error),
+				Animal = animal.Model, -- 화살표가 움직이는 동물을 따라가게
+				Position = animal.Position,
+				Offset = Vector3.new(math.cos(angle) * error, 0, math.sin(angle) * error),
+				Level = level,
 				Name = AnimalService.GetName(animal),
 				Seconds = config.Seconds,
 			})
@@ -2146,12 +2291,16 @@ function useSkill(player: Player, id: any, burnt: any)
 			notify(player, "🐾 발자국을 놓쳤어요.", "#FCA5A5")
 		end
 	else
-		local spot = if burnt then nil else findCampSpot(root, 5)
+		local stovePart = if stove then HouseBuilder.GetStove(stove) else nil
+		local spot = if stovePart then stovePart.Position elseif burnt then nil else findCampSpot(root, 5)
 		if not spot and not burnt then
 			notify(player, "❄️ 여기에는 만들 수 없어요. 비행기와 집에서 떨어진 눈밭에서 써 보세요!", "#FCA5A5")
 			return
 		end
-		local wood = if burnt then CampBuilder.GetMissingWood(burnt) else config.Wood -- 꺼진 모닥불에 이미 넣어 둔 나무토막은 뺌
+		local function getWood(): number -- 꺼진 모닥불이나 난로에 이미 넣어 둔 나무토막은 뺌
+			return if stove then HouseBuilder.GetMissingWood(stove) elseif burnt then CampBuilder.GetMissingWood(burnt) else config.Wood
+		end
+		local wood = getWood()
 		if Inventory.Count(player, "Wood") < wood then
 			notify(player, string.format("🪵 나무토막이 %d개 필요해요!", wood), "#FCA5A5")
 			return
@@ -2166,12 +2315,11 @@ function useSkill(player: Player, id: any, burnt: any)
 		-- 기다리는 사이에 바뀌었을 수 있으므로 다시 확인
 		root = getBody(player)
 		local place = if burnt then burnt.Position else spot :: Vector3
-		if burnt then
-			wood = CampBuilder.GetMissingWood(burnt)
-		end
+		wood = getWood()
 		local problem = if not root or (root.Position - place).Magnitude > GameConfig.Inventory.UseDistance then "🔥 불 피울 자리에서 멀어져서 멈췄어요."
-			elseif burnt and burnt.Lit then "🔥 그사이에 다른 사람이 불을 붙였어요!"
+			elseif (burnt and burnt.Lit) or (stove and stoveSeconds[stove] > 0) then "🔥 그사이에 다른 사람이 불을 붙였어요!"
 			elseif burnt and CampBuilder.GetFire(burnt.Model) ~= burnt then "🔥 꺼진 모닥불이 사라졌어요."
+			elseif stove and HouseBuilder.GetStove(stove) ~= stovePart then "🔥 난로가 사라졌어요."
 			elseif Inventory.Count(player, "Wood") < wood then "🪵 불을 피우는 동안 나무토막이 없어졌어요!"
 			else nil
 		GameEvent:FireClient(player, "CraftEnd", { IsSuccess = isLucky and not problem, Text = if problem then "중단" elseif isLucky then "불이 붙었어요!" else "실패" })
@@ -2183,10 +2331,20 @@ function useSkill(player: Player, id: any, burnt: any)
 			Inventory.Remove(player, "Wood", wood)
 		elseif wood > 0 then
 			Inventory.Remove(player, "Wood", 1)
+		elseif stove then
+			HouseBuilder.SetKept(stove, HouseBuilder.GetKept(stove) - GameConfig.Houses.StoveSecondsPerWood) -- 가방 대신 난로에 넣어 둔 나무토막을 잃음
 		else
 			CampBuilder.AddSeconds(burnt, -config.SecondsPerWood) -- 가방 대신 넣어 둔 나무토막을 잃음
 		end
-		if isLucky then
+		if isLucky and stove then
+			-- 넣어 둔 나무토막과 지금 넣은 것만큼 탐. 난로는 집 안이라 바람에 꺼지지 않음
+			local seconds = math.min(GameConfig.Houses.StoveMaxSeconds, HouseBuilder.GetKept(stove) + wood * GameConfig.Houses.StoveSecondsPerWood)
+			HouseBuilder.SetKept(stove, 0)
+			stoveSeconds[stove] = seconds
+			HouseBuilder.SetStove(stove, seconds)
+			notify(player, string.format("🔥 난로에 불을 피웠어요! %d초 동안 탑니다.", math.round(seconds)), "#FDBA74")
+			TutorialService.Fact(player, "Fire")
+		elseif isLucky then
 			local function onBlownOut()
 				notify(player, "💨 피워 둔 불이 바람에 꺼졌어요! 성냥이나 불 피우기로 다시 붙일 수 있어요.", "#FCA5A5")
 			end
@@ -2274,6 +2432,8 @@ PlayerAction.OnServerEvent:Connect(function(player: Player, action, ...)
 		cookSlot(player, ...)
 	elseif action == "Salvage" then
 		salvageSlot(player, ...)
+	elseif action == "Split" then
+		splitSlot(player, ...)
 	elseif action == "Drop" then
 		dropSlot(player, ...)
 	elseif action == "Unequip" then
@@ -2304,6 +2464,8 @@ PlayerAction.OnServerEvent:Connect(function(player: Player, action, ...)
 		FishingService.Click(player, ...)
 	elseif action == "UseSkill" then
 		useSkill(player, (...)) -- 스킬 Id 만 받음
+	elseif action == "StopCraft" then
+		CraftService.Stop(player)
 	elseif action == "Craft" then
 		CraftService.Craft(player, ...)
 	elseif action == "Build" then
@@ -2478,8 +2640,9 @@ end)
 -- 집의 난로: 남은 시간(초). 나무토막을 한 번에 하나씩 넣음
 local function resetStoves()
 	for index = 1, HouseBuilder.GetCount() do
-		stoveSeconds[index], stoveKept[index] = 0, 0
+		stoveSeconds[index] = 0
 		HouseBuilder.SetStove(index, 0)
+		HouseBuilder.SetKept(index, 0)
 	end
 end
 
@@ -2491,16 +2654,18 @@ function onFeedStove(player: Player, index: number)
 		notify(player, "🪵 넣을 나무토막이 없어요. 설원에서 모아 오세요!", "#FCA5A5")
 		return
 	end
-	local seconds = stoveSeconds[index] + GameConfig.Houses.StoveSecondsPerWood
-	if stoveSeconds[index] <= 0 then
-		seconds = math.min(GameConfig.Houses.StoveMaxSeconds, seconds + stoveKept[index]) -- 껐던 난로는 남은 시간부터 이어서
-		stoveKept[index] = 0
-	end
+	local isLit = stoveSeconds[index] > 0
+	local seconds = (if isLit then stoveSeconds[index] else HouseBuilder.GetKept(index)) + GameConfig.Houses.StoveSecondsPerWood
 	if seconds > GameConfig.Houses.StoveMaxSeconds then
 		notify(player, "🔥 난로에 나무토막이 충분해요!", "#FDBA74")
 		return
 	end
 	Inventory.Remove(player, "Wood", 1)
+	if not isLit then -- 꺼진 난로는 나무토막만 채워지고, 불피우기(useSkill)로 피워야 탐
+		HouseBuilder.SetKept(index, seconds)
+		notify(player, "🪵 꺼진 난로에 나무토막을 넣었어요! 이제 불을 피우세요.", "#FDBA74")
+		return
+	end
 	stoveSeconds[index] = seconds
 	HouseBuilder.SetStove(index, seconds)
 end
@@ -2577,6 +2742,9 @@ FieldService.Build(workspace:WaitForChild("FrostWorld"), function(player: Player
 	return true
 end, onGather)
 GraniteService.Load() -- 맵 에디터로 놓은 화강암 덩어리
+for _, container in require(ServerScriptService:WaitForChild("FacilityService")).Load(onOpenContainer) do -- 맵 에디터로 놓은 야외시설. 열 수 있는 것은 보관함에 더함
+	containers[container] = true
+end
 PropService.LoadSaved(require(ServerScriptService:WaitForChild("MapLayout")).Props)
 PropService.Reset() -- 창문과 가구를 제자리에 놓음
 for _, suitcase in WorldBuilder.PlaceSuitcases(onOpenContainer) do
@@ -2589,7 +2757,7 @@ require(ServerScriptService:WaitForChild("MapEditService")).Setup({ -- 맵 에�
 	OnOpen = onOpenContainer,
 	Fill = fillContainer,
 	OnNewHouse = function(index: number)
-		stoveSeconds[index], stoveKept[index] = 0, 0
+		stoveSeconds[index] = 0
 	end,
 })
 
@@ -2840,6 +3008,7 @@ workspace:SetAttribute("OpeningSeconds", GameConfig.Opening.MessageSeconds)
 workspace:SetAttribute("OpeningFade", GameConfig.Opening.FadeSeconds)
 WeatherService.Reset()
 WorldBuilder.ScatterBranches(onGather) -- 첫 판 (다음 판부터는 startRun 에서)
+GraniteService.Reset() -- 화강암 덩어리도 첫 판부터 놓음
 CoastBuilder.ResetCannery(onGather)
 startDay()
 local last = os.clock()

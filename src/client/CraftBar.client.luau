@@ -2,6 +2,7 @@
 -- 로컬 파일: src/client/CraftBar.client.luau
 --
 -- 제작·재봉·수선과 구급상자 사용, 불 피우기의 진행 게이지. 플레이어 속성 CraftName, CraftStartedAt, CraftSeconds 를 보고 그림
+-- 여러 개를 이어서 만드는 중이면 "그만" 버튼이 함께 나옴
 -- 실패하면(GameEvent "CraftEnd") 멈춘 자리에서 붉게 바뀐 뒤 사라짐. 성공 여부는 끝나야 알 수 있음
 
 local Players = game:GetService("Players")
@@ -59,6 +60,28 @@ fill.Size = UDim2.fromScale(0, 1)
 fill.BorderSizePixel = 0
 fill.Parent = back
 addCorner(fill, 6)
+
+-- 여러 개를 이어서 만드는 동안(속성 CraftBatch)에만 나오는 버튼. 지금 만드는 것까지만 만들고 끝남
+local stopButton = Instance.new("TextButton")
+stopButton.Position = UDim2.new(1, -74, 0, 6)
+stopButton.Size = UDim2.fromOffset(60, 25)
+stopButton.BackgroundColor3 = Color3.fromRGB(150, 56, 56)
+stopButton.Font = Enum.Font.GothamBold
+stopButton.TextSize = 14
+stopButton.TextColor3 = Color3.new(1, 1, 1)
+stopButton.Text = "그만"
+stopButton.Visible = false
+stopButton.Parent = panel
+addCorner(stopButton, 6)
+stopButton.Activated:Connect(function()
+	stopButton.Visible = false
+	ReplicatedStorage:WaitForChild("PlayerAction"):FireServer("StopCraft")
+end)
+player:GetAttributeChangedSignal("CraftBatch"):Connect(function()
+	local isBatch = player:GetAttribute("CraftBatch") == true
+	stopButton.Visible = isBatch
+	label.Size = UDim2.new(1, if isBatch then -96 else -28, 0, 24)
+end)
 
 local name = "" -- 만들고 있는(또는 방금 끝난) 것
 local ratio = 0

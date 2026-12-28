@@ -2,7 +2,7 @@
 -- 로컬 파일: src/client/Hunting.client.luau
 --
 -- 총과 활: 겨눈 곳을 서버로 보냄. 맞았는지는 서버가 판단
--- 권총과 활: 돌 던지기(ThrowAim)와 같은 표시(AimMarker)가 가까운 동물에 달라붙고, 이름과 명중률이 나옴
+-- 권총과 활: 돌 던지기(ThrowAim)와 같은 표시(AimMarker)가 마우스를 따라가고, 동물 위에 올리면 이름과 명중률이 나옴
 --   왼쪽 버튼을 누르고 있는 동안 겨누고, 오른쪽 클릭하면 쏨 (조준은 유지). 떼면 쏘지 않고 조준만 풀림. 오래 겨눌수록 명중률이 오름
 --   터치: 화면을 누르면 화면 가운데로 겨누기 시작하고, "발사"나 "취소" 버튼을 누름
 --   겨누는 동안 내 화면의 속성 Shooting 이 true
@@ -11,7 +11,7 @@
 --   조준 중에는 오른쪽 클릭으로 발사 (조준은 유지). 왼쪽 버튼을 떼면 쏘지 않고 조준만 풀림
 --   가운데가 사정거리 밖이면 조준점이 빨간 X 로 바뀌고, 4등급 이상 소총은 거리도 보임
 --   동물을 겨누면 조준점 아래에 이름과 명중률이 나옴 (서버와 같은 식)
--- 동물추적: 서버가 알려 준 대략적인 위치에 잠깐 표시를 띄움
+-- 동물추적: 서버가 알려 준 가장 가까운 동물을 화살표(GuideArrow)로 가리키고, 레벨만큼 정보를 보여 줌
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -384,7 +384,7 @@ end)
 marker.SetHint('🖱️ <font color="#FDE047">오른쪽 클릭: 발사</font>   ·   왼쪽 버튼 놓기: 조준 해제')
 local aiming: Tool? = nil -- 겨누고 있는 권총이나 활
 local aimingAt = 0 -- 겨누기 시작한 시각
-local target: BasePart? = nil -- 표시가 달라붙은 동물의 몸통
+local target: BasePart? = nil -- 표시로 겨눈 동물의 몸통
 
 local function stopMarker()
 	if not aiming then
@@ -426,7 +426,7 @@ function fireMarker()
 	lastShot = os.clock()
 	AimPose.Release(player.Character :: Model)
 	local aim = if target and target.Parent then target.Position
-		elseif isTouch then eye + workspace.CurrentCamera.CFrame.LookVector * Inventory.Items[aiming.Name].Range
+		elseif isTouch then eye + workspace.CurrentCamera.CFrame.LookVector * SkillCatalog.GetRange(player, Inventory.Items[aiming.Name])
 		else mouse.Hit.Position
 	PlayerAction:FireServer("Shoot", aim) -- 겨눈 시간이 셈에 들어가게 조준을 풀기 전에 보냄
 	if isTouch then
@@ -451,7 +451,7 @@ RunService:BindToRenderStep("ShootAim", Enum.RenderPriority.Camera.Value + 2, fu
 		end
 		marker.SetReady(AimPose.IsNocked(character))
 	end
-	target = marker.Update(eye, item.Range, function(reach)
+	target = marker.Update(eye, SkillCatalog.GetRange(player, item), function(reach)
 		local aimed = math.clamp((os.clock() - aimingAt) / (tool:GetAttribute("AimSeconds") or 0.8), 0, 1)
 		return FoodEffects.Boost(player, "Aim", SkillCatalog.GetShotChance(item.Skill, SkillCatalog.GetLevel(player, item.Skill), reach, (tool:GetAttribute("MissReduction") or 0) * aimed))
 	end)
@@ -498,48 +498,78 @@ if player.Character then
 	watchCharacter(player.Character)
 end
 
-local trackPoint: BasePart? = nil
+-- 동물추적: 가장 가까운 동물을 화살표로 가리킴. 레벨이 오를수록 정보가 더 나옴 (SkillCatalog 의 TrackInfo)
+local STATE_NAMES = { Idle = "쉬는 중", Walk = "걷는 중", Run = "달리는 중", Warn = "위협하는 중", Eat = "먹는 중" }
+local TRACK_COLOR = Color3.fromRGB(253, 186, 116) -- 임무의 초록 화살표와 구분
+local trackArrow = require(script.Parent:WaitForChild("GuideArrow")).new("TrackArrow", TRACK_COLOR, 7)
+local trackPoint = Instance.new("Part") -- 동물이 있는 곳의 표식
+trackPoint.Name = "TrackMarker"
+trackPoint.Anchored = true
+trackPoint.CanCollide, trackPoint.CanQuery, trackPoint.CanTouch = false, false, false
+trackPoint.Transparency = 1
+trackPoint.Size = Vector3.one
+local trackBoard = Instance.new("BillboardGui")
+trackBoard.AlwaysOnTop = true
+trackBoard.Size = UDim2.fromOffset(240, 110)
+trackBoard.Parent = trackPoint
+local trackLabel = Instance.new("TextLabel")
+trackLabel.Size = UDim2.fromScale(1, 1)
+trackLabel.BackgroundTransparency = 1
+trackLabel.Font = Enum.Font.GothamBold
+trackLabel.TextSize = 17
+trackLabel.TextColor3 = Color3.fromRGB(253, 224, 71)
+trackLabel.TextStrokeTransparency = 0.3
+trackLabel.Parent = trackBoard
+
+-- 레벨로 볼 수 있는 정보만 한 줄씩
+local function describeTrack(payload: any, animal: Model?, distance: number): string
+	local values: { [string]: string? } = { Distance = string.format("거리 %dm", math.round(distance)) }
+	if animal then
+		values.State = STATE_NAMES[animal:GetAttribute("State")]
+		values.HP = string.format("HP %d / %d", math.ceil(animal:GetAttribute("HP") or 0), animal:GetAttribute("MaxHP") or 0)
+		values.Notice = string.format("조준 중 들킬 거리 %dm", math.round(animal:GetAttribute("NoticeRange") or 0))
+	end
+	local lines = { "🐾 " .. payload.Name }
+	for _, info in SkillCatalog.TrackInfo do
+		if payload.Level >= info.Level and values[info.Id] then
+			table.insert(lines, values[info.Id] :: string)
+		end
+	end
+	return table.concat(lines, "\n")
+end
+
+local trackNumber = 0 -- 다시 쓰면 먼저 것은 끝냄
 GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	if eventType ~= "Track" then
 		return
 	end
-	if trackPoint then
-		trackPoint:Destroy()
-	end
-	local point = Instance.new("Part")
-	point.Name = "TrackMarker"
-	point.Anchored = true
-	point.CanCollide = false
-	point.CanQuery = false
-	point.CanTouch = false
-	point.Transparency = 1
-	point.Size = Vector3.one
-	point.Position = payload.Position + Vector3.new(0, 8, 0)
-	point.Parent = workspace
-	trackPoint = point
-
-	local board = Instance.new("BillboardGui")
-	board.AlwaysOnTop = true
-	board.Size = UDim2.fromOffset(170, 50)
-	board.Parent = point
-	local label = Instance.new("TextLabel")
-	label.Size = UDim2.fromScale(1, 1)
-	label.BackgroundTransparency = 1
-	label.Font = Enum.Font.GothamBold
-	label.TextSize = 17
-	label.TextColor3 = Color3.fromRGB(253, 224, 71)
-	label.TextStrokeTransparency = 0.3
-	label.Parent = board
-
+	trackNumber += 1
+	local number = trackNumber
+	local animal: Model? = payload.Animal -- 스트리밍으로 아직 없으면 nil. 그때는 추적한 순간의 자리를 가리킴
+	local position: Vector3 = payload.Position
 	local endsAt = os.clock() + payload.Seconds
-	while point.Parent and os.clock() < endsAt do
-		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-		local distance = if root then (root.Position - point.Position).Magnitude else 0
-		label.Text = string.format("🐾 %s\n이 근처 · %d", payload.Name, distance)
-		task.wait(0.2)
+	while number == trackNumber and os.clock() < endsAt do
+		if animal and (not animal:IsDescendantOf(workspace) or animal:GetAttribute("State") == "Dead") then
+			if animal:GetAttribute("State") == "Dead" then
+				break -- 잡혔으면 끝
+			end
+			animal = nil -- 멀어져서 사라짐. 마지막으로 본 자리를 가리킴
+		end
+		local body = animal and animal:FindFirstChild("Root") :: BasePart?
+		position = if body then body.Position else position
+		local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+		local distance = if root then (position - root.Position).Magnitude else 0
+		-- 레벨이 낮으면 실제 자리에서 어긋남. 가까이 갈수록 정확해짐
+		local target = position + payload.Offset * math.clamp(distance / 150, 0, 1)
+		local text = describeTrack(payload, animal, distance)
+		trackArrow.Target, trackArrow.Text = target, text
+		trackPoint.Position = target + Vector3.new(0, 8, 0)
+		trackPoint.Parent = workspace
+		trackLabel.Text = if trackArrow.IsShown then "🐾 " .. payload.Name else text -- 화살표가 숨을 만큼 가까우면 표식에 모두 보여 줌
+		task.wait(0.1)
 	end
-	point:Destroy()
-	if trackPoint == point then
-		trackPoint = nil
+	if number == trackNumber then
+		trackArrow.Target = nil
+		trackPoint.Parent = nil
 	end
 end)

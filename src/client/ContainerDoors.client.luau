@@ -11,7 +11,7 @@ local TweenService = game:GetService("TweenService")
 
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 
-local STAYS_OPEN = { Cabinet = true, Drawers = true, Chest = true, Suitcase = true, MySuitcase = true } -- 비면 열어 두는 가구 (공용상자처럼 넣어 두는 상자는 늘 닫음)
+local STAYS_OPEN = { Cabinet = true, Drawers = true, Chest = true, Suitcase = true, MySuitcase = true, OutdoorBox = true, ToolShed = true, Mailbox = true, TrashCan = true, Barrel = true } -- 비면 열어 두는 가구 (공용상자처럼 넣어 두는 상자는 늘 닫음)
 
 type Watched = { IsOpen: boolean, Connections: { RBXScriptConnection } }
 local watched: { [Instance]: Watched } = {}

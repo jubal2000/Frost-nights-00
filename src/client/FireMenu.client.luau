@@ -1,8 +1,9 @@
 -- StarterPlayer -> StarterPlayerScripts -> FireMenu (LocalScript)
 -- 로컬 파일: src/client/FireMenu.client.luau
 --
--- 모닥불과 난로 메뉴: 불을 클릭하거나 가까이에서 E 키를 누르면 나옴 (표시와 요청만. 판단은 서버)
---   타고 있을 때: 앉아서 쉬기, 굽기, 요리법 보기(SkillUI 의 요리 탭), 나무토막 추가, 횃불 빼기, 끄기 / 꺼져 있을 때: 나무토막 추가, 불 피우기(꺼진 모닥불), 불 붙이기
+-- 모닥불과 난로 메뉴: 불을 클릭하거나 가까이에서 E 키를 누르면 나옴 (표시와 요청만. 판단은 서버). E 를 다시 누르면 닫힘
+--   제목에 불이 더 탈 수 있는 시간이 나오고, 열려 있는 동안 계속 줄어듦 (불의 속성 BurnSeconds)
+--   타고 있을 때: 앉아서 쉬기, 굽기, 요리법 보기(SkillUI 의 요리 탭), 나무토막 추가, 횃불 빼기, 끄기 / 꺼져 있을 때: 나무토막 추가, 불 피우기(꺼진 모닥불과 난로), 불 붙이기
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -61,15 +62,17 @@ title.ZIndex = 3
 title.Parent = menu
 
 local current: Instance? = nil -- 메뉴를 연 불
-local connection: RBXScriptConnection? = nil
+local connections: { RBXScriptConnection } = {}
+local SAME_PRESS = 0.15 -- 이 시간(초) 안에 온 신호는 같은 E 한 번으로 봄
+local openedAt, closedAt = 0, 0 -- 메뉴를 연 때, E 로 닫은 때
 
 local function close()
 	gui.Enabled = false
 	current = nil
-	if connection then
+	for _, connection in connections do
 		connection:Disconnect()
-		connection = nil
 	end
+	table.clear(connections)
 end
 cover.Activated:Connect(close)
 cover.MouseButton2Click:Connect(close)
@@ -83,6 +86,18 @@ local function countRaw(): (number, number)
 		heated += if item.IsHeated then owned else 0
 	end
 	return count, heated
+end
+
+-- 제목: 타고 있으면 남은 시간, 아니면 꺼짐
+local function updateTitle(source: Instance)
+	local seconds = source:GetAttribute("BurnSeconds") or 0
+	local state = "꺼짐"
+	if source:GetAttribute("Lit") == true then
+		state = if seconds >= 60 then string.format("%d분 %d초 남음", seconds // 60, seconds % 60)
+			elseif seconds > 0 then string.format("%d초 남음", seconds)
+			else "타는 중"
+	end
+	title.Text = string.format("%s · %s", source:GetAttribute("FireName") or "불", state)
 end
 
 local function open(source: Instance, position: Vector2)
@@ -127,7 +142,7 @@ local function open(source: Instance, position: Vector2)
 	end
 
 	local isLit = source:GetAttribute("Lit") == true
-	local igniteWood = source:GetAttribute("IgniteWood") -- 꺼진 모닥불에만 있음
+	local igniteWood = source:GetAttribute("IgniteWood") -- 꺼진 모닥불과 꺼진 난로에만 있음
 	local wood = Inventory.Count(player, "Wood")
 	local raw, heated = countRaw()
 	if isLit then
@@ -152,7 +167,7 @@ local function open(source: Instance, position: Vector2)
 		addRow("🧨 불 붙이기 · 성냥", "Light", WHITE, Inventory.Count(player, "Match") > 0)
 	end
 
-	title.Text = string.format("%s · %s", source:GetAttribute("FireName") or "불", if isLit then "타는 중" else "꺼짐")
+	updateTitle(source)
 	local height = HEADER + rows * ROW + 4
 	local screen = gui.AbsoluteSize
 	menu.Size = UDim2.fromOffset(WIDTH, height)
@@ -161,7 +176,11 @@ local function open(source: Instance, position: Vector2)
 		math.clamp(position.Y - height / 2, 8, math.max(8, screen.Y - height - 8))
 	)
 	current = source
-	connection = source:GetAttributeChangedSignal("Lit"):Connect(close) -- 메뉴의 내용이 달라지므로 닫음
+	openedAt = os.clock()
+	table.insert(connections, source:GetAttributeChangedSignal("Lit"):Connect(close)) -- 메뉴의 내용이 달라지므로 닫음
+	table.insert(connections, source:GetAttributeChangedSignal("BurnSeconds"):Connect(function()
+		updateTitle(source)
+	end))
 	gui.Enabled = true
 end
 
@@ -179,10 +198,21 @@ end)
 -- E 키나 화면의 안내 버튼 (터치와 게임패드 포함): 화면에서 불이 보이는 자리에 띄움
 ProximityPromptService.PromptTriggered:Connect(function(prompt)
 	local source = FireTarget.FindSource(prompt.Parent)
-	if source then
+	if source and source == current then
+		close() -- 게임패드 등으로 다시 누름
+		closedAt = os.clock()
+	elseif source and os.clock() - closedAt > SAME_PRESS then
 		local point = workspace.CurrentCamera:WorldToViewportPoint((source :: PVInstance):GetPivot().Position)
 		local screen = workspace.CurrentCamera.ViewportSize
 		open(source, if point.Z > 0 then Vector2.new(point.X, point.Y) else screen / 2)
+	end
+end)
+
+-- 열려 있을 때 E 를 다시 누르면 닫음. 여는 E 와 닫는 E 의 신호가 위와 여기 두 곳에 모두 오므로, 같은 한 번은 한쪽만 씀
+UserInputService.InputBegan:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.E and current and os.clock() - openedAt > SAME_PRESS and not UserInputService:GetFocusedTextBox() then
+		close()
+		closedAt = os.clock()
 	end
 end)
 

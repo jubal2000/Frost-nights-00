@@ -6,7 +6,7 @@
 --   가구를 열면 왼쪽에 가구 칸, 오른쪽에 가방이 함께 나옴. 칸을 누르면 그 칸의 아이템이 반대쪽으로 옮겨짐
 --   창은 화면 오른쪽에 나오고, 장비 창(EquipmentUI)을 열면 장비는 왼쪽, 가방은 오른쪽에 함께 나옴
 --   가구를 열지 않았을 때 옷을 누르면 입음. 아이템에 마우스를 올리면 정보 패널이 나옴
---   가방의 아이템을 오른쪽 클릭하면 메뉴가 나옴: 먹기·사용하기·장착하기, 굽기, 분해하기, 버리기 (할 수 있는 것만)
+--   가방의 아이템을 오른쪽 클릭하면 메뉴가 나옴: 먹기·사용하기·장착하기, 굽기, 분해하기, 나누기, 버리기 (할 수 있는 것만)
 --   칸의 왼쪽 위에는 종류 표시(옷, 식량, 탄환, 도구, 조리법, 제작 재료, 약초, 미끼, 치료), 오른쪽 위에는 개수. 2등급부터는 칸의 배경색이 등급을 나타냄 (SlotMark)
 --   위쪽의 필터 탭을 누르면 그 종류의 아이템만 보임. 종류가 없는 것(부러진 화살, 가구)은 "전체"에서만
 --   가방 제목 옆의 "정돈" 버튼은 같은 아이템끼리 모으고 앞 칸부터 채움
@@ -242,9 +242,74 @@ end
 menuCover.Activated:Connect(closeMenu)
 menuCover.MouseButton2Click:Connect(closeMenu)
 
+-- 메뉴의 줄을 모두 지움 (모서리와 테두리는 남김)
+local function clearMenu()
+	for _, child in menu:GetChildren() do
+		if child:IsA("GuiObject") then
+			child:Destroy()
+		end
+	end
+end
+
+-- 메뉴를 height 크기로 corner 에 놓음. 화면 밖으로 나가지 않게 함
+local function placeMenu(corner: Vector2, height: number)
+	menu.Size = UDim2.fromOffset(MENU_WIDTH, height)
+	menu.Position = UDim2.fromOffset(
+		math.clamp(corner.X, 0, math.max(0, gui.AbsoluteSize.X - MENU_WIDTH - 8)),
+		math.clamp(corner.Y, 0, math.max(0, gui.AbsoluteSize.Y - height - 8))
+	)
+end
+
+-- 나누기: 메뉴 자리에서 몇 개를 떼어 낼지 고름. 처음에는 절반
+local function openSplit(slot: number, id: string)
+	local _, count = Inventory.Read(player, slot)
+	if count < 2 then
+		closeMenu()
+		return
+	end
+	clearMenu()
+	local function add(className: string, x: number, row: number, width: number, text: string): any
+		local object = addText(className, UDim2.fromOffset(x, 4 + row * MENU_ROW), UDim2.fromOffset(width, MENU_ROW - 2), 15, text, menu)
+		object.ZIndex = 52
+		if className ~= "TextLabel" then
+			object.BackgroundColor3 = Color3.fromRGB(38, 48, 64)
+			object.BackgroundTransparency = 0
+			addCorner(object, 6)
+		end
+		return object
+	end
+	add("TextLabel", 4, 0, 256, "몇 개를 떼어 낼까요?")
+	local box = add("TextBox", 96, 1, 72, "")
+	box.ClearTextOnFocus = true
+	local amount = count // 2
+	local function setAmount(value: number?)
+		if value and value == value then
+			amount = math.clamp(math.floor(value), 1, count - 1) -- 원래 칸에 적어도 1개는 남김
+		end
+		box.Text = tostring(amount)
+	end
+	setAmount(amount)
+	box.FocusLost:Connect(function()
+		setAmount(tonumber(box.Text)) -- 숫자가 아니면 전의 값으로
+	end)
+	for _, step in { { 4, 44, -10, "-10" }, { 52, 40, -1, "-1" }, { 172, 40, 1, "+1" }, { 216, 44, 10, "+10" } } do
+		add("TextButton", step[1], 1, step[2], step[4]).Activated:Connect(function()
+			setAmount(amount + step[3])
+		end)
+	end
+	local confirm = add("TextButton", 4, 2, 256, "나누기")
+	confirm.BackgroundColor3 = Color3.fromRGB(46, 125, 80)
+	confirm.Activated:Connect(function()
+		setAmount(tonumber(box.Text))
+		closeMenu()
+		PlayerAction:FireServer("Split", slot, id, amount) -- 할 수 있는지는 서버가 다시 확인
+	end)
+	placeMenu(menu.AbsolutePosition - gui.AbsolutePosition, 3 * MENU_ROW + 6)
+end
+
 -- 가방 slot 번째 칸의 메뉴를 cell 옆에 띄움
 local function openMenu(slot: number, cell: GuiObject)
-	local id, _, _, expire = readSlot(player, slot)
+	local id, stacked, _, expire = readSlot(player, slot)
 	local item = Inventory.Items[id]
 	local isSpoiled = Inventory.IsSpoiled(id, expire)
 	if not item then
@@ -254,11 +319,7 @@ local function openMenu(slot: number, cell: GuiObject)
 	elseif ButtonLock.IsItemLocked(id) and not isSpoiled then
 		return -- 임무 중에는 지금 쓸 것만
 	end
-	for _, child in menu:GetChildren() do
-		if child:IsA("TextButton") then
-			child:Destroy()
-		end
-	end
+	clearMenu()
 	local rows = 0
 	local function addRow(text: string, action: string, color: Color3, value: string?)
 		local button = addText("TextButton", UDim2.fromOffset(4, 4 + rows * MENU_ROW), UDim2.new(1, -8, 0, MENU_ROW - 2), 15, "  " .. text, menu)
@@ -270,6 +331,10 @@ local function openMenu(slot: number, cell: GuiObject)
 		addCorner(button, 6)
 		GuideTarget.Set(button, "Menu:" .. action .. ":" .. GuideTarget.GetItemName(id))
 		button.Activated:Connect(function()
+			if action == "Split" then
+				openSplit(slot, id) -- 닫지 않고 그 자리에서 개수를 고름
+				return
+			end
 			closeMenu()
 			if action == "Throw" then
 				player:SetAttribute("OpenWindow", "") -- 가방을 닫고 겨누기 시작 (ThrowAim)
@@ -318,19 +383,15 @@ local function openMenu(slot: number, cell: GuiObject)
 		end
 		addRow(text, "Salvage", white)
 	end
+	if slot ~= FANCY_SLOT and stacked > 1 and not isSpoiled then
+		addRow("➗ 나누기", "Split", white)
+	end
 	if slot ~= FANCY_SLOT and not isSpoiled then
 		addRow("🗑️ 버리기", "Drop", Color3.fromRGB(252, 165, 165))
 	end
 
 	menuItemId, menuSlot = id, slot
-	local height = rows * MENU_ROW + 6
-	menu.Size = UDim2.fromOffset(MENU_WIDTH, height)
-	-- 칸의 오른쪽 아래에 놓고, 화면 밖으로 나가지 않게 함
-	local corner = cell.AbsolutePosition - gui.AbsolutePosition + cell.AbsoluteSize * 0.6
-	menu.Position = UDim2.fromOffset(
-		math.clamp(corner.X, 0, math.max(0, gui.AbsoluteSize.X - MENU_WIDTH - 8)),
-		math.clamp(corner.Y, 0, math.max(0, gui.AbsoluteSize.Y - height - 8))
-	)
+	placeMenu(cell.AbsolutePosition - gui.AbsolutePosition + cell.AbsoluteSize * 0.6, rows * MENU_ROW + 6) -- 칸의 오른쪽 아래
 	menuCover.Visible = true
 	updateTooltip()
 end

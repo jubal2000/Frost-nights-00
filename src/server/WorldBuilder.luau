@@ -30,7 +30,7 @@ local drops: Folder -- 베어 낸 장작처럼 새 판까지 남아 있는 것
 local stones: Folder -- 섬 전체에 놓인 돌. 주울 때까지 남아 있음
 local seaside: Folder -- 바닷가의 조개, 해초, 문어. 아침마다 새로 놓음
 
--- 숲마다의 비행기까지 거리, 나무 자리, 골짜기 숲인지. 베리와 버섯은 가까운 숲과 골짜기 숲에서만 남
+-- 숲마다의 비행기까지 거리, 나무 자리, 골짜기 숲인지
 type Forest = { Distance: number, Spots: { Vector3 }, IsValley: boolean }
 local forests: { Forest } = {}
 
@@ -1397,38 +1397,75 @@ function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, s
 			end
 		end
 	end
-	-- 숲속 나무 밑동 옆에 놓음. 나무마다 하나씩만
-	local used: { [Vector3]: boolean } = {}
-	local near: { Forest }, valleys: { Forest } = {}, {}
-	for _, forest in forests do
-		if forest.IsValley then
-			table.insert(valleys, forest)
-		elseif forest.Distance <= config.ForestMaxDistance or #near == 0 then -- 가까운 숲부터 들어 있음
-			table.insert(near, forest)
+	-- 숲에서 나는 것: 나무 수에 맞춰 몇 개만, 종류는 비중으로 뽑아서 숲속 나무 밑동 옆에 놓음 (GameConfig.ForestItems)
+	local function scatterInForests()
+		local weights = { BerryBush = GameConfig.Berries.Weight, Mushroom = GameConfig.Mushroom.Weight, EdibleMushroom = GameConfig.EdibleMushroom.Weight }
+		for kind, herb in GameConfig.Herbs do
+			weights[kind] = herb.Weight
 		end
-	end
-	-- from: 이 숲들 가운데 아무 데나 골라 놓음
-	local function scatterInForest(kind: string, count: number, from: { Forest })
-		if #from == 0 then
-			return
+		local total = 0
+		for _, weight in weights do
+			total += weight
 		end
-		for _ = 1, count do
-			for _ = 1, 20 do -- 얼음 위나 이미 쓴 나무면 다른 자리를 찾음
-				local spots = from[math.random(#from)].Spots
-				local spot = spots[math.random(#spots)]
-				local angle = math.random() * math.pi * 2
-				local x, z = spot.X + math.cos(angle) * 3.2, spot.Z + math.sin(angle) * 3.2
-				if not used[spot] and LandscapeBuilder.GetTreeGround(x, z) then
-					used[spot] = true
-					placeResource(kind, x, z, resources, onGather)
+		local function pickKind(): string
+			local left, picked = math.random() * total, "BerryBush"
+			for kind, weight in weights do
+				picked = kind
+				left -= weight
+				if left <= 0 then
 					break
 				end
 			end
+			return picked
 		end
+		-- 숲에서 아직 안 쓴 나무 하나를 골라 그 옆(away 스터드)의 자리를 찾음. 얼음 위나 이미 쓴 나무면 다시 찾고, 끝내 없으면 nil
+		local function takeSpot(forest, used: { [Vector3]: boolean }, away: number): Vector3?
+			for _ = 1, 20 do
+				local spot = forest.Spots[math.random(#forest.Spots)]
+				local angle = math.random() * math.pi * 2
+				local x, z = spot.X + math.cos(angle) * away, spot.Z + math.sin(angle) * away
+				if not used[spot] and LandscapeBuilder.GetTreeGround(x, z) then
+					used[spot] = true
+					return Vector3.new(x, 0, z)
+				end
+			end
+			return nil
+		end
+		local wood = GameConfig.ForestWood
+		local edible, medicine = GameConfig.EdibleMushroom.Weight, GameConfig.Mushroom.Weight
+		local placed, woods, mushrooms = 0, 0, 0
+		for _, forest in forests do
+			local amount = #forest.Spots * GameConfig.ForestItems.PerTree
+			local count = math.floor(amount) + (if math.random() < amount % 1 then 1 else 0) -- 소수는 확률로
+			local used: { [Vector3]: boolean } = {} -- 나무마다 하나씩만
+			for _ = 1, count do
+				local at = takeSpot(forest, used, 3.2)
+				if at then
+					placeResource(pickKind(), at.X, at.Z, resources, onGather)
+					placed += 1
+				end
+			end
+			-- 나무토막 (GameConfig.ForestWood). 길어서 나무 밑동에 겹치지 않게 조금 더 떨어뜨림
+			for _ = 1, if #forest.Spots > 0 then math.random(wood.Count[1], wood.Count[2]) else 0 do
+				local at = takeSpot(forest, used, 4.5)
+				if at then
+					local log = placeResource("Wood", at.X, at.Z, resources, onGather)
+					woods += 1
+					if math.random() < wood.MushroomChance then
+						-- 나무토막 위가 아니라 옆구리에 붙은 땅에 돋음 (나무토막을 먼저 주워 가도 버섯이 공중에 뜨지 않게)
+						local side = log.Position + log.CFrame.RightVector * (if math.random() < 0.5 then 1.4 else -1.4)
+						local kind = if math.random() * (edible + medicine) < edible then "EdibleMushroom" else "Mushroom"
+						placeResource(kind, side.X, side.Z, resources, onGather)
+						mushrooms += 1
+					end
+				end
+			end
+		end
+		print(string.format("[WorldBuilder] 숲에서 나는 베리·버섯·약초 %d개, 숲의 나무토막 %d개 (옆에 돋은 버섯 %d개)", placed, woods, mushrooms))
 	end
 	local extra = math.max(0, playerCount - 1)
 	scatter("Wood", config.WoodBase + config.WoodPerPlayer * extra)
-	scatterInForest("BerryBush", GameConfig.Berries.Base + GameConfig.Berries.PerPlayer * extra, near)
+	scatterInForests()
 	scatter("Stone", GameConfig.Stones.Base + GameConfig.Stones.PerPlayer * extra)
 	fillStones(GameConfig.Stones.Island.Base + GameConfig.Stones.Island.PerPlayer * extra, onGather)
 	fillSeaside(extra, onGather)
@@ -1437,22 +1474,6 @@ function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, s
 		local spot = LandscapeBuilder.GetCaveSpot(firstCave + index)
 		if spot then
 			placeResource("Moss", spot.X, spot.Z, resources, onGather, spot.Y)
-		end
-	end
-	scatterInForest("Mushroom", GameConfig.Mushroom.Base + GameConfig.Mushroom.PerPlayer * extra, near)
-	scatterInForest("EdibleMushroom", GameConfig.EdibleMushroom.Base + GameConfig.EdibleMushroom.PerPlayer * extra, near)
-	local function roll(amount: number): number -- 소수는 확률로
-		return math.floor(amount) + (if math.random() < amount % 1 then 1 else 0)
-	end
-	for kind, herb in GameConfig.Herbs do
-		scatterInForest(kind, roll(herb.Base + herb.PerPlayer * extra), near)
-	end
-	for _, forest in valleys do -- 골짜기 숲은 한 곳마다 정해진 수만큼
-		scatterInForest("BerryBush", GameConfig.Berries.PerValley, { forest })
-		scatterInForest("Mushroom", GameConfig.Mushroom.PerValley, { forest })
-		scatterInForest("EdibleMushroom", GameConfig.EdibleMushroom.PerValley, { forest })
-		for kind, herb in GameConfig.Herbs do
-			scatterInForest(kind, roll(herb.PerValley), { forest })
 		end
 	end
 	for _ = 1, config.FoodBase + config.FoodPerPlayer * extra do

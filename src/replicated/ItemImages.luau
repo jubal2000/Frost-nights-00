@@ -32,7 +32,7 @@ return {
 	Match = 0, -- 성냥
 	Arrow = 0, -- 화살
 	BrokenArrow = 0, -- 부러진 화살
-	Bullet = 0, -- 총알
+	Bullet = 0, -- 탄약
 
 	-- 음식
 	Soda = 0, -- 탄산음료

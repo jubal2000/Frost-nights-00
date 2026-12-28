@@ -461,53 +461,8 @@ local function updateGlow(target: Vector3?)
 	glow.Enabled = glow.Adornee ~= nil
 end
 
--- 캐릭터 둘레를 돌며 가야 할 쪽을 가리키는 바닥 화살표 (눕힌 삼각형 두 개와 막대)
-local ARROW_RADIUS = 5.5 -- 캐릭터에서 화살표까지 (스터드)
-local ARROW_HIDE = 9 -- 이보다 가까우면 표식만으로 충분하므로 숨김
-local arrow = Instance.new("Model")
-arrow.Name = "TutorialArrow"
-local arrowParts: { { Part: BasePart, Offset: CFrame } } = {} -- Offset: 화살표의 가운데 기준 자리 (앞은 -Z)
-local function addArrowPart(className: string, size: Vector3, offset: CFrame)
-	local part = Instance.new(className) :: any
-	part.Anchored = true
-	part.CanCollide, part.CanQuery, part.CanTouch, part.CastShadow = false, false, false, false
-	part.Material = Enum.Material.Neon
-	part.Color = Color3.fromRGB(34, 197, 94)
-	part.Transparency = 0.45
-	part.Size = size
-	part.Parent = arrow
-	table.insert(arrowParts, { Part = part, Offset = offset })
-end
-local HEAD_WIDTH, HEAD_LENGTH, SHAFT_LENGTH, THICK = 2.6, 1.8, 1.6, 0.15
-for _, side in { 1, -1 } do -- 쐐기를 옆으로 눕혀 좌우 반쪽씩
-	addArrowPart("WedgePart", Vector3.new(THICK, HEAD_WIDTH / 2, HEAD_LENGTH),
-		CFrame.fromMatrix(Vector3.new(side * HEAD_WIDTH / 4, 0, -HEAD_LENGTH / 2), Vector3.new(0, -side, 0), Vector3.new(side, 0, 0), Vector3.zAxis))
-end
-addArrowPart("Part", Vector3.new(1.1, THICK, SHAFT_LENGTH), CFrame.new(0, 0, SHAFT_LENGTH / 2))
-
-local arrowTarget: Vector3? = nil -- updateWay 가 정함
-RunService.RenderStepped:Connect(function()
-	local character = player.Character
-	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-	local offset = if arrowTarget and root then (arrowTarget - root.Position) * Vector3.new(1, 0, 1) else Vector3.zero
-	if not character or not root or offset.Magnitude < ARROW_HIDE or player:GetAttribute("Downed") or workspace.CurrentCamera.CameraType == Enum.CameraType.Scriptable then
-		arrow.Parent = nil
-		return
-	end
-	local direction = offset.Unit
-	local spot = root.Position + direction * (ARROW_RADIUS + math.sin(os.clock() * 5) * 0.35) -- 앞뒤로 조금씩 움직임
-	-- 비탈에서도 눈에 묻히지 않게 바닥 바로 위에
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = { character }
-	local hit = workspace:Raycast(spot + Vector3.new(0, 4, 0), Vector3.new(0, -12, 0), params)
-	local y = if hit then hit.Position.Y + 0.6 else root.Position.Y - 2
-	local frame = CFrame.lookAlong(Vector3.new(spot.X, y, spot.Z), direction)
-	for _, entry in arrowParts do
-		entry.Part.CFrame = frame * entry.Offset
-	end
-	arrow.Parent = workspace
-end)
+-- 캐릭터 둘레를 돌며 가야 할 쪽을 가리키는 바닥 화살표
+local guideArrow = require(script.Parent:WaitForChild("GuideArrow")).new("TutorialArrow", Color3.fromRGB(34, 197, 94), 5.5)
 
 local briefed = 0 -- "할 일" 패널에서 확인을 누른 임무. 그 전에는 방향 표시와 버튼 안내가 나오지 않음
 local function updateWay()
@@ -518,7 +473,7 @@ local function updateWay()
 	wayRow.Visible = isShown
 	point.Parent = if isShown then workspace else nil
 	updateGlow(if isShown then target else nil)
-	arrowTarget = if isShown then target else nil
+	guideArrow.Target = if isShown then target else nil
 	if not isShown or not target or not root then
 		return
 	end

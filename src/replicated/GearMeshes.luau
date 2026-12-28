@@ -19,7 +19,7 @@ local GearMeshes = {}
 type Pack = { File: string, Version: string, Mark: string, Data: { [string]: { Vector3 } }, Library: { [string]: MeshPart }?, Axes: CFrame }
 local PACKS: { [string]: Pack } = {
 	Gear = { File = "FrostGear", Version = "Mark_V10", Mark = "Mark_", Data = require(script.Parent:WaitForChild("GearMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_gear_models.py
-	Item = { File = "FrostItems", Version = "ItemMark_V13", Mark = "ItemMark_", Data = require(script.Parent:WaitForChild("ItemMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_item_models.py
+	Item = { File = "FrostItems", Version = "ItemMark_V15", Mark = "ItemMark_", Data = require(script.Parent:WaitForChild("ItemMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_item_models.py
 }
 
 -- 가져온 모델에서 이름이 같은 MeshPart 를 모두 찾음. 하나라도 없으면(내려받는 중) nil

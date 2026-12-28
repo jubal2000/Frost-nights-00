@@ -16,6 +16,7 @@ OUT = ROOT / "src/localization/GameText.csv"
 SIGNS = {
     "생선 가공 공장": "FISH PROCESSING PLANT", "통조림 공장": "CANNERY", "등대 관리소": "LIGHTHOUSE OFFICE",
     "전파 송신소": "RADIO STATION", "수력 발전소": "HYDRO POWER PLANT",
+    "정지": "STOP", "양보": "YIELD", "진입 금지": "NO ENTRY", "미끄럼 주의": "SLIPPERY", "야생동물 주의": "WILDLIFE", "마을 →": "VILLAGE →", "해변 →": "BEACH →", "버스 정류장": "BUS STOP",
     "사무실": "OFFICE", "소장실": "MANAGER", "당직실": "DUTY ROOM",
 }
 
@@ -45,7 +46,7 @@ NAMES = {
     "베리": "Berries", "가죽": "Hide", "깃털": "Feather", "힘줄": "Sinew", "건조한 힘줄끈": "Dried Sinew Cord", "말린 가죽": "Dried Hide", "말린 고기": "Dried Meat", "말린 생선": "Dried Fish", "가죽 가방": "Leather Backpack", "식중독": "Food Poisoning",
     "수제 가죽 장갑": "Handmade Leather Gloves", "수제 가죽 모자": "Handmade Leather Hat", "수제 가죽 신발": "Handmade Leather Boots", "수제 가죽 바지": "Handmade Leather Pants", "수제 가죽 외투": "Handmade Leather Coat", "건조대": "Drying Rack", "성냥": "Matches", "천": "Cloth", "붕대": "Bandage", "부목": "Splint",
     "소독약": "Disinfectant", "구급상자": "First Aid Kit", "피로회복제": "Energy Tonic", "소독이끼": "Healing Moss", "항생제": "Antibiotics", "항생버섯": "Healing Mushroom",
-    "고철": "Scrap Metal", "화살": "Arrow", "부러진 화살": "Broken Arrow", "총알": "Bullet",
+    "고철": "Scrap Metal", "화살": "Arrow", "부러진 화살": "Broken Arrow", "탄약": "Ammo",
     # 2~5등급 장비
     "사냥 소총": "Hunting Rifle", "정밀 소총": "Precision Rifle", "상급 소총": "Fine Rifle", "극지 소총": "Polar Rifle",
     "군용 권총": "Military Pistol", "강화 권총": "Reinforced Pistol", "상급 권총": "Fine Pistol", "극지 권총": "Polar Pistol",
@@ -58,6 +59,7 @@ NAMES = {
     "대나무 낚싯대": "Bamboo Fishing Rod", "강화 낚싯대": "Reinforced Fishing Rod", "상급 낚싯대": "Fine Fishing Rod", "극지 낚싯대": "Polar Fishing Rod",
     # 가구와 보관함
     "창문": "Window", "테이블": "Table", "의자": "Chair", "침대": "Bed", "솜 침대": "Padded Bed", "양털 침대": "Wool Bed", "모피 침대": "Fur Bed", "극지 침대": "Polar Bed", "캐비닛": "Cabinet", "서랍장": "Drawers", "상자": "Chest",
+    "야외 보관함": "Outdoor Storage", "공구 창고": "Tool Shed", "장작더미": "Woodpile", "우체통": "Mailbox", "쓰레기통": "Trash Can", "드럼통": "Barrel", "개집": "Doghouse",
     "여행가방": "Suitcase", "내 여행가방": "My Suitcase", "썰매": "Sled", "공용상자": "Shared Chest", "건져 올린 상자": "Salvaged Chest", "화려한 상자": "Fancy Chest",
     # 장비
     "소총": "Rifle", "권총": "Pistol", "활": "Bow", "도끼": "Axe", "곡괭이": "Pickaxe", "서바이벌 나이프": "Survival Knife",
@@ -99,6 +101,7 @@ ACTIONS = {
 }
 OBJECTS = {
     "문": "Door", "꺼진 벽난로": "Unlit Fireplace", "꺼진 난로": "Unlit Stove", "꺼진 모닥불": "Burnt-out Campfire",
+    "그네": "Swing", "야외 테이블": "Picnic Table", "야외 의자": "Outdoor Chair", "벤치": "Bench",
     "버섯": "Mushroom", "베리 덤불": "Berry Bush", "조개": "Clam",
 }
 FIRES = {"작은 모닥불": "Small Campfire", "난로": "Stove", "벽난로": "Fireplace", "불": "Fire"}
@@ -125,7 +128,7 @@ MENUS = {
     "부수는 중 · 취소 버튼을 누르면 멈춰요": "Removing · Tap Cancel to stop", "부수는 중 · 오른쪽 클릭: 취소": "Removing · Right-click: cancel",
     "짓는 중 · 취소 버튼을 누르면 멈춰요": "Building · Tap Cancel to stop", "짓는 중 · 오른쪽 클릭: 취소": "Building · Right-click: cancel",
     # 가방
-    "모두 획득": "Take All", "정돈": "Sort", "누르면 가방으로 꺼내기": "Click to take", "누르면 메뉴": "Click for menu",
+    "모두 획득": "Take All", "정돈": "Sort", "최대": "Max", "그만": "Stop", "나누기": "Split", "몇 개를 떼어 낼까요?": "How many to split off?", "누르면 가방으로 꺼내기": "Click to take", "누르면 메뉴": "Click for menu",
     "누르면 넣기 (나무토막, 돌, 화강암만) · 오른쪽 클릭: 메뉴": "Click to store (wood, stone & granite only) · Right-click: menu",
     "누르면 건조대에 걸기 (힘줄·고기·생선·가죽) · 오른쪽 클릭: 메뉴": "Click to hang (sinew, meat, fish, hide) · Right-click: menu", "못쓰게됨": "Spoiled", "🤢 못쓰게됨 · 버리기만 가능": "🤢 Spoiled · Can only be discarded", "🎲 성능은 2~3등급 사이에서 무작위": "🎲 Random quality between tier 2 and 3", "⚡ 기력 5초당 -1": "⚡ Stamina -1 every 5s", "건조대에 걸어 말려야 쓸 수 있음": "Must be dried on a drying rack",
     "누르면 썰매에 싣기 · 오른쪽 클릭: 메뉴": "Click to load the sled · Right-click: menu",
@@ -176,7 +179,7 @@ BAG_MENU = {
     "🧵 수리하기 · 🧶 천 1": "🧵 Repair · 🧶 Cloth 1", "🧵 수리하기 · 🧶 천 2": "🧵 Repair · 🧶 Cloth 2",
     "✋ 사용하기 · 읽기": "✋ Use · Read", "🎒 가방 +5칸": "🎒 +5 bag slots", "🎒 가방 +10칸": "🎒 +10 bag slots", "🍴 먹기 · ⚠️ 식중독 위험": "🍴 Eat · ⚠️ Food poisoning risk", "🗑️ 버리기 · 사라짐": "🗑️ Discard · Destroyed", "🔫 권총 칸 +1": "🔫 +1 pistol slot",
     "🎣 미끼 사용": "🎣 Use as bait", "🎣 미끼 사용 그만하기": "🎣 Stop using as bait",
-    "🍴 먹기": "🍴 Eat", "🍴 먹기 · ⚠️ 감염 주의": "🍴 Eat · ⚠️ Infection risk", "👕 장착하기": "👕 Equip", "🔥 굽기 · 불 옆에서": "🔥 Cook · Near a fire", "🔥 데우기 · 불 옆에서": "🔥 Warm up · Near a fire", "🗑️ 버리기": "🗑️ Drop", "🪨 던지기": "🪨 Throw", "🪨 던지기 (H)": "🪨 Throw (H)",
+    "🍴 먹기": "🍴 Eat", "🍴 먹기 · ⚠️ 감염 주의": "🍴 Eat · ⚠️ Infection risk", "👕 장착하기": "👕 Equip", "➗ 나누기": "➗ Split", "🔥 굽기 · 불 옆에서": "🔥 Cook · Near a fire", "🔥 데우기 · 불 옆에서": "🔥 Warm up · Near a fire", "🗑️ 버리기": "🗑️ Drop", "🪨 던지기": "🪨 Throw", "🪨 던지기 (H)": "🪨 Throw (H)",
     "✋ 사용하기 · 불에 넣기": "✋ Use · Add to fire", "✋ 사용하기 · 불 붙이기": "✋ Use · Light a fire", "✋ 사용하기 · HP 50 회복": "✋ Use · Restore 50 HP", "✋ 사용하기 · 기력 50 회복": "✋ Use · Restore 50 stamina", "✋ 사용하기 · 출혈 치료": "✋ Use · Treat bleeding",
     "✋ 사용하기 · 골절 치료": "✋ Use · Treat fracture", "✋ 사용하기 · 상처 감염 치료": "✋ Use · Treat wound infection", "✋ 사용하기 · 감염 치료": "✋ Use · Treat infection",
 }
@@ -203,7 +206,7 @@ TUTORIAL = {
     "활이 있으면 멀리서 안전하게 사냥할 수 있어요.": "A bow lets you hunt safely from afar.",
     "K 키를 누르고 제작 탭에서 활을 만드세요.": "Press K and make a bow in the Craft tab.",
     "오른쪽 아래의 제작 버튼을 누르고 활을 만드세요.": "Tap the Craft button at the bottom right and make a bow.",
-    "화살: 나뭇가지 1개와 깃털 5개로 5개를 만들어요.": "Arrow: 1 branch and 5 feathers make 5 of them.",
+    "화살: 나뭇가지 1개와 깃털 1개로 1개를 만들어요.": "Arrow: 1 branch and 1 feather make one.",
     "화살은 쏠 때마다 하나씩 줄어요. 떨어지기 전에 미리 만들어 두세요.": "Every shot uses one arrow. Make more before you run out.",
     "활로 토끼를 잡아 얻은 고기를 모닥불에서 구우세요.": "Hunt a rabbit with your bow and grill its meat at the campfire.",
     "나뭇가지 2개 줍기": "Pick up 2 branches",
@@ -502,7 +505,7 @@ for name in re.findall(r'Id = "\w+", Name = "([^"]+)", Icon = "[^"]+", Skill = "
     add(name + "   완성!", translate(name) + "   Done!")
     add(name + "   실패", translate(name) + "   Failed")
 config = read("server/GameConfig.luau")
-for name in re.findall(r'^\t\t(?:Cabinet|Drawers|Suitcase|MySuitcase|Chest|Sled|SharedChest|DryingRack|FishedChest|FancyChest) = \{.*?Name = "([^"]+)"', config, re.M):
+for name in re.findall(r'^\t\t(?:Cabinet|Drawers|Suitcase|MySuitcase|Chest|Sled|SharedChest|DryingRack|FishedChest|FancyChest|OutdoorBox|ToolShed|WoodPile|Mailbox|TrashCan|Barrel|DogHouse) = \{.*?Name = "([^"]+)"', config, re.M):
     add(name, translate(name))
 for name in ("꿩", "토끼", "사슴", "순록", "늑대", "곰"):
     add(name, translate(name))
@@ -543,6 +546,9 @@ for key in sorted(set(re.findall(r'= "(\w)"', shortcuts)) | {"1", "2", "3"}):
     add(f"단축키는 {key}입니다", f"Shortcut: {key}")
 
 # 간판이 모두 들어 있는지
+for name in re.findall(r'\b(?:write|guideSign|warningSign)\([^\n]*?"([^"\n]*[가-힣][^"\n]*)"', read("server/FacilityShapes.luau")):
+    if name not in SIGNS:
+        missing.append(name)
 for path in ("server/CoastBuilder.luau", "server/RiverBuilder.luau"):
     for name in re.findall(r'\bsign\([^\n]*"([^"\n]*[가-힣][^"\n]*)"', read(path)):
         if name not in SIGNS:

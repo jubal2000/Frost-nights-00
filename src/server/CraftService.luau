@@ -3,7 +3,7 @@
 --
 -- 제작, 재봉, 수선, 요리. 레벨·재료·가방 자리·성공 여부를 모두 서버가 판단
 --   시간이 걸리고, 실패하면 도중에 끝남. 재료는 끝날 때 씀 (기절하거나 판이 끝나 멈추면 잃지 않음)
---   만드는 동안 플레이어 속성: CraftName(만드는 것, 아니면 ""), CraftStartedAt(시작한 서버 시각), CraftSeconds(걸리는 시간)
+--   만드는 동안 플레이어 속성: CraftName(만드는 것, 아니면 ""), CraftStartedAt(시작한 서버 시각), CraftSeconds(걸리는 시간), CraftBatch(여러 개를 이어서 만드는 중이면 true)
 --   끝나면 GameEvent ("CraftEnd", { IsSuccess, Text(게이지에 보일 결과. 생략하면 완성!/실패), CloseBag(가방 창을 닫을지. 구급상자를 다 썼을 때) }). 게이지는 클라이언트의 CraftBar 가 그림
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -38,9 +38,11 @@ end
 local COOLDOWN = 0.5 -- 연달아 누르기 방지 (초)
 local lastCraft: { [Player]: number } = {}
 local busy: { [Player]: boolean } = {} -- 만드는 중
+local batches: { [Player]: { IsStopped: boolean } } = {} -- 여러 개를 이어서 만드는 중
 game:GetService("Players").PlayerRemoving:Connect(function(player)
 	lastCraft[player] = nil
 	busy[player] = nil
+	batches[player] = nil
 end)
 
 local function notify(player: Player, message: string, color: string)
@@ -65,7 +67,7 @@ end
 
 local function isReady(player: Player): boolean
 	local now = os.clock()
-	if busy[player] or now - (lastCraft[player] or 0) < COOLDOWN then
+	if busy[player] or batches[player] or now - (lastCraft[player] or 0) < COOLDOWN then
 		return false
 	end
 	lastCraft[player] = now
@@ -118,53 +120,51 @@ local function lacksFire(player: Player, recipe: any): boolean
 	return not root or not CraftService.IsNearFlame(root.Position)
 end
 
-function CraftService.Craft(player: Player, recipeId: any)
-	local recipe = if type(recipeId) == "string" then RecipeCatalog.ById[recipeId] else nil
-	if not recipe or not isReady(player) then
-		return
-	end
+-- 한 번 만들기. label: 게이지에 보일 이름, isQuiet: 여러 번 만드는 중이라 한 번마다의 결과는 알리지 않음
+-- 돌려주는 값: "Success"(완성) / "Fail"(확률로 실패) / nil(만들 수 없거나 도중에 멈춤)
+local function craftOnce(player: Player, recipe: any, label: string, isQuiet: boolean): string?
 	local block = CraftService.GetBlock(player, recipe.Id)
 	if block then
 		notify(player, block, "#FCA5A5")
-		return
+		return nil
 	end
 	if not RecipeCatalog.IsKnown(player, recipe) then
 		notify(player, "🔒 이 요리의 조리법을 찾아 읽어야 만들 수 있어요!", "#FCA5A5")
-		return
+		return nil
 	end
 	local level = SkillCatalog.GetLevel(player, recipe.Skill)
 	if level < recipe.Level then
 		notify(player, string.format("🔒 %d레벨이 되어야 만들 수 있어요!", recipe.Level), "#FCA5A5")
-		return
+		return nil
 	end
 	if not hasCost(player, recipe.Cost) then
 		notify(player, "🧺 재료가 모자라요!", "#FCA5A5")
-		return
+		return nil
 	end
 	if recipe.Tool and Inventory.Count(player, recipe.Tool) <= 0 then
 		local tool = Inventory.Items[recipe.Tool]
 		notify(player, string.format("%s %s이(가) 있어야 만들 수 있어요!", tool.Icon, tool.Name), "#FCA5A5")
-		return
+		return nil
 	end
 	if lacksFire(player, recipe) then
 		notify(player, "🔥 타고 있는 모닥불이나 난로 옆에서 요리할 수 있어요!", "#CBD5E1")
-		return
+		return nil
 	end
 	local itemId = if recipe.IsSled or recipe.Prop then "" else recipe.Items[math.random(#recipe.Items)]
 	if recipe.IsSled then
 		if not SledService.CanCreate() then
 			notify(player, "🛷 섬에 썰매가 너무 많아요!", "#FCA5A5")
-			return
+			return nil
 		end
 	elseif not recipe.Prop and Inventory.GetRoom(player, itemId) < recipe.Count then
 		notify(player, "🎒 가방에 빈 자리가 필요해요!", "#FCA5A5")
-		return
+		return nil
 	end
 	local isCooking = recipe.Skill == "Cook"
 	local success = isCooking or CraftService.IsSure(player, recipe.Id) or math.random() < SkillCatalog.GetCraftChance(level, recipe.Level)
 	local Crafting = GameConfig.Crafting
-	if not work(player, recipe.Icon .. " " .. recipe.Name, Crafting.Seconds + Crafting.SecondsPerLevel * recipe.Level, success) then
-		return
+	if not work(player, label, (Crafting.Seconds + Crafting.SecondsPerLevel * recipe.Level) * (recipe.TimeScale or 1), success) then
+		return nil
 	end
 	-- 만드는 사이에 재료를 쓰거나 가방이 찼을 수 있으므로 다시 확인
 	if success then
@@ -178,7 +178,7 @@ function CraftService.Craft(player: Player, recipeId: any)
 		if problem then
 			finish(player, false)
 			notify(player, problem, "#FCA5A5")
-			return
+			return nil
 		end
 	end
 	payCost(player, recipe.Cost, success)
@@ -195,8 +195,10 @@ function CraftService.Craft(player: Player, recipeId: any)
 	elseif success then
 		Inventory.Add(player, itemId, recipe.Count)
 		local item = Inventory.Items[itemId]
-		notify(player, string.format("%s %s %s %d개를 만들었어요!%s", if isCooking then "🍽️" else "🛠️", item.Icon, item.Name, recipe.Count, if item.Quality then string.format(" 성능 %.1f등급", item.Quality) else ""), "#86EFAC")
-	else
+		if not isQuiet then
+			notify(player, string.format("%s %s %s %d개를 만들었어요!%s", if isCooking then "🍽️" else "🛠️", item.Icon, item.Name, recipe.Count, if item.Quality then string.format(" 성능 %.1f등급", item.Quality) else ""), "#86EFAC")
+		end
+	elseif not isQuiet then
 		notify(player, "💥 만들기에 실패해서 재료 일부를 잃었어요.", "#FCA5A5")
 	end
 	if not isCooking then
@@ -204,6 +206,57 @@ function CraftService.Craft(player: Player, recipeId: any)
 	end
 	if success then
 		CraftService.OnCrafted(player, recipe.Id)
+	end
+	return if success then "Success" else "Fail"
+end
+
+-- amount: 몇 번 만들지 (생략하면 1). 하나씩 차례로 만들고, 만들 수 없게 되거나 "그만"을 누르면 거기서 끝남
+function CraftService.Craft(player: Player, recipeId: any, amount: any)
+	local recipe = if type(recipeId) == "string" then RecipeCatalog.ById[recipeId] else nil
+	if not recipe or not isReady(player) then
+		return
+	end
+	local total = if type(amount) == "number" and amount == amount then math.clamp(math.floor(amount), 1, RecipeCatalog.MaxBatch) else 1
+	if recipe.IsSled or recipe.Prop then
+		total = 1 -- 앞 바닥에 놓이는 것은 하나씩만
+	end
+	local name = recipe.Icon .. " " .. recipe.Name
+	if total == 1 then
+		craftOnce(player, recipe, name, false)
+		return
+	end
+	local batch = { IsStopped = false }
+	batches[player] = batch
+	player:SetAttribute("CraftBatch", true)
+	local made, failed = 0, 0
+	for index = 1, total do
+		local result = craftOnce(player, recipe, string.format("%s (%d/%d)", name, index, total), true)
+		if result == "Success" then
+			made += 1
+		elseif result == "Fail" then
+			failed += 1
+		end
+		if not result or batch.IsStopped or not player.Parent then
+			break
+		end
+	end
+	batches[player] = nil
+	if not player.Parent then
+		return
+	end
+	player:SetAttribute("CraftBatch", nil)
+	if made > 0 then
+		notify(player, string.format("%s %s %d개를 만들었어요!%s", if recipe.Skill == "Cook" then "🍽️" else "🛠️", name, made * recipe.Count, if failed > 0 then string.format(" (%d번 실패)", failed) else ""), "#86EFAC")
+	elseif failed > 0 then
+		notify(player, string.format("💥 %d번 모두 실패해서 재료 일부를 잃었어요.", failed), "#FCA5A5")
+	end
+end
+
+-- 여러 개를 만드는 중에 "그만"을 누름: 지금 만드는 것까지만 만들고 끝냄
+function CraftService.Stop(player: Player)
+	local batch = batches[player]
+	if batch then
+		batch.IsStopped = true
 	end
 end
 

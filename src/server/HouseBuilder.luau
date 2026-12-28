@@ -33,6 +33,7 @@ type House = {
 	Plan: number, -- PLANS 의 번호 (음수면 좌우를 뒤집은 것)
 	Model: Model,
 	IsRemoved: boolean, -- 맵 에디터로 없앤 집
+	Kept: number, -- 꺼진 난로에 들어 있는 나무토막이 탈 시간 (초). 불피우기로 피우면 이만큼 더 탐
 }
 local houses: { House } = {}
 
@@ -567,6 +568,28 @@ local function buildHouse(frame: CFrame, parent: Model, glowing: { BasePart }, s
 	return buildStove(frame * CFrame.new(stove[1], 0.4, stove[2]) * CFrame.Angles(0, math.rad(stove[3]), 0), pipeTop, plan.LogSide, parent, glowing)
 end
 
+-- 꺼진 난로를 불피우기로 피우려면 더 넣어야 하는 나무토막. 이미 넣어 둔 것은 뺌
+function HouseBuilder.GetMissingWood(index: number): number
+	local config = GameConfig.Houses
+	return math.max(0, config.StoveIgnite.Wood - math.floor(houses[index].Kept / config.StoveSecondsPerWood))
+end
+
+-- 불 메뉴가 보는 속성 IgniteWood: 꺼진 난로에만 있음
+local function updateIgniteWood(index: number)
+	local house = houses[index]
+	house.Stove:SetAttribute("IgniteWood", if (house.Seconds or 0) > 0 then nil else HouseBuilder.GetMissingWood(index))
+end
+
+-- 꺼진 난로에 들어 있는 나무토막의 시간 (초)
+function HouseBuilder.GetKept(index: number): number
+	return houses[index].Kept
+end
+
+function HouseBuilder.SetKept(index: number, seconds: number)
+	houses[index].Kept = math.max(0, seconds)
+	updateIgniteWood(index)
+end
+
 -- 난로에 남은 시간(초)을 알려 주면 불·창문·등불과 안내 글자를 맞춤. 0 이면 꺼짐
 function HouseBuilder.SetStove(index: number, seconds: number)
 	local house = houses[index]
@@ -578,10 +601,12 @@ function HouseBuilder.SetStove(index: number, seconds: number)
 	local wasLit = house.Seconds ~= nil and house.Seconds > 0
 	local isFirst = house.Seconds == nil
 	house.Seconds = seconds
+	house.Stove:SetAttribute("BurnSeconds", seconds) -- 불 메뉴에 나오는 남은 시간
 	house.Prompt.ObjectText = if lit then string.format("난로 (%d초 남음)", seconds) else "꺼진 난로"
 	if lit == wasLit and not isFirst then
 		return
 	end
+	updateIgniteWood(index)
 	house.Stove:SetAttribute("Lit", lit)
 	for _, part in house.Glowing do
 		part.Material = if lit then Enum.Material.Neon else Enum.Material.Glass
@@ -600,6 +625,7 @@ local function register(stove: BasePart, glowing: { BasePart }, frame: CFrame, s
 	local prompt = addPrompt(stove, "불 다루기", "꺼진 난로", function() end) -- 메뉴는 클라이언트의 FireMenu 가 띄움
 	prompt.HoldDuration = 0
 	stove:SetAttribute("FireName", "난로")
+	stove:SetAttribute("IgniteBonus", GameConfig.Houses.StoveIgnite.Bonus) -- 불 메뉴에 나오는 성공률에 더함
 	CollectionService:AddTag(stove, "FireSource")
 	houses[index] = {
 		Stove = stove,
@@ -614,6 +640,7 @@ local function register(stove: BasePart, glowing: { BasePart }, frame: CFrame, s
 		IsWhole = STYLES[style].IsWhole == true,
 		Model = model,
 		IsRemoved = false,
+		Kept = 0,
 	}
 	HouseBuilder.SetStove(index, 0) -- 처음에는 꺼진 상태
 end
@@ -693,6 +720,12 @@ function HouseBuilder.Build(parent: Instance)
 		end
 	end
 	folder.Parent = parent
+end
+
+-- 이 집의 난로. 맵 에디터로 없앤 집이면 nil
+function HouseBuilder.GetStove(index: number): BasePart?
+	local house = houses[index]
+	return if house and not house.IsRemoved then house.Stove else nil
 end
 
 -- 난로가 있는 집의 번호. 난로가 아니면 nil

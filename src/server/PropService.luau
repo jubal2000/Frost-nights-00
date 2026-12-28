@@ -6,6 +6,7 @@
 --   떼거나 들면 두 손으로 듦. 드는 동안 플레이어 속성 Carrying = 아이템 Id (아니면 "")
 --   G 를 다시 누르거나, 다른 장비를 들거나, 기절하거나, 캐릭터가 사라지면 그 자리 바닥에 내려놓음
 --   수납 가구는 안에 든 것까지 함께 옮겨짐. 새 판이 시작되면 모두 원래 자리로 돌아감
+--   건물 안의 가구는 새 판마다 무작위: 자리마다 정한 확률(GameConfig.Props.Chance)로 나오고, 수납 가구는 종류도 바뀜
 
 local CollectionService = game:GetService("CollectionService")
 local Players = game:GetService("Players")
@@ -551,6 +552,18 @@ function PropService.ClearFurniture(owner: string)
 	end
 end
 
+-- 이번 판에 이 자리에 놓을 가구를 무작위로 고름. 나오지 않으면 nil
+local function pickFurniture(home: Home): string?
+	if home.Id == "Window" or home.Owner == "Free" or home.Bonus then
+		return home.Id
+	end
+	local config = GameConfig.Props
+	if math.random() >= (config.Chance[home.Id] or 1) then
+		return nil
+	end
+	return if table.find(config.Swap, home.Id) then config.Swap[math.random(#config.Swap)] else home.Id
+end
+
 -- 새 판: 들고 있거나 옮긴 것을 모두 치우고 원래 자리에 새로 놓음 (내용물은 MainGameServer 가 채움)
 function PropService.Reset()
 	for player in table.clone(carried) do
@@ -560,7 +573,11 @@ function PropService.Reset()
 		removeProp(model)
 	end
 	for _, home in homes do
-		placeHome(home, nil, home.Id == "Window") -- 창문만 망치로 떼어야 함. 가구는 바로 들 수 있음
+		home.Model = nil
+		local id = pickFurniture(home)
+		if id then
+			placeHome(home, nil, id == "Window", if id == "Bed" then nil else id) -- 창문만 망치로 떼어야 함. 가구는 바로 들 수 있음
+		end
 	end
 end
 

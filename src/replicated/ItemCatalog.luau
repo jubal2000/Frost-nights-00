@@ -173,8 +173,8 @@ local items: { any } = {
 	{ Id = "Holster", Name = "권총 홀스터", Weight = 0.8, Icon = "🔫", Stack = 1, Slots = { "Waist1", "Waist2" }, IsWaist = true, IsHolster = true },
 	{ Id = "Scrap", Name = "고철", Weight = 2, Icon = "⚙️", Stack = 5 },
 	{ Id = "Arrow", Name = "화살", Weight = 0.1, Icon = "➵", Stack = 10 }, -- 빗맞은 것은 바닥에 떨어져 다시 주울 수 있음
-	{ Id = "BrokenArrow", Name = "부러진 화살", Weight = 0.1, Icon = "🪃", Stack = 10, Salvage = { Id = "Feather", Count = 1, Chance = 0.5 } }, -- 빗맞아 부러진 화살. 쏠 수 없음 (확률은 SkillCatalog 의 GetArrowBreakChance)
-	{ Id = "Bullet", Name = "총알", Weight = 0.05, Icon = "🔸", Stack = 20 }, -- 소총과 권총이 함께 씀
+	{ Id = "BrokenArrow", Name = "부러진 화살", Weight = 0.1, Icon = "🪃", Stack = 10, Salvage = { Id = "Feather", Count = 1, Chance = 0.5 } }, -- 쏜 뒤 부러진 화살. 쏠 수 없음 (확률은 SkillCatalog 의 GetArrowBreakChance)
+	{ Id = "Bullet", Name = "탄약", Weight = 0.05, Icon = "🔸", Stack = 20 }, -- 소총과 권총이 함께 씀
 	{ Id = "Window", Name = "창문", Icon = "🪟", Stack = 1, IsProp = true }, -- 창문 달린 벽의 재료
 	{ Id = "Table", Name = "테이블", Icon = "🍽️", Stack = 1, IsProp = true },
 	{ Id = "Chair", Name = "의자", Icon = "🪑", Stack = 1, IsProp = true },

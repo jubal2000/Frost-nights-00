@@ -4,6 +4,7 @@
 -- 제작법 목록. Skill: 필요한 스킬 ("Craft" 제작기술 / "Sew" 재봉기술), Level: 필요한 레벨
 --     "Cook"(요리)은 스킬이 아니라서 레벨과 상관없이 항상 성공함. NeedsFire: 타고 있는 불 옆에서만 만들 수 있음
 --   Items: 결과물 후보 (여럿이면 그중 하나가 무작위로 나옴), Count: 한 번에 만드는 개수
+--   TimeScale: 만드는 시간의 배율 (0.5 = 절반. 생략하면 1)
 --   Tool: 가지고 있어야 하는 도구의 아이템 Id. 만들어도 없어지지 않음
 --   IsAdvanced: 조리법을 읽어서 배워야 만들 수 있는 고급요리. 배우면 플레이어 속성 "Recipe_제작법Id" 가 true (스킬처럼 새 판에도 유지)
 --   IsSled: 가방에 들어가지 않고 앞 바닥에 놓이는 썰매. Prop: 가방 대신 앞 바닥에 놓이는 가구의 아이템 Id (PropService)
@@ -34,8 +35,20 @@ function RecipeCatalog.GetRepairCost(player: Player): { any }
 	return cost
 end
 
+-- 한 번에 이어서 만들 수 있는 횟수
+RecipeCatalog.MaxBatch = 99
+
+-- 가진 재료로 몇 번 만들 수 있는지 (실패해도 재료를 더 쓰지는 않음). 앞 바닥에 놓이는 썰매와 가구는 한 번씩만
+function RecipeCatalog.GetMaxAmount(player: Player, recipe: any): number
+	local most = if recipe.IsSled or recipe.Prop then 1 else RecipeCatalog.MaxBatch
+	for _, entry in recipe.Cost do
+		most = math.min(most, Inventory.Count(player, entry[1]) // entry[2])
+	end
+	return most
+end
+
 RecipeCatalog.List = {
-	{ Id = "Arrow", Name = "화살", Icon = "➵", Skill = "Craft", Level = 1, Items = { "Arrow" }, Count = 5, Cost = { { "Branch", 1 }, { "Feather", 5 } } },
+	{ Id = "Arrow", Name = "화살", Icon = "➵", Skill = "Craft", Level = 1, Items = { "Arrow" }, Count = 1, TimeScale = 0.5, Cost = { { "Branch", 1 }, { "Feather", 1 } } },
 	{ Id = "Torch", Name = "횃불", Icon = "🔥", Skill = "Craft", Level = 1, Items = { "Torch" }, Count = 1, Cost = { { "Wood", 1 }, { "Cloth", 1 } } },
 	{ Id = "Bandage", Name = "붕대", Icon = "🩹", Skill = "Craft", Level = 1, Items = { "Bandage" }, Count = 2, Cost = { { "Cloth", 1 } } },
 	{ Id = "Splint", Name = "부목", Icon = "🥢", Skill = "Craft", Level = 1, Items = { "Splint" }, Count = 1, Cost = { { "Branch", 2 }, { "Cloth", 1 } } },

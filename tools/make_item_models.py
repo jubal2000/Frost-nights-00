@@ -10,7 +10,7 @@ import bpy, bmesh, math, random, os, re
 from mathutils import Vector, Matrix, noise
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MARK = 'ItemMark_V13'  # 모델을 바꿔 다시 가져와야 하면 숫자를 올리고 GearMeshes 의 PACKS 에 적은 것도 같이 고침
+MARK = 'ItemMark_V15'  # 모델을 바꿔 다시 가져와야 하면 숫자를 올리고 GearMeshes 의 PACKS 에 적은 것도 같이 고침
 # 모양을 만드는 도구(loft, tube, handle, grip 등)는 make_gear_models.py 의 것을 그대로 씀
 source = open(ROOT + '/tools/make_gear_models.py', encoding='utf-8').read()
 exec(source[source.index('PARTS = {}'):source.index('# ==== 옷:')])

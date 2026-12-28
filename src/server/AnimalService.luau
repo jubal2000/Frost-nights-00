@@ -23,6 +23,7 @@ local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuil
 local WorldBuilder = require(ServerScriptService:WaitForChild("WorldBuilder"))
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local AnimalShapes = require(ReplicatedStorage:WaitForChild("AnimalShapes"))
+local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
 
 local AnimalService = {}
 
@@ -44,6 +45,7 @@ export type Animal = {
 	RestUntil: number, -- 이때까지 멈춰 있음
 	FleeUntil: number,
 	ScaredFrom: Vector3?, -- 총소리가 난 곳
+	FledFrom: Vector3?, -- 피해서 달아난 사람이나 육식동물의 위치
 	Target: Player?, -- 위협하거나 쫓는 사람
 	CalledUntil: number, -- 다른 늑대에게 불려서 멀리서 오는 중
 	CalmUntil: number, -- 포기한 뒤 이때까지는 다시 위협하지 않음
@@ -54,6 +56,8 @@ export type Animal = {
 	Tracks: { BasePart },
 	NextTrack: number,
 	LastTrack: Vector3,
+	NoticeAt: { [Player]: number }, -- 겨누며 다가온 사람마다, 알아챘는지 다음에 다시 판정할 시각
+	Extra: any, -- Config.Extra 로 더 생긴 동물이면 그 설정 (Count 에는 세지 않음)
 	AlertRange: number?, -- 사람을 알아채는 거리를 따로 정한 동물 (임무용으로 생긴 온순한 동물)
 }
 
@@ -133,6 +137,9 @@ local function spawnAt(kind: string, position: Vector3): Animal
 	model.Name = kind
 	model:SetAttribute("State", "Idle")
 	model:SetAttribute("DisplayName", Config.Kinds[kind].Name)
+	model:SetAttribute("HP", Config.Kinds[kind].HP) -- 추적 스킬의 정보 표시용
+	model:SetAttribute("MaxHP", Config.Kinds[kind].HP)
+	model:SetAttribute("NoticeRange", Config.Kinds[kind].Range * Config.Stealth.RangeScale) -- 겨누며 다가온 사람을 알아챌 수 있는 거리 (AnimalView 의 물음표)
 	local root = Instance.new("Part")
 	root.Name = "Root"
 	root.Size = Vector3.one
@@ -167,6 +174,7 @@ local function spawnAt(kind: string, position: Vector3): Animal
 		Tracks = {},
 		NextTrack = 1,
 		LastTrack = position,
+		NoticeAt = {},
 	}
 	place(animal)
 	model.Parent = folder
@@ -205,6 +213,22 @@ local function pickGrassPoint(): Vector3?
 		end
 		if isInside then
 			return field.Part.CFrame:PointToWorldSpace(Vector3.new(x, 0, z))
+		end
+	end
+	return nil
+end
+
+-- 침엽수림의 나무 한 그루를 골라 그 옆의 자리. 숲에 속하지 않고 홀로 선 나무는 뺌. 찾지 못하면 nil
+local function pickConiferPoint(): Vector3?
+	local trees = WorldBuilder.GetTrees()
+	if #trees == 0 then
+		return nil
+	end
+	for _ = 1, 40 do
+		local tree = trees[math.random(#trees)]
+		if tree.Kind == "Conifer" and tree.Forest then
+			local range = Config.Spawn.Conifer
+			return tree.Home.Position + randomDirection() * (range[1] + math.random() * (range[2] - range[1]))
 		end
 	end
 	return nil
@@ -249,7 +273,8 @@ local function pickSpawnPoint(near: string?): Vector3
 end
 
 -- isShore: 해변에 생길 차례인지. 해변이라서 드물게 하는 규칙을 쓰지 않음
-local function isGoodSpawn(kind: string, point: Vector3, isShore: boolean): boolean
+-- isExtra: 정해진 곳(마른풀밭, 침엽수림)에 더 생기는 동물인지. 해변에서 가까운지는 따지지 않음
+local function isGoodSpawn(kind: string, point: Vector3, isShore: boolean, isExtra: boolean?): boolean
 	local config = Config.Kinds[kind]
 	if flat(point).Magnitude < (config.MinDistance or Config.MinDistance) or not getStandPoint(point.X, point.Z) then
 		return false
@@ -269,7 +294,7 @@ local function isGoodSpawn(kind: string, point: Vector3, isShore: boolean): bool
 		if inland > Config.Spawn.Shore[2] then -- 해변 자리를 찾지 못해 섬 전체에서 고른 후보
 			return false
 		end
-	elseif inland < beach.Inland or (inland < Config.Spawn.Inland and math.random() >= beach.Chance) then
+	elseif not isExtra and (inland < beach.Inland or (inland < Config.Spawn.Inland and math.random() >= beach.Chance)) then
 		return false
 	end
 	for _, other in animals do
@@ -301,6 +326,21 @@ local function spawnGroup(kind: string): number
 		end
 	end
 	return 0
+end
+
+-- 정해진 곳에 더 생기는 동물 한 마리 (Config.Extra). 그런 곳이 없거나 알맞은 자리가 없으면 false
+local function spawnExtra(extra: any): boolean
+	for _ = 1, 60 do
+		local point = if extra.Near == "Grass" then pickGrassPoint() else pickConiferPoint()
+		if point and isGoodSpawn(extra.Kind, point, false, true) then
+			local position = getStandPoint(point.X, point.Z)
+			if position then
+				spawnAt(extra.Kind, position).Extra = extra
+				return true
+			end
+		end
+	end
+	return false
 end
 
 local function pickKind(): string
@@ -415,22 +455,40 @@ local function wander(animal: Animal, now: number)
 	end
 end
 
+-- 다쳐서 더 멀리 달아나는 초식동물인지. 임무용으로 생긴 온순한 동물은 다시 쫓을 수 있게 뺌
+local function isWounded(animal: Animal): boolean
+	return animal.HP < Config.Kinds[animal.Kind].HP and not animal.AlertRange
+end
+
+local FLEE_SECONDS = 4 -- 한 번 달아나는 시간. 이만큼 지나도 위협이 가까우면 방향을 새로 정함
 local function flee(animal: Animal, threat: Vector3, now: number)
 	local away = flat(animal.Position - threat)
 	away = if away.Magnitude > 0.1 then away.Unit else randomDirection()
 	setMode(animal, "Flee", now)
 	animal.Goal = animal.Position + CFrame.Angles(0, math.rad(math.random(-30, 30)), 0) * away * 70
-	animal.FleeUntil = now + 4
+	animal.FledFrom = threat
+	animal.FleeUntil = now + (if isWounded(animal) then Config.WoundedFlee / Config.Kinds[animal.Kind].RunSpeed else FLEE_SECONDS)
 end
 
--- 가장 가까운 사람과 거리
-local function findPlayer(position: Vector3, range: number): (Player?, BasePart?)
+-- 총이나 활을 겨누며 다가오는 사람을 알아챘는지 (Config.Stealth). 줄어든 거리 밖이면 모르고, 안에서는 정해진 시간마다 확률로 판정
+local function isNoticed(animal: Animal, player: Player, distance: number, range: number): boolean
+	local config, now = Config.Stealth, os.clock()
+	if distance > range * config.RangeScale or now < (animal.NoticeAt[player] or 0) then
+		return false
+	end
+	animal.NoticeAt[player] = now + config.Seconds
+	return math.random() < SkillCatalog.GetNoticeChance(SkillCatalog.GetLevel(player, "Track")) -- 동물추적 레벨이 높을수록 덜 들킴
+end
+
+-- 알아챈 사람 가운데 가장 가까운 사람. 이미 달아나는 중이면 겨누고 있어도 바로 알아챔
+local function findPlayer(animal: Animal, range: number): (Player?, BasePart?)
 	local nearest, nearestRoot, nearestDistance = nil, nil, range
 	for _, player in Players:GetPlayers() do
 		local root = getRoot(player)
 		if root then
-			local distance = (root.Position - position).Magnitude
-			if distance <= nearestDistance then
+			local distance = (root.Position - animal.Position).Magnitude
+			local isHidden = player:GetAttribute("Aiming") == true and animal.Mode ~= "Flee"
+			if distance <= nearestDistance and (not isHidden or isNoticed(animal, player, distance, range)) then
 				nearest, nearestRoot, nearestDistance = player, root, distance
 			end
 		end
@@ -454,9 +512,9 @@ end
 
 local function updatePrey(animal: Animal, now: number)
 	local config = Config.Kinds[animal.Kind]
-	local _, root = findPlayer(animal.Position, animal.AlertRange or config.Range)
+	local _, root = findPlayer(animal, animal.AlertRange or config.Range)
 	local threat = if root then root.Position else findHunter(animal, config.Range)
-	if threat and (animal.Mode ~= "Flee" or now >= animal.FleeUntil) then
+	if threat and (animal.Mode ~= "Flee" or now - animal.ModeSince >= FLEE_SECONDS) then
 		flee(animal, threat, now)
 	end
 	if animal.Mode ~= "Flee" then
@@ -464,7 +522,13 @@ local function updatePrey(animal: Animal, now: number)
 		return
 	end
 	local result = stepToward(animal, animal.Goal or animal.Position, config.RunSpeed)
-	if result == "Blocked" then
+	if result ~= "Moving" and now < animal.FleeUntil and isWounded(animal) then
+		-- 다쳤으면 멈추지 않고 정해진 거리만큼 계속 멀어짐. 막힌 곳이면 옆으로 비켜 감
+		local away = flat(animal.Position - (animal.FledFrom or animal.Position))
+		away = if away.Magnitude > 0.1 then away.Unit else randomDirection()
+		local turn = if result == "Blocked" then (if math.random() < 0.5 then -1 else 1) * math.random(45, 100) else math.random(-30, 30)
+		animal.Goal = animal.Position + CFrame.Angles(0, math.rad(turn), 0) * away * 60
+	elseif result == "Blocked" then
 		animal.Goal = animal.Position + randomDirection() * 40 -- 막힌 곳이면 다른 방향으로
 	elseif result == "Arrived" or (now >= animal.FleeUntil and not threat) then
 		setMode(animal, "Calm", now)
@@ -606,6 +670,7 @@ local function updateHunt(animal: Animal, now: number)
 	if distance <= config.Reach and now >= animal.NextAttack then
 		animal.NextAttack = now + config.AttackCooldown
 		prey.HP -= config.HuntDamage
+		prey.Model:SetAttribute("HP", math.max(0, prey.HP))
 		if prey.HP <= 0 then
 			kill(prey)
 			onPreyKilled(prey)
@@ -616,7 +681,7 @@ end
 local function updatePredator(animal: Animal, now: number)
 	local config = Config.Kinds[animal.Kind]
 	if isRelaxed(animal) then
-		local player = if now >= animal.CalmUntil then findPlayer(animal.Position, config.Range) else nil
+		local player = if now >= animal.CalmUntil then findPlayer(animal, config.Range) else nil
 		if player then
 			startWarn(animal, player, now)
 			callPack(animal, "Warn", now)
@@ -736,7 +801,7 @@ end
 function AnimalService.Refill()
 	local missing = Config.Count
 	for _, animal in animals do
-		missing -= if animal.Dead then 0 else 1
+		missing -= if animal.Dead or animal.Extra then 0 else 1
 	end
 	local predators, preys = {}, {}
 	for _ = 1, missing do
@@ -746,10 +811,22 @@ function AnimalService.Refill()
 	for _, kinds in { predators, preys } do
 		for _, kind in kinds do
 			if missing <= 0 then
-				return
+				break
 			end
 			missing -= spawnGroup(kind)
 		end
+	end
+	-- 마른풀밭의 토끼와 침엽수림의 사슴은 따로 세어서 더 채움
+	for _, extra in Config.Extra do
+		local alive = 0
+		for _, animal in animals do
+			alive += if animal.Extra == extra and not animal.Dead then 1 else 0
+		end
+		local made = 0
+		for _ = alive + 1, extra.Count do
+			made += if spawnExtra(extra) then 1 else 0
+		end
+		print(string.format("[AnimalService] %s에 %s %d마리 추가 (모두 %d마리)", if extra.Near == "Grass" then "마른풀밭" else "침엽수림", Config.Kinds[extra.Kind].Name, made, alive + made))
 	end
 end
 
@@ -865,6 +942,7 @@ function AnimalService.Damage(animal: Animal, amount: number, player: Player, fr
 		return false
 	end
 	animal.HP -= amount
+	animal.Model:SetAttribute("HP", math.max(0, animal.HP))
 	if animal.HP > 0 then
 		AnimalService.Provoke(animal, player, from)
 		return false
@@ -879,21 +957,16 @@ function AnimalService.Remove(animal: Animal)
 	end
 end
 
--- 가까운 발자국의 주인 (잡힌 동물은 제외)
-function AnimalService.FindTrack(position: Vector3, range: number): Animal?
-	local owner, nearest = nil, range
+-- range 안의 살아 있는 동물 가운데 가장 가까운 것 (추적 스킬)
+function AnimalService.FindNearest(position: Vector3, range: number): Animal?
+	local nearest, nearestDistance = nil, range
 	for _, animal in animals do
-		if animal.Dead then
-			continue
-		end
-		for _, track in animal.Tracks do
-			local distance = (track.Position - position).Magnitude
-			if distance <= nearest then
-				owner, nearest = animal, distance
-			end
+		local distance = (animal.Position - position).Magnitude
+		if not animal.Dead and distance <= nearestDistance then
+			nearest, nearestDistance = animal, distance
 		end
 	end
-	return owner
+	return nearest
 end
 
 -- 임무 (TutorialService) -----------------------------------------------------
@@ -940,6 +1013,9 @@ function AnimalService.SpawnNear(kind: string, center: Vector3, range: { number 
 	end
 	local animal = spawnAt(kind, hidden)
 	animal.AlertRange = alertRange
+	if alertRange then
+		animal.Model:SetAttribute("NoticeRange", alertRange * Config.Stealth.RangeScale)
+	end
 	return animal
 end
 

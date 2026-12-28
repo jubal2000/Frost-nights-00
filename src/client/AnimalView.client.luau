@@ -4,8 +4,10 @@
 -- 동물 그리기. 서버의 Workspace.Animals 에는 보이지 않는 Root 파트와 State 속성만 있음
 --   여기서 몸을 만들어 Root 를 부드럽게 따라가게 하고, 걷기·달리기·위협·쓰러짐 동작을 매 프레임 계산
 --   맞으면(GameEvent "Effect" 의 Struck) 몸이 하얗게 번쩍이며 움찔함
+--   총이나 활을 겨누며 들킬 수 있는 거리(속성 NoticeRange) 안에 들어가면, 아직 들키지 않은 동물의 머리 위에 물음표가 나옴 (내 화면에만. 나무나 언덕에 가려진 동물에는 안 나옴)
 --   State: Idle(서 있음) / Walk / Run / Warn(위협) / Eat(먹는 중) / Dead
 
+local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
@@ -21,7 +23,44 @@ local GAITS = { -- 다리를 흔드는 빠르기와 각도
 	Run = { Speed = 17, Angle = math.rad(44) },
 }
 
+local WARN_COLOR, NOTICE_COLOR = Color3.fromRGB(248, 90, 80), Color3.fromRGB(253, 224, 71) -- 느낌표, 물음표
+
+local player = Players.LocalPlayer
 local views: { [Model]: any } = {}
+
+-- 화면에서 동물이 나무, 언덕, 벽에 가리지 않았는지. 몸통이나 머리 쪽 중 하나라도 보이면 true. 매 프레임 재지 않고 SIGHT_SECONDS 마다 다시 확인
+local SIGHT_SECONDS = 0.15
+local sightParams = RaycastParams.new()
+sightParams.FilterType = Enum.RaycastFilterType.Exclude
+sightParams.RespectCanCollide = true -- 풀이나 보이지 않는 판정용 파트는 지나침
+local function isInSight(view: any): boolean
+	local now = os.clock()
+	if now < view.SightAt then
+		return view.IsInSight
+	end
+	view.SightAt = now + SIGHT_SECONDS
+	local eye = workspace.CurrentCamera.CFrame.Position
+	sightParams.FilterDescendantsInstances = { player.Character :: Model, view.Body }
+	view.IsInSight = false
+	for _, height in { 0, view.Shape.Height * 0.8 } do
+		local point = view.Root.Position + Vector3.new(0, height, 0)
+		if not workspace:Raycast(eye, point - eye, sightParams) then
+			view.IsInSight = true
+			break
+		end
+	end
+	return view.IsInSight
+end
+
+-- 내가 겨누고 있고, 이 동물에게 들킬 수 있는 거리 안인데 아직 들키지 않았는지 (들키면 달아나거나 위협함)
+local function isSuspicious(model: Model, view: any, state: string?): boolean
+	if player:GetAttribute("Aiming") ~= true or player:GetAttribute("Downed") or not (state == "Idle" or state == "Walk" or state == "Eat") then
+		return false
+	end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	local feet = view.Root.Position - Vector3.new(0, view.Shape.Height, 0) -- 서버와 같이 동물의 발밑에서 잼
+	return root ~= nil and (root.Position - feet).Magnitude <= (model:GetAttribute("NoticeRange") or 0) and isInSight(view)
+end
 
 local function addAnimal(model: Instance)
 	local shape = AnimalShapes[model.Name]
@@ -47,7 +86,7 @@ local function addAnimal(model: Instance)
 		table.insert(parts, part)
 	end
 
-	-- 위협 중일 때 머리 위 경고
+	-- 머리 위 표시: 위협 중이면 느낌표, 겨누며 다가온 나를 의심하면 물음표
 	local warning = Instance.new("BillboardGui")
 	warning.Size = UDim2.fromOffset(44, 44)
 	warning.StudsOffset = Vector3.new(0, shape.Height + 2, 0)
@@ -61,7 +100,7 @@ local function addAnimal(model: Instance)
 	label.Font = Enum.Font.GothamBlack
 	label.Text = "!"
 	label.TextSize = 38
-	label.TextColor3 = Color3.fromRGB(248, 90, 80)
+	label.TextColor3 = WARN_COLOR
 	label.TextStrokeTransparency = 0
 	label.Parent = warning
 
@@ -71,9 +110,10 @@ local function addAnimal(model: Instance)
 	link.Value = body
 	link.Parent = root
 	views[model] = {
-		Root = root, Shape = shape, Body = body, Parts = parts, Warning = warning,
+		Root = root, Shape = shape, Body = body, Parts = parts, Warning = warning, Mark = label,
 		From = root.CFrame, To = root.CFrame, MovedAt = 0, -- 지금 옮겨 가는 구간
 		Phase = math.random() * 6, Swing = 0, Pitch = 0, Roll = 0,
+		SightAt = 0, IsInSight = false, -- 다음에 가려졌는지 확인할 시각과 마지막 결과
 		Jolt = 0, -- 맞은 충격 (1에서 0으로 줄어듦)
 	}
 end
@@ -99,7 +139,13 @@ local function updateView(model: Model, view: any, dt: number, now: number, move
 	local shape = view.Shape
 	local state = model:GetAttribute("State")
 	local gait = GAITS[state]
-	view.Warning.Enabled = state == "Warn"
+	local isWarning = state == "Warn"
+	view.Warning.Enabled = isWarning or isSuspicious(model, view, state)
+	if view.Warning.Enabled then
+		view.Warning.AlwaysOnTop = isWarning -- 물음표는 앞의 나뭇잎이나 나무에 함께 가려짐
+		view.Mark.Text = if isWarning then "!" else "?"
+		view.Mark.TextColor3 = if isWarning then WARN_COLOR else NOTICE_COLOR
+	end
 
 	-- 자세가 갑자기 바뀌지 않게 조금씩 맞춤
 	local ease = 1 - math.exp(-dt * 8)

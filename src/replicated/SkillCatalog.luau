@@ -28,7 +28,18 @@ function SkillCatalog.GetBowChance(level: number): number
 	return 0.35 + 0.05 * level
 end
 
--- 빗맞은 화살이 부러질 확률 (1레벨 50% ~ 10레벨 5%)
+-- 활의 사거리 비율: 레벨이 하나 오를 때마다 10%씩 늘어남 (1레벨 100% ~ 10레벨 190%)
+function SkillCatalog.GetBowRangeScale(level: number): number
+	return 1 + 0.1 * (level - 1)
+end
+
+-- player 가 쏠 때의 실제 사거리 (스터드). 활만 활사격 레벨에 따라 늘어나고 총은 그대로. 서버의 판정과 클라이언트의 표시가 함께 씀
+function SkillCatalog.GetRange(player: Player, item: any): number
+	local scale = if item.Skill == "Bow" then SkillCatalog.GetBowRangeScale(SkillCatalog.GetLevel(player, "Bow")) else 1
+	return math.round(item.Range * scale)
+end
+
+-- 쏜 화살이 부러질 확률. 맞은 것과 빗맞은 것 모두 (1레벨 50% ~ 10레벨 5%)
 function SkillCatalog.GetArrowBreakChance(level: number): number
 	return 0.55 - 0.05 * level
 end
@@ -71,9 +82,27 @@ function SkillCatalog.GetExtraMeat(level: number): number
 	return level // 3
 end
 
+-- 추적하면 화살표에 함께 나오는 정보. 동물의 이름과 방향은 1레벨부터, 나머지는 레벨이 오르면 하나씩 더해짐
+SkillCatalog.TrackInfo = {
+	{ Id = "Distance", Level = 3, Name = "거리" },
+	{ Id = "State", Level = 5, Name = "행동" },
+	{ Id = "HP", Level = 7, Name = "HP" },
+	{ Id = "Notice", Level = 9, Name = "들킬 거리" },
+}
+
+-- 추적으로 동물을 찾을 수 있는 거리 (스터드, 1레벨 130 ~ 10레벨 400)
+function SkillCatalog.GetTrackRange(level: number): number
+	return 100 + 30 * level
+end
+
 -- 추적으로 표시되는 위치가 실제와 어긋날 수 있는 거리 (스터드)
 function SkillCatalog.GetTrackError(level: number): number
 	return 44 - 4 * level
+end
+
+-- 총이나 활을 겨누며 다가갈 때 동물이 한 번의 판정에서 알아챌 확률 (1레벨 20% ~ 10레벨 2%). 거리와 판정 간격은 GameConfig.Animals.Stealth
+function SkillCatalog.GetNoticeChance(level: number): number
+	return 0.22 - 0.02 * level
 end
 
 function SkillCatalog.GetBerryEffect(level: number): number
@@ -145,7 +174,7 @@ SkillCatalog.List = {
 	{
 		Id = "Bow", Name = "활사격", Icon = "🏹",
 		Describe = function(level: number): string
-			return string.format("활의 명중률 %d%% (멀수록 낮아짐), 빗맞은 화살이 부러질 확률 %d%%", percent(SkillCatalog.GetBowChance(level)), percent(SkillCatalog.GetArrowBreakChance(level)))
+			return string.format("활의 명중률 %d%%, 사거리 %d%%, 화살이 부러질 확률 %d%%", percent(SkillCatalog.GetBowChance(level)), percent(SkillCatalog.GetBowRangeScale(level)), percent(SkillCatalog.GetArrowBreakChance(level)))
 		end,
 	},
 	{
@@ -163,7 +192,13 @@ SkillCatalog.List = {
 	{
 		Id = "Track", Name = "동물추적", Icon = "🐾", Action = "추적하기", Key = "T",
 		Describe = function(level: number): string
-			return string.format("발자국 근처에서 사용 · 성공률 %d%%, 위치 오차 %d", percent(SkillCatalog.GetChance(level)), SkillCatalog.GetTrackError(level))
+			local text = string.format("범위 %dm, 성공률 %d%%, 오차 %d · 조준 중 들킬 확률 %d%%", SkillCatalog.GetTrackRange(level), percent(SkillCatalog.GetChance(level)), SkillCatalog.GetTrackError(level), percent(SkillCatalog.GetNoticeChance(level)))
+			for _, info in SkillCatalog.TrackInfo do
+				if level < info.Level then
+					return text .. string.format(" · Lv.%d %s 표시", info.Level, info.Name) -- 다음에 더해질 정보
+				end
+			end
+			return text
 		end,
 	},
 	{
