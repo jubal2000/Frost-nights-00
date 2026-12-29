@@ -7,6 +7,12 @@ local GameConfig = {}
 GameConfig.GameName = "Frost Nights"
 GameConfig.KoreanInStudio = true -- Studio 의 Play 에서는 항상 한국어로 나옴 (Play 마다 게임 언어가 영어로 시작하므로). 영어 번역을 확인할 때는 false. 실제 게임에는 영향 없음
 
+-- 버틴 밤의 기록과 로비·게임 중의 인원별 랭킹 보드 (RecordService). 인원의 종류는 1 ~ Lobby.MaxMembers
+GameConfig.Records = {
+	BoardSize = 20,            -- 인원마다 보여 주는 등수 (최대 100)
+	RefreshSeconds = 90,       -- 랭킹을 새로 읽는 간격 (초. 너무 줄이면 저장소의 읽기 제한에 걸림)
+}
+
 -- 로비: 방을 만들거나 방 목록에서 참여해 함께 섬으로 감
 GameConfig.Lobby = {
 	ShowInStudio = false,       -- Studio 의 Play 에서도 로비부터 시작할지. false 면 바로 섬에서 시작 (맵 에디터를 쓸 때 편함)
@@ -118,6 +124,7 @@ GameConfig.Stamina = {
 	WorkPerSecond = 0.2,       -- 짓거나 만드는 동안 초당 줄어드는 양
 	AimPerSecond = 0.5,        -- 총이나 활을 겨누는 동안 초당 줄어드는 양 (걸으면 걷는 양도 더해짐)
 	Swing = 0.3,               -- 도구를 한 번 휘두를 때 줄어드는 양
+	LaborScale = 3,            -- 힘든 노동의 배율. 나무·궤짝·화강암·얼음을 칠 때(Swing)와 짓고 철거할 때(WorkPerSecond) 곱함. 허공에 휘두르기, 전투, 제작·요리는 그대로
 	Gather = 0.2,              -- 자원을 하나 주울 때 줄어드는 양
 	BedRecover = 2,            -- 침대에서 쉴 때 초당 차는 양
 	FireScale = 1,             -- 불 앞에서 쉴 때는 침대의 이만큼 (1 = 침대와 같음)
@@ -317,6 +324,9 @@ GameConfig.Animals = {
 	CarcassSlots = 8,
 	MeleeRange = 8,            -- 손에 든 도구로 때릴 수 있는 거리
 	WearPerHit = 1,            -- 쏘거나 때릴 때 닳는 내구도
+	-- 늑대와 곰은 전투가 끝나면(상대가 기절하거나 달아나거나, 길이 막혀 포기하면) 싸우던 곳에서 Distance 만큼 떠남. 떠나는 동안은 맞지 않는 한 사람을 건드리지 않음
+	--   Speed: 달리는 속도(RunSpeed)의 비율, Seconds: 길이 막혀 다 가지 못해도 이 시간이 지나면 멈춤
+	Leave = { Distance = 300, Speed = 0.7, Seconds = 45 },
 	Gunshot = { Range = 260, Seconds = 6 }, -- 총소리: 쏜 사람에게서 이 거리 안의 동물이 이 시간(초) 동안 반대쪽으로 달아남. 활은 조용함
 	Hunt = {                   -- 늑대와 곰이 초식동물을 사냥
 		Range = 70,            -- 이 거리 안의 초식동물을 노림
@@ -749,6 +759,7 @@ GameConfig.Tutorial = {
 	CanChooseStart = true,     -- 임무 1의 시작 패널에서 몇 번째 임무부터 할지 고를 수 있게 할지. 앞 임무는 마친 것으로 하고 보상을 받음
 	Skip = true,               -- 모두 임무를 건너뛰고, 원래의 시작 물건(옷, 장비, 가방 속 물건) 없이 임무에서 얻는 것만 가지고 시작 (중간 참가도 같음). false 면 임무를 함
 	SkipClothes = { "Shirt", "Pants", "Socks1", "Shoes" }, -- (Skip 일 때) 임무에서 얻는 옷 말고도 입고 시작하는 칸. 1등급 3종 중 무작위
+	SkipBundles = { { "Wood", 100 } }, -- (Skip 일 때) 시작할 때 더 주는 재료. 한 칸 최대 개수를 넘어도 한 칸에 모두 담음. 안 주려면 {}
 	StudioMission = 1,         -- 테스트용 (Studio 에서만): 이 번호의 임무부터 시작. 앞 임무의 보상은 받은 상태로 시작함
 	Start = {                  -- 추락 직후의 상태. 골절된 채로 시작함
 		HP = 50, Hunger = 60,

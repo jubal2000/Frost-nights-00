@@ -135,7 +135,29 @@ local function decorateWall(frame: CFrame, size: Vector3, at: CFrame, material: 
 	end
 end
 
-local function buildDoor(frame: CFrame, isStone: boolean, model: Model)
+-- 문의 한쪽(side: -1 이면 -Z, 1 이면 +Z)이 얼마나 집 안에 가까운지. 막힌 방 3, 지붕이 있는 바닥 2, 바닥만 1, 바닥 없음 0
+local function getInsideScore(frame: CFrame, level: number, side: number): number
+	local spot = (frame * CFrame.new(0, 3, side * 3)).Position
+	local x, z = BuildCatalog.GetCellAt(spot)
+	if not BuildCatalog.HasFloor(pieces, x, z, level) then
+		return 0
+	elseif BuildService.GetRoom(spot).Warmth > 0 then
+		return 3
+	end
+	return if pieces[BuildCatalog.GetKey("Top", x, z, level, 0)] then 2 else 1
+end
+
+-- 문이 열릴 쪽: 집 바깥. 방과 방 사이처럼 안팎을 가릴 수 없으면 여는 사람의 반대쪽
+local function getOpenSide(frame: CFrame, level: number, player: Player): number
+	local back, front = getInsideScore(frame, level, -1), getInsideScore(frame, level, 1)
+	if back ~= front then
+		return if back < front then -1 else 1
+	end
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	return if root and frame:PointToObjectSpace(root.Position).Z < 0 then 1 else -1
+end
+
+local function buildDoor(frame: CFrame, isStone: boolean, level: number, model: Model)
 	local door = Instance.new("Model") -- 경첩을 축으로 문짝 전체를 돌림
 	door.Name = "Door"
 	local hinge = frame * CFrame.new(-2.5, 0, 0)
@@ -154,7 +176,8 @@ local function buildDoor(frame: CFrame, isStone: boolean, model: Model)
 		end
 		isOpen = not isOpen
 		prompt.ActionText = if isOpen then "닫기" else "열기"
-		door:PivotTo(hinge * CFrame.Angles(0, if isOpen then math.rad(100) else 0, 0))
+		local angle = if isOpen then math.rad(-100) * getOpenSide(frame, level, player) else 0 -- 각도가 +면 -Z 쪽으로 열림
+		door:PivotTo(hinge * CFrame.Angles(0, angle, 0))
 	end)
 end
 
@@ -291,7 +314,8 @@ local function buildFireplace(frame: CFrame, piece: any, model: Model)
 	setFireplace(piece, 0)
 end
 
-local function buildModel(info: any, piece: any): Model
+-- parent: 견본을 만들 때만 적음. 없으면 Workspace.Buildings
+local function buildModel(info: any, piece: any, parent: Instance?): Model
 	local model = Instance.new("Model")
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- 스트리밍: 부품이 따로 나타나지 않고 통째로
 	model.Name = info.Id
@@ -307,7 +331,7 @@ local function buildModel(info: any, piece: any): Model
 	for _, box in BuildCatalog.Boxes[info.Id] or {} do -- 지붕과 굴뚝은 refreshShapes 가 그림
 		local size, at, role = box[1], box[2], box[3]
 		if role == "Door" then
-			buildDoor(frame, isStone, model)
+			buildDoor(frame, isStone, piece.Level, model)
 		elseif role == "Glass" then
 			local glass = makePart("Glass", size, frame * at, Color3.fromRGB(190, 220, 236), Enum.Material.Glass, model)
 			glass.Transparency = 0.6
@@ -330,7 +354,7 @@ local function buildModel(info: any, piece: any): Model
 	if info.Place == "Edge" then
 		for _, side in { -1, 1 } do -- 모서리 기둥. 돌 기둥이 조금 굵어서 나무 기둥과 겹쳐도 깜빡이지 않음
 			local width = if material == "Granite" then 1.4 elseif isStone then 1.3 else 1.15
-			ShapeKit.Detail(Vector3.new(width, 10, width), frame * CFrame.new(side * CELL / 2, 5, 0), if isStone then wallColor else DARK_WOOD, wallMaterial, model)
+			ShapeKit.Detail(Vector3.new(width, BuildCatalog.WallHeight, width), frame * CFrame.new(side * CELL / 2, BuildCatalog.WallHeight / 2, 0), if isStone then wallColor else DARK_WOOD, wallMaterial, model)
 		end
 		if info.Id == "DoorWall" or info.Id == "StoneDoor" or info.Id == "GraniteDoor" then
 			buildDoorRamp(frame, piece, model)
@@ -348,18 +372,52 @@ local function buildModel(info: any, piece: any): Model
 			ShapeKit.Detail(Vector3.new(5.2, 0.35, 1.3), frame * CFrame.new(0, t * BuildCatalog.LevelHeight, CELL / 2 - t * CELL), DARK_WOOD, PLANKS, model)
 		end
 		for _, side in { -1, 1 } do
-			ShapeKit.Detail(Vector3.new(0.3, 1, 16), frame * CFrame.new(side * 2.6, BuildCatalog.LevelHeight / 2, 0) * CFrame.Angles(BuildCatalog.RampAngle, 0, 0), LOG_COLOR, WOOD, model)
+			ShapeKit.Detail(Vector3.new(0.3, 1, BuildCatalog.RampLength - 0.3), frame * CFrame.new(side * 2.6, BuildCatalog.LevelHeight / 2, 0) * CFrame.Angles(BuildCatalog.RampAngle, 0, 0), LOG_COLOR, WOOD, model)
 		end
 	elseif info.Id == "Fireplace" then
 		buildFireplace(frame, piece, model)
 	end
-	model.Parent = folder
+	model.Parent = parent or folder
 	return model
 end
+
+-- 건축 메뉴의 아이콘에 쓸 견본: 부품마다 실제로 짓는 모양을 하나씩 만들어 ReplicatedStorage.BuildSamples 에 둠 (BuildUI 가 그림)
+-- 짓는 코드를 그대로 쓰므로, 부품의 모양을 바꾸거나 부품을 더하면 아이콘도 저절로 바뀜
+local function buildSamples()
+	local samples = Instance.new("Folder")
+	samples.Name = "BuildSamples"
+	for _, info in BuildCatalog.List do
+		local far = 2000 -- 섬에서 멀리 떨어진 칸. 땅이나 이웃 부품에 맞춰 모양이 바뀌지 않음
+		local piece: any = { Key = "Sample", Kind = info.Id, X = far, Z = far, Level = 1, Turn = if info.Place == "Edge" then 1 else 0, Base = 0 }
+		local model = buildModel(info, piece, samples)
+		if info.Id == "Roof" or info.Id == "Chimney" then
+			drawShape(piece)
+		end
+		for _, item in model:GetDescendants() do -- 모양만 남김
+			if item:IsA("ProximityPrompt") or item:IsA("Fire") or item:IsA("Light") or item:IsA("Smoke") then
+				item:Destroy()
+			end
+		end
+		for _, item in { model, table.unpack(model:GetDescendants()) } do
+			for _, tag in CollectionService:GetTags(item) do -- 진짜 불이나 공용상자로 세지 않게
+				CollectionService:RemoveTag(item, tag)
+			end
+		end
+		model:PivotTo(CFrame.new())
+	end
+	samples.Parent = ReplicatedStorage
+end
+buildSamples()
 
 -- =========================================================================
 -- 짓기 / 철거
 -- =========================================================================
+-- 부품 수를 바꾸고, 더 지을 수 없으면 폴더의 속성 IsFull 로 알림 (BuildUI 가 미리 보여 줌)
+local function setPieceCount(count: number)
+	pieceCount = count
+	folder:SetAttribute("IsFull", count >= Config.MaxPieces)
+end
+
 -- 재료가 충분한지, 모자라면 처음으로 모자란 재료의 Id
 local function hasCost(player: Player, position: Vector3, cost: { any }): (boolean, string?)
 	local sources = BuildCatalog.GetSources(player, position)
@@ -382,7 +440,7 @@ end
 
 local function isNear(root: BasePart, frame: CFrame): boolean
 	local offset = root.Position - frame.Position
-	return Vector3.new(offset.X, 0, offset.Z).Magnitude <= BuildCatalog.Reach and math.abs(offset.Y) <= 18
+	return Vector3.new(offset.X, 0, offset.Z).Magnitude <= BuildCatalog.Reach and math.abs(offset.Y) <= BuildCatalog.LevelHeight + 7
 end
 
 -- 바닥을 놓은 자리에 서 있던 사람을 바닥 위로 올림
@@ -444,7 +502,7 @@ local function finish(player: Player, info: any, x: number, z: number, level: nu
 		paid = old.Paid
 		old.Model:Destroy()
 	else
-		pieceCount += 1
+		setPieceCount(pieceCount + 1)
 	end
 	-- 가방의 재료를 먼저 쓰고, 모자란 만큼 가까운 공용상자에서 꺼냄
 	local sources = BuildCatalog.GetSources(player, (getRoot(player) :: BasePart).Position)
@@ -572,16 +630,7 @@ local function checkRemove(player: Player, model: Instance): (any, BasePart?)
 		notify(player, "📦 공용상자를 비워야 철거할 수 있어요!", "#FCA5A5")
 		return nil, nil
 	end
-	pieces[piece.Key] = nil -- 없다고 치고 확인한 뒤 되돌림
-	local held
-	for _, other in pieces do
-		local info = BuildCatalog.ById[other.Kind]
-		if BuildCatalog.GetMissingSupport(pieces, info, other.X, other.Z, other.Level, other.Turn) then
-			held = info
-			break
-		end
-	end
-	pieces[piece.Key] = piece
+	local held = BuildCatalog.GetHeld(pieces, piece.Key)
 	if held then
 		notify(player, string.format("🏗️ %s을(를) 받치고 있어서 철거할 수 없어요!", held.Name), "#FCA5A5")
 		return nil, nil
@@ -642,7 +691,7 @@ function BuildService.Demolish(player: Player, model: any)
 		return
 	end
 	pieces[piece.Key] = nil
-	pieceCount -= 1
+	setPieceCount(pieceCount - 1)
 	model:Destroy()
 	refreshShapes(piece.X, piece.Z)
 	if piece.Kind == "Floor" or piece.Kind == "UpperFloor" then
@@ -680,7 +729,7 @@ function BuildService.Clear()
 	runId += 1
 	folder:ClearAllChildren()
 	table.clear(pieces)
-	pieceCount = 0
+	setPieceCount(0)
 end
 
 -- =========================================================================
@@ -727,8 +776,8 @@ function BuildService.GetRoom(position: Vector3): Room
 		return open
 	end
 	local height = position.Y - 3 - floor.Base
-	local startLevel = if height > 8 then 2 else 1
-	if height < -3 or height > 19 or not BuildCatalog.HasFloor(pieces, startX, startZ, startLevel) then
+	local startLevel = BuildCatalog.GetLevelAt(height)
+	if height < -3 or height > BuildCatalog.LevelHeight + 8 or not BuildCatalog.HasFloor(pieces, startX, startZ, startLevel) then
 		return open
 	end
 

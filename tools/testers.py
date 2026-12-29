@@ -70,27 +70,80 @@ def has_rod(view):
     return any(e["Id"].startswith("FishingRod") for key in ("Gear", "Bag") for e in as_list(view.get(key)))
 
 
-def get_actions(view):
-    """지금 고를 수 있는 행동. 내려놓기와 낚시는 할 수 있을 때만 (할 수 없을 때 되풀이하지 않게)"""
-    hidden = set()
+# 행동마다 고를 수 있는 target 이나 item. 적지 않은 행동은 아무것도 고르지 않아도 됨
+def get_choices(view, action):
+    """(답의 어느 칸인지, 고를 수 있는 값들). 정해진 것이 없는 행동이면 (None, [])"""
+    def ids(key, is_ok=lambda entry: True):
+        return [e["Id"] for e in as_list(view.get(key)) if is_ok(e)]
+
+    if action == "interact":  # 동료는 심폐소생술을 할 수 있을 때만
+        return "target", ids("Things") + ids("Mates", lambda e: "안에 interact" in (e.get("Note") or ""))
+    if action == "goto":
+        mission = ["mission"] if (view.get("Mission") or {}).get("TargetDistance") is not None else []
+        return "target", mission + [i for key in ("Things", "Fires", "Animals", "Trees", "Waters", "Mates") for i in ids(key)]
+    if action == "explore":
+        return "target", DIRECTIONS
+    if action == "use":
+        return "item", ids("Bag", lambda e: e.get("Use"))
+    if action == "craft":
+        return "item", ids("Recipes")
+    if action == "add_wood":
+        return "target", ids("Fires")
+    if action in ("rest", "cook"):
+        return "target", ids("Fires", lambda e: e.get("Note") == "타는 중")
+    if action == "chop":
+        return "target", ids("Trees")
+    if action in ("attack", "throw"):
+        return "target", ids("Animals")
+    if action == "fish":
+        return "target", ids("Waters")
+    return None, []
+
+
+def count_item(view, item):
+    return sum(e.get("Count", 0) for e in as_list(view.get("Bag")) if e["Id"] == item)
+
+
+def get_actions(view, blocked=None):
+    """지금 고를 수 있는 행동. 고를 것이나 재료가 없는 행동은 빼서, 할 수 없는 일을 되풀이하지 않게 함
+    blocked: 방금 잇달아 실패해서 이번에는 뺄 행동"""
+    hidden = {name for name in ACTIONS if get_choices(view, name)[0] and not get_choices(view, name)[1]}
+    if blocked:
+        hidden.add(blocked)
     if not view.get("Carrying"):
         hidden.add("put_down")
-    if view.get("Carrying") or not has_rod(view) or not as_list(view.get("Waters")):
+    if view.get("Carrying") or not has_rod(view):
         hidden.add("fish")
+    if not any(e.get("CanCook") for e in as_list(view.get("Bag"))):
+        hidden.add("cook")
+    if not count_item(view, "Wood"):
+        hidden |= {"add_wood", "make_fire"}
+    elif count_item(view, "Wood") < 2 and not any(e.get("Note") == "꺼짐" and e.get("Distance", 99) <= 10 for e in as_list(view.get("Fires"))):
+        hidden.add("make_fire")  # 새 모닥불은 나무토막 2개. 꺼진 불은 1개로도 다시 피울 수 있음
+    if not count_item(view, "Stone"):
+        hidden.add("throw")
+    if not any(e["Id"].startswith("Axe") for e in as_list(view.get("Gear"))):
+        hidden.add("chop")
+    if not view.get("Mission"):
+        hidden |= {"open_bag", "check_gear"}
     return {name: about for name, about in ACTIONS.items() if name not in hidden}
 
 
-def make_schema(view):
-    """지금 보이는 번호와 가진 아이템, 할 수 있는 행동만 답할 수 있게 함"""
+def make_schema(view, actions, only=None):
+    """지금 보이는 번호와 가진 아이템, 할 수 있는 행동만 답할 수 있게 함. only: 이 행동의 대상만 다시 물을 때"""
     targets = ["", *DIRECTIONS] + [e["Id"] for key in ("Things", "Fires", "Animals", "Trees", "Waters", "Mates") for e in as_list(view.get(key))]
     if (view.get("Mission") or {}).get("TargetDistance") is not None:
         targets.append("mission")
     items = {""} | {e["Id"] for key in ("Bag", "Recipes") for e in as_list(view.get(key))}
+    names, items = list(actions), sorted(items)
+    if only:
+        field, choices = get_choices(view, only)
+        names, targets, items = [only], choices if field == "target" else [""], choices if field == "item" else [""]
     properties = {
         "thought": {"type": "string", "maxLength": 90},
-        "action": {"type": "string", "enum": list(get_actions(view))},
+        "action": {"type": "string", "enum": names},
         "target": {"type": "string", "enum": targets},
-        "item": {"type": "string", "enum": sorted(items)},
+        "item": {"type": "string", "enum": items},
         "say": {"type": "string", "maxLength": 50},
         "issue": {"type": "string", "maxLength": 120},
     }
@@ -104,7 +157,7 @@ RULES = """너는 협동 생존 게임 "Frost Nights"의 테스터 {name}({role}
 - HP, 체온, 포만감, 기력은 모두 100이 가장 좋다. 체온 30 이하나 포만감 10 이하면 HP가 줄고, HP가 0이면 기절한다.
 - 체감온도가 0보다 낮으면 체온이 줄어든다. 타는 불 곁이나 집 안이 따뜻하다. 밤은 훨씬 춥다.
 - 불을 피우려면 나무토막이 필요하다. 나무 아래의 나뭇가지와 눈밭의 나무토막을 줍거나, 도끼로 나무를 벤다.
-- 낚싯대가 있으면 물이나 언 호수에서 낚시(fish)로 식량을 얻는다. 낚싯대는 나뭇가지와 천으로 만든다. 날생선은 불에 구워(cook) 먹는다.
+- 낚싯대가 있으면 물이나 언 호수에서 낚시(fish)로 식량을 얻는다. 낚싯대는 나뭇가지 3개와 건조한 힘줄끈 5개로 만들거나 보관함에서 찾는다. 날생선은 불에 구워(cook) 먹는다.
 - 골절은 부목, 출혈은 붕대, HP는 구급상자로 회복한다. 늑대와 곰은 위험하니 무기가 없으면 피한다.
 - 동료가 기절하면 60초 안에 가서 심폐소생술(interact)을 해야 한다. 가장 급한 일이다.
 
@@ -116,6 +169,7 @@ RULES = """너는 협동 생존 게임 "Frost Nights"의 테스터 {name}({role}
 - say: 동료에게 할 말이 있을 때만 짧게, 없으면 빈 문자열.
 - issue: 거의 항상 빈 문자열. 게임이 규칙이나 화면 안내와 다르게 움직인 것이 방금 결과에 뚜렷이 보일 때만 무엇을 했고 무엇이 잘못됐는지 한 문장으로 적는다.
   위의 행동 이름, 번호, 목록은 너를 움직이는 도구일 뿐 게임이 아니므로 그것에 대한 불평, 추측, 질문, 동료 이야기는 적지 않는다.
+- craft 는 "만들 수 있는 것"에 있는 것만 된다. 거기에 없으면 재료부터 모은다.
 - 방금 실패한 행동을 똑같이 되풀이하지 않는다. 임무가 있으면 임무의 할 일을 먼저 한다."""
 
 
@@ -154,6 +208,7 @@ class Memory:
         self.history = deque(maxlen=8)
         self.fails = 0
         self.fail_key = None
+        self.fail_action = None
         self.step = None
         self.step_at = 0
         self.is_reported = False
@@ -269,6 +324,7 @@ def remember(now, index, memory, view):
         key = (last.get("Action"), last.get("Text"))
         memory.fails = 0 if last.get("IsOk") else memory.fails + 1 if key == memory.fail_key else 1
         memory.fail_key = key
+        memory.fail_action = last.get("Action") if memory.fails >= 2 else None  # 두 번 잇달아 실패한 행동은 다음 판단에서 뺌
         if memory.fails == 4:
             now.write("issue", Tester=index, Source="반복 실패", Text=f"같은 행동이 4번 잇달아 실패: {last.get('Text')}", Position=view.get("Position"))
     mission = view.get("Mission")
@@ -302,7 +358,14 @@ def decide(view):
     remember(now, index, memory, view)
     started = time.time()
     try:
-        answer = ask_llm(tester, describe(view, memory, list(now.talks), tester["Name"]), make_schema(view), get_actions(view))
+        text, actions = describe(view, memory, list(now.talks), tester["Name"]), get_actions(view, memory.fail_action)
+        answer = ask_llm(tester, text, make_schema(view, actions), actions)
+        field, choices = get_choices(view, answer["action"])
+        if field and answer[field] not in choices and not (answer["action"] == "goto" and answer["target"] in DIRECTIONS):
+            # 행동과 맞지 않는 번호를 고름: 행동은 그대로 두고 대상만 다시 물음
+            action = answer["action"]
+            hint = f"\n{action} 을(를) 하기로 했다. {field} 은(는) 다음 중 하나다: {', '.join(choices)}"
+            answer = ask_llm(tester, text + hint, make_schema(view, actions, action), {action: ACTIONS[action]})
     except Exception as error:  # 시간 초과, 잘린 JSON, ollama 꺼짐
         now.write("log", Source="두뇌", Level="Error", Message=f"LLM 응답 실패 ({tester['Name']}): {error}")
         answer = fallback(view)

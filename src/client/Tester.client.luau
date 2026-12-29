@@ -165,6 +165,10 @@ local function isCliff(root: BasePart, to: Vector3): boolean
 		return false
 	end
 	cliffParams.FilterDescendantsInstances = { player.Character :: Model }
+	local floor = workspace:Raycast(root.Position, Vector3.new(0, -6, 0), cliffParams)
+	if floor and not floor.Instance:IsA("Terrain") then
+		return false -- 지붕이나 나무처럼 땅이 아닌 곳에 올라섰으면 사람처럼 뛰어내림 (아니면 갇힘)
+	end
 	return workspace:Raycast(root.Position + offset.Unit * 5 + Vector3.new(0, 3, 0), Vector3.new(0, -20, 0), cliffParams) == nil
 end
 
@@ -671,7 +675,9 @@ function ACTIONS.use(choice)
 	while player:GetAttribute("Using" .. slot) do
 		task.wait(0.2)
 	end
-	return true, item.Name .. " 사용: " .. getNotice("알림 없음")
+	local notice = getNotice("알림 없음")
+	local isUseless = string.find(notice, "지금은 치료할") or string.find(notice, "지금은 비타민이 충분") -- 쓸 필요가 없어서 쓰이지 않음
+	return not isUseless, item.Name .. " 사용: " .. notice
 end
 
 function ACTIONS.craft(choice)

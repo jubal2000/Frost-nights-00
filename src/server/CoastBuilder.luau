@@ -591,7 +591,7 @@ end
 
 -- 주거용 컨테이너 --------------------------------------------------------------
 -- 녹슬고 찌그러졌지만 안은 막혀 있어 따뜻함. 앞(-Z)에 문과 창문
-local HOME = V(20, 9, 9) -- 겉 크기
+local HOME = V(20, 10, 9) -- 겉 크기. 높이가 9.3 아래면 점프로 지붕에 올라서게 됨
 local HOME_COLORS = { Color3.fromRGB(140, 66, 48), Color3.fromRGB(58, 92, 112), Color3.fromRGB(86, 104, 74) }
 local function buildHome(frame: CFrame, index: number, parent: Instance)
 	local w, h, d = HOME.X, HOME.Y, HOME.Z
@@ -807,6 +807,7 @@ local homeRecords: { HomeRecord } = {}
 local folder = Instance.new("Folder")
 folder.Name = "Coast"
 CoastBuilder.HomeFootprint = HOME
+CoastBuilder.HomeBedSide = 5 -- 컨테이너의 왼쪽(-X) 벽에서 이층 침대가 차지하는 폭. 침대는 장식 파트라서 자리를 찾는 판정에 걸리지 않음 (LooseItems 가 피함)
 
 -- 컨테이너 하나를 놓음. 돌려주는 값: 번호
 function CoastBuilder.AddHome(frame: CFrame, style: number): number

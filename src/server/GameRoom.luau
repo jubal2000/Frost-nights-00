@@ -116,6 +116,11 @@ local function onPlayerAdded(player: Player)
 	end
 end
 
+-- 이 방의 멤버로 받아들인 사람인지 (자리가 없거나 밴되어 돌려보내는 사람은 아님)
+function GameRoom.IsMember(player: Player): boolean
+	return admitted[player] == true
+end
+
 -- 방장의 내보내기와 밴
 local function onRequest(player: Player, action: any, userId: any)
 	if action ~= "Kick" and action ~= "Ban" or not admitted[player] or player.UserId ~= workspace:GetAttribute("HostId") then

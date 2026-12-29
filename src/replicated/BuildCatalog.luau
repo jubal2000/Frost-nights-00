@@ -20,15 +20,18 @@ local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
 local BuildCatalog = {}
 
 local CELL = 12 -- 한 칸의 너비
-local WALL_HEIGHT = 10
-local LEVEL_HEIGHT = 11 -- 벽 10 + 천장 1
+local WALL_HEIGHT = 12.2 -- 바꾸면 벽·문·창문·계단·지붕의 모양이 모두 따라감
+local LEVEL_HEIGHT = WALL_HEIGHT + 1 -- 벽 + 천장 1
 BuildCatalog.Cell = CELL
+BuildCatalog.WallHeight = WALL_HEIGHT
 BuildCatalog.LevelHeight = LEVEL_HEIGHT
 BuildCatalog.ChestReach = 40 -- 공용상자에서 이 거리 안이면 상자의 재료로 지을 수 있음
 BuildCatalog.Reach = 26 -- 이보다 먼 곳에는 지을 수 없음
 local PLANE_DISTANCE = 50 -- 비행기에서 이만큼은 떨어져야 함
 local MAX_SLOPE = 5 -- 첫 바닥을 놓을 수 있는 땅의 높이 차이
-local MAX_DEPTH = 10 -- 이어 놓은 바닥이 땅에서 떨어질 수 있는 높이
+local MAX_DEPTH = 10 -- 바닥이 땅에서 떨어질 수 있는 높이
+local FLOOR_GAP = 0.4 -- 첫 바닥은 땅보다 이만큼 위에 놓임
+local SINK = 0.2 -- 이어 놓는 바닥보다 땅이 이만큼까지는 높아도 됨
 
 BuildCatalog.List = {
 	{ Id = "Floor", Name = "바닥", Icon = "🟫", Place = "Floor", Cost = { { "Wood", 3 } }, Seconds = 4 },
@@ -138,6 +141,11 @@ function BuildCatalog.GetKey(place: string, x: number, z: number, level: number,
 end
 local getKey = BuildCatalog.GetKey
 
+-- 1층 바닥에서 height 만큼 위에 발을 디딘 사람이 있는 층
+function BuildCatalog.GetLevelAt(height: number): number
+	return if height > LEVEL_HEIGHT - 3 then 2 else 1
+end
+
 -- 칸의 네 방향. Turn 0~3 순서로, 이웃 칸까지의 차이와 그 사이 벽의 위치
 local SIDES = {
 	{ X = 0, Z = -1, EdgeX = 0, EdgeZ = 0, EdgeTurn = 1 },
@@ -181,19 +189,23 @@ end
 local RAMP = math.sqrt(CELL ^ 2 + LEVEL_HEIGHT ^ 2)
 local RAMP_ANGLE = math.atan2(LEVEL_HEIGHT, CELL)
 BuildCatalog.RampAngle = RAMP_ANGLE
-local WALL = { { Vector3.new(CELL, WALL_HEIGHT, 0.9), CFrame.new(0, 5, 0), "Wall" } }
+BuildCatalog.RampLength = RAMP
+local DOOR_TOP = 8 -- 문의 높이. 벽이 높아져도 그대로이고 위의 벽이 길어짐
+local WINDOW_LOW = (WALL_HEIGHT - 4) / 2 - 0.5 -- 창문(4 x 4) 아래의 벽 높이. 앉거나 서서 내다보기 좋게 가운데보다 조금 낮음
+local WINDOW_HIGH = WALL_HEIGHT - 4 - WINDOW_LOW -- 창문 위의 벽 높이
+local WALL = { { Vector3.new(CELL, WALL_HEIGHT, 0.9), CFrame.new(0, WALL_HEIGHT / 2, 0), "Wall" } }
 local DOOR = {
-	{ Vector3.new(3.5, WALL_HEIGHT, 0.9), CFrame.new(-4.25, 5, 0), "Wall" },
-	{ Vector3.new(3.5, WALL_HEIGHT, 0.9), CFrame.new(4.25, 5, 0), "Wall" },
-	{ Vector3.new(5, 2, 0.9), CFrame.new(0, 9, 0), "Wall" },
-	{ Vector3.new(5, 8, 0.4), CFrame.new(0, 4, 0), "Door" },
+	{ Vector3.new(3.5, WALL_HEIGHT, 0.9), CFrame.new(-4.25, WALL_HEIGHT / 2, 0), "Wall" },
+	{ Vector3.new(3.5, WALL_HEIGHT, 0.9), CFrame.new(4.25, WALL_HEIGHT / 2, 0), "Wall" },
+	{ Vector3.new(5, WALL_HEIGHT - DOOR_TOP, 0.9), CFrame.new(0, (WALL_HEIGHT + DOOR_TOP) / 2, 0), "Wall" },
+	{ Vector3.new(5, DOOR_TOP, 0.4), CFrame.new(0, DOOR_TOP / 2, 0), "Door" },
 }
 local WINDOW = {
-	{ Vector3.new(CELL, 3, 0.9), CFrame.new(0, 1.5, 0), "Wall" },
-	{ Vector3.new(CELL, 3, 0.9), CFrame.new(0, 8.5, 0), "Wall" },
-	{ Vector3.new(4, 4, 0.9), CFrame.new(-4, 5, 0), "Wall" },
-	{ Vector3.new(4, 4, 0.9), CFrame.new(4, 5, 0), "Wall" },
-	{ Vector3.new(4, 4, 0.2), CFrame.new(0, 5, 0), "Glass" },
+	{ Vector3.new(CELL, WINDOW_LOW, 0.9), CFrame.new(0, WINDOW_LOW / 2, 0), "Wall" },
+	{ Vector3.new(CELL, WINDOW_HIGH, 0.9), CFrame.new(0, WALL_HEIGHT - WINDOW_HIGH / 2, 0), "Wall" },
+	{ Vector3.new(4, 4, 0.9), CFrame.new(-4, WINDOW_LOW + 2, 0), "Wall" },
+	{ Vector3.new(4, 4, 0.9), CFrame.new(4, WINDOW_LOW + 2, 0), "Wall" },
+	{ Vector3.new(4, 4, 0.2), CFrame.new(0, WINDOW_LOW + 2, 0), "Glass" },
 }
 local SLAB = { { Vector3.new(CELL, 1, CELL), CFrame.new(0, WALL_HEIGHT + 0.5, 0), "Slab" } }
 BuildCatalog.ChestFrame = CFrame.new(0, 0, -4) * CFrame.Angles(0, math.pi, 0) -- 칸 안의 공용상자 자리. 앞면이 칸 가운데를 향함
@@ -391,7 +403,84 @@ local function isOccupied(x: number, z: number, base: number): boolean
 	return #workspace:GetPartBoundsInBox(center, Vector3.new(CELL - 0.4, 10, CELL - 0.4), params) > 0
 end
 
--- 바닥을 놓을 높이. 이웃한 바닥이 있으면 그 높이에 맞춤. 놓을 수 없으면 nil 과 이유
+-- 칸의 땅 높이를 잠깐 기억해 둠 (미리보기가 둘레의 칸까지 1초에 10번씩 물어보기 때문)
+local RANGE_SECONDS = 1
+local ranges: { [string]: { High: number?, Low: number?, At: number } } = {}
+local rangesAt = 0 -- 기억한 것을 마지막으로 비운 때
+local function getRecentRange(x: number, z: number): (number?, number?)
+	local now = os.clock()
+	if now - rangesAt > 30 then -- 지나간 칸이 계속 쌓이지 않게 비움
+		ranges, rangesAt = {}, now
+	end
+	local key = x .. "|" .. z
+	local range = ranges[key]
+	if not range or now - range.At > RANGE_SECONDS then
+		local high, low = BuildCatalog.GetGroundRange(x, z)
+		range = { High = high, Low = low, At = now }
+		ranges[key] = range
+	end
+	return range.High, range.Low
+end
+
+-- 바닥 하나를 base 높이에 놓았을 때, 그 둘레의 칸 (x, z) 에도 같은 높이로 바닥을 이을 수 있는지
+-- 나무나 물건은 치울 수 있으므로 땅의 높이와 이미 지은 바닥만 봄
+local function canJoin(pieces: Pieces, x: number, z: number, base: number): boolean
+	local floor = pieces[getKey("Floor", x, z, 1, 0)]
+	if floor then
+		return math.abs(floor.Base - base) <= 0.05
+	end
+	local high, low = getRecentRange(x, z)
+	if not high or not low or high > base + SINK or low < base - MAX_DEPTH then
+		return false
+	end
+	for _, side in SIDES do -- 그 칸에 닿은 다른 바닥과 높이가 다르면 이을 수 없음
+		local other = pieces[getKey("Floor", x + side.X, z + side.Z, 1, 0)]
+		if other and math.abs(other.Base - base) > 0.05 then
+			return false
+		end
+	end
+	return true
+end
+
+-- 옆에 이어진 바닥이 없는 첫 바닥의 높이: 둘레 8칸 가운데 가장 많은 칸에 바닥을 이을 수 있는 높이. 같으면 낮은 쪽
+-- high, low: 이 칸의 가장 높은 땅과 가장 낮은 땅
+local function findFirstBase(pieces: Pieces, x: number, z: number, high: number, low: number): number
+	local bases = { high + FLOOR_GAP }
+	for dx = -2, 2 do
+		for dz = -2, 2 do
+			local floor = pieces[getKey("Floor", x + dx, z + dz, 1, 0)]
+			if floor then -- 가까이에 떨어져 있는 바닥: 사이를 이을 수 있게 같은 높이도 살펴봄
+				if floor.Base >= high - SINK then
+					table.insert(bases, floor.Base)
+				end
+			elseif math.abs(dx) <= 1 and math.abs(dz) <= 1 and (dx ~= 0 or dz ~= 0) then
+				local ground = getRecentRange(x + dx, z + dz)
+				if ground and ground > high then -- 둘레의 땅이 더 높으면 그 위로 올라오는 높이
+					table.insert(bases, ground + FLOOR_GAP)
+				end
+			end
+		end
+	end
+	local best, bestCount = bases[1], -1
+	for _, base in bases do
+		if low >= base - MAX_DEPTH then
+			local count = 0
+			for dx = -1, 1 do
+				for dz = -1, 1 do
+					if (dx ~= 0 or dz ~= 0) and canJoin(pieces, x + dx, z + dz, base) then
+						count += 1
+					end
+				end
+			end
+			if count > bestCount or (count == bestCount and base < best) then
+				best, bestCount = base, count
+			end
+		end
+	end
+	return best
+end
+
+-- 바닥을 놓을 높이. 이웃한 바닥이 있으면 그 높이에 맞추고, 없으면 둘레에 가장 많이 이을 수 있는 높이. 놓을 수 없으면 nil 과 이유
 local function findBase(pieces: Pieces, x: number, z: number): (number?, string?)
 	if Vector3.new((x + 0.5) * CELL, 0, (z + 0.5) * CELL).Magnitude < PLANE_DISTANCE then
 		return nil, "비행기와 너무 가까워요"
@@ -411,7 +500,7 @@ local function findBase(pieces: Pieces, x: number, z: number): (number?, string?
 		end
 	end
 	if base then
-		if high > base + 0.2 then
+		if high > base + SINK then
 			return nil, "땅이 옆 바닥보다 높아요"
 		elseif low < base - MAX_DEPTH then
 			return nil, "땅이 옆 바닥보다 너무 낮아요"
@@ -420,7 +509,7 @@ local function findBase(pieces: Pieces, x: number, z: number): (number?, string?
 		if high - low > MAX_SLOPE then
 			return nil, "땅이 너무 기울었어요"
 		end
-		base = high + 0.4
+		base = findFirstBase(pieces, x, z, high, low)
 	end
 	if isOccupied(x, z, base :: number) then
 		return nil, "나무나 물건이 자리를 막고 있어요"
@@ -468,6 +557,22 @@ function BuildCatalog.GetMissingSupport(pieces: Pieces, info: any, x: number, z:
 		return if isJoined then nil else "벽난로나 아래층 굴뚝 위에 이어야 해요"
 	end
 	return nil
+end
+
+-- key 의 부품을 철거하면 무너질 부품의 정보. 없으면 nil (철거해도 됨)
+function BuildCatalog.GetHeld(pieces: Pieces, key: string): any
+	local piece = pieces[key]
+	pieces[key] = nil -- 없다고 치고 확인한 뒤 되돌림
+	local held
+	for _, other in pieces do
+		local info = BuildCatalog.ById[other.Kind]
+		if BuildCatalog.GetMissingSupport(pieces, info, other.X, other.Z, other.Level, other.Turn) then
+			held = info
+			break
+		end
+	end
+	pieces[key] = piece
+	return held
 end
 
 -- 놓을 수 있는지. 돌려주는 값: 이유(놓을 수 있으면 nil), 1층 바닥 높이(모르면 nil), 다른 재료의 벽에서 바꿔 짓는 것인지

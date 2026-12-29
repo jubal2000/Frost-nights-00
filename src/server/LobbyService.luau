@@ -10,7 +10,7 @@
 -- 클라이언트 → 서버 (LobbyEvent): ("Hello"), ("Create", 설정), ("Edit", 설정), ("Join", 방 Id, 암호), ("Return"), ("Leave"), ("Ready", 준비했는지), ("StartNow"), ("Kick"/"Ban", UserId)
 --   ("Kick"/"Ban") 은 섬에서도 씀. 섬에서의 처리는 GameRoom
 --   설정: { Title, Max, Password }
--- 서버 → 클라이언트: ("State", 상태), ("Notice", 글), ("AskPassword", 방 Id)
+-- 서버 → 클라이언트: ("State", 상태), ("Notice", 글), ("AskPassword", 방 Id), ("Ranking", 인원별 랭킹. RecordService 가 보냄)
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -21,6 +21,7 @@ local TeleportService = game:GetService("TeleportService")
 local TextService = game:GetService("TextService")
 
 local Config = require(ServerScriptService:WaitForChild("GameConfig")).Lobby
+local RecordService = require(ServerScriptService:WaitForChild("RecordService"))
 local RoomBoard = require(ServerScriptService:WaitForChild("RoomBoard"))
 local TesterService = require(ServerScriptService:WaitForChild("TesterService"))
 local LobbyEvent = ReplicatedStorage:WaitForChild("LobbyEvent")
@@ -430,6 +431,7 @@ local handlers: { [string]: (Player, ...any) -> () } = {}
 
 function handlers.Hello(player: Player)
 	push(player, buildList())
+	RecordService.SendBoards(player)
 end
 
 function handlers.Create(player: Player, settings: any)
@@ -605,6 +607,7 @@ function LobbyService.WaitForStart()
 	for _, player in Players:GetPlayers() do
 		task.spawn(onPlayerAdded, player)
 	end
+	RecordService.StartBoards()
 	print("[LobbyService] 로비 시작")
 
 	local listedAt = -math.huge

@@ -5,6 +5,7 @@
 --   도망형(꿩, 토끼, 사슴, 순록): 사람이 다가오면 반대쪽으로 달아남
 --   늑대: 다가오면 근처 늑대를 부르고 위협. 거리 안에 10초 머물면 쫓아와 묾
 --   곰: 다가오면 위협. 10초 머물면 돌진. 돌진은 곧게 달려서 옆으로 피할 수 있음
+--   늑대와 곰은 전투가 끝나면 싸우던 곳에서 멀리 떠남 (GameConfig.Animals.Leave). 떠나는 동안은 맞지 않는 한 사람을 건드리지 않음
 --   동물끼리: 늑대(무리)와 곰은 배가 고프면 초식동물을 쫓아가 잡아먹고, 초식동물은 그들을 보면 달아남.
 --            사냥하거나 먹는 중에도 사람이 다가오면 위협이 먼저
 --   총소리: 넓은 범위의 동물이 모두(늑대와 곰도) 잠깐 반대쪽으로 달아남. 총에 맞은 늑대와 곰은 반격
@@ -39,13 +40,13 @@ export type Animal = {
 	Root: Part,
 	HP: number,
 	Dead: boolean,
-	Mode: string, -- Calm(평소) / Flee(도망) / Warn(위협) / Attack(공격) / Hunt(사냥) / Eat(먹기) / Scared(총소리에 놀라 도망)
+	Mode: string, -- Calm(평소) / Flee(도망) / Warn(위협) / Attack(공격) / Hunt(사냥) / Eat(먹기) / Scared(총소리에 놀라 도망) / Leave(전투를 마치고 떠남)
 	ModeSince: number,
 	Goal: Vector3?, -- 가고 있는 곳
 	RestUntil: number, -- 이때까지 멈춰 있음
 	FleeUntil: number,
 	ScaredFrom: Vector3?, -- 총소리가 난 곳
-	FledFrom: Vector3?, -- 피해서 달아난 사람이나 육식동물의 위치
+	FledFrom: Vector3?, -- 피해서 달아난 사람이나 육식동물의 위치. 늑대와 곰은 전투를 마친 곳
 	Target: Player?, -- 위협하거나 쫓는 사람
 	CalledUntil: number, -- 다른 늑대에게 불려서 멀리서 오는 중
 	CalmUntil: number, -- 포기한 뒤 이때까지는 다시 위협하지 않음
@@ -542,6 +543,37 @@ local function giveUp(animal: Animal, now: number, calmSeconds: number)
 	animal.CalmUntil = now + calmSeconds
 end
 
+-- 전투가 끝남: 상대가 있던 곳의 반대쪽으로 멀리 떠남
+local function leave(animal: Animal, now: number)
+	local character = animal.Target and animal.Target.Character
+	local body = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	giveUp(animal, now, 0)
+	setMode(animal, "Leave", now)
+	-- 거리는 싸우던 자리(동물이 있던 곳)부터 잼. 상대 쪽으로 1 스터드 옮긴 점에서 멀어지게 해서 상대의 반대쪽으로 떠남
+	local toward = if body then flat(body.Position - animal.Position) else Vector3.zero
+	animal.FledFrom = animal.Position + (if toward.Magnitude > 0.1 then toward.Unit else Vector3.zero)
+	animal.FleeUntil = now + Config.Leave.Seconds
+end
+
+local function updateLeave(animal: Animal, now: number)
+	local offset = flat(animal.Position - (animal.FledFrom or animal.Position))
+	if offset.Magnitude >= Config.Leave.Distance or now >= animal.FleeUntil then
+		giveUp(animal, now, 0)
+		return
+	end
+	local away = if offset.Magnitude > 0.1 then offset.Unit else randomDirection()
+	local goal = animal.Goal or animal.Position + CFrame.Angles(0, math.rad(math.random(-15, 15)), 0) * away * 60
+	animal.Goal = goal
+	local result = stepToward(animal, goal, Config.Kinds[animal.Kind].RunSpeed * Config.Leave.Speed)
+	if result == "Blocked" then
+		-- 바다나 집에 막히면 옆으로 비켜서 계속 멀어짐
+		local side = if math.random() < 0.5 then -1 else 1
+		animal.Goal = animal.Position + CFrame.Angles(0, math.rad(side * math.random(45, 100)), 0) * away * 60
+	elseif result == "Arrived" then
+		animal.Goal = nil
+	end
+end
+
 local function startWarn(animal: Animal, player: Player, now: number)
 	setMode(animal, "Warn", now)
 	animal.Target = player
@@ -699,10 +731,15 @@ local function updatePredator(animal: Animal, now: number)
 		return
 	end
 
+	if animal.Mode == "Leave" then
+		updateLeave(animal, now)
+		return
+	end
+
 	local target = animal.Target
 	local root = getRoot(target)
 	if not target or not root then
-		giveUp(animal, now, 3)
+		leave(animal, now) -- 상대가 기절함. 함께 위협하던 늑대도 같이 떠남
 		return
 	end
 	local distance = (root.Position - animal.Position).Magnitude
@@ -729,7 +766,7 @@ local function updatePredator(animal: Animal, now: number)
 
 	-- Attack
 	if distance > animal.GiveUpRange then
-		giveUp(animal, now, 4)
+		leave(animal, now) -- 상대가 달아남
 		return
 	end
 	if now < animal.RestUntil then
@@ -749,13 +786,13 @@ local function updatePredator(animal: Animal, now: number)
 			animal.Goal = nil
 			animal.RestUntil = now + config.Charge.Rest
 			if result == "Blocked" then
-				giveUp(animal, now, 8)
+				leave(animal, now)
 			end
 		end
 	else
 		if flat(root.Position - animal.Position).Magnitude > config.Reach * 0.7 then
 			if stepToward(animal, root.Position, config.RunSpeed) == "Blocked" then
-				giveUp(animal, now, 8) -- 비행기나 집 근처로 피한 사람은 쫓지 못함
+				leave(animal, now) -- 비행기나 집 근처로 피한 사람은 쫓지 못함
 				return
 			end
 		else

@@ -5,6 +5,7 @@
 --   낚싯대는 고른 미끼(속성 BaitChoice)의 그림과 남은 개수를 보여 줌
 --   총과 활은 오른쪽 아래에 남은 탄약·화살 수, 맨 아래에 내구도 막대. 손에 든 칸은 노란 테두리
 --   창문이나 가구를 두 손으로 들고 있으면 위에 안내가 나오고, G 를 다시 누르거나 칸을 누르면 바닥에 내려놓음
+--   건축하는 동안(속성 BuildMode)에는 감추고, 그 자리에 건축 창(BuildUI)이 나옴
 --   칸을 누르면 그 장비를 들거나 내림 (숫자 키 1~4 는 EquipmentUI 가 처리)
 
 local Players = game:GetService("Players")
@@ -51,6 +52,11 @@ local function fitScreen()
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScreen)
 fitScreen()
+
+-- 건축하는 동안에는 이 자리에 건축 창이 나오므로 감춤. 끝내면 다시 나옴
+player:GetAttributeChangedSignal("BuildMode"):Connect(function()
+	gui.Enabled = player:GetAttribute("BuildMode") ~= true
+end)
 
 local function addCorner(instance: Instance, radius: number)
 	local corner = Instance.new("UICorner")

@@ -4,6 +4,7 @@
 -- 내 캐릭터의 정면에 있는 사물 가운데 하나만 상호작용 안내가 나오게 함
 --   가깝고 정면에 있을수록 먼저 고름(점수가 가장 낮은 것). 한 사물에 안내가 여럿이면("열기"와 "들기") 함께 나옴
 --   오른쪽 클릭 메뉴를 연 사물(ClickTarget)이 닿는 거리에 있으면 방향과 상관없이 그것을 먼저 고름
+--   테이블 위나 침대 밑처럼 고른 사물과 겹쳐 있는 바닥의 아이템(Pickup)이 정면에 있으면, 사물보다 아이템을 먼저 고름
 --   벽이나 다른 사물에 막혔거나, 나와 사물 중 한쪽만 집 안에 있으면 고르지 않음 (Reach)
 --   고르지 않은 사물의 안내는 닿는 거리(MaxActivationDistance)를 내 화면에서만 0 으로 만듦
 --   그래서 버튼(PromptBar)과 노란 점(PromptDot)이 나오지 않고 키도 듣지 않음
@@ -25,6 +26,7 @@ local TOUCH_DISTANCE = 1.5 -- 바닥에 놓인 것은 이보다 가까우면 방
 local LOOK_STEPS = { 1, 2.5, 5, 9 } -- 몸 앞으로 이만큼씩 떨어진 점에서 사물을 찾음 (스터드)
 local ANGLE_WEIGHT = 4 -- 정면에서 FRONT_ANGLE 만큼 벗어난 것은 이만큼 더 먼 것으로 침 (스터드. 키우면 정면이 더 중요해짐)
 local KEEP_BONUS = 0.7 -- 이미 고른 사물은 이만큼 더 가까운 것으로 침 (둘 사이에서 깜박이지 않게)
+local OVERLAP_SIZE = 12 -- 이보다 큰 것(건물)은 그 안의 아이템과 겹친 것으로 치지 않음 (스터드)
 local CHECK_SECONDS = 0.05
 local PICKUP_WAIT = 1.5 -- 주운 것이 이 시간 안에 사라지지 않으면(가방이 가득 참) 이어서 줍기를 멈춤 (초)
 
@@ -94,6 +96,16 @@ local function isMySled(model: Model?): boolean
 	return model ~= nil and model:GetAttribute("Puller") == player.UserId
 end
 
+-- part 가 위에서 볼 때 model 의 자리 안에 있는지 (테이블 위, 침대 밑)
+local function isWithin(part: BasePart, model: Model): boolean
+	local center, size = model:GetBoundingBox()
+	local offset = center:PointToObjectSpace(part.Position)
+	if math.max(size.X, size.Z) > OVERLAP_SIZE then
+		return false
+	end
+	return math.abs(offset.X) <= size.X / 2 and math.abs(offset.Z) <= size.Z / 2
+end
+
 -- 닿는 거리 안의 사물 가운데 가장 가깝고 정면인 것 하나
 local function choose(root: BasePart): Instance?
 	local clicked = ClickTarget.Get()
@@ -105,6 +117,7 @@ local function choose(root: BasePart): Instance?
 		end
 	end
 	local best, bestScore = nil, math.huge
+	local pickups: { { Part: BasePart, Score: number } } = {} -- 정면에 있는 바닥의 아이템
 	local seen: { [Instance]: boolean } = {}
 	for prompt, range in ranges do
 		local part, model = getTarget(prompt)
@@ -120,8 +133,19 @@ local function choose(root: BasePart): Instance?
 		local angle, distance = measure(root, part, model)
 		if angle <= (if isChosen then KEEP_ANGLE else FRONT_ANGLE) then
 			local score = distance + angle / FRONT_ANGLE * ANGLE_WEIGHT - (if isChosen then KEEP_BONUS else 0)
+			if not model and part:GetAttribute("Pickup") then
+				table.insert(pickups, { Part = part, Score = score })
+			end
 			if score < bestScore and Reach.CanReach(root, target) then
 				best, bestScore = target, score
+			end
+		end
+	end
+	if best and best:IsA("Model") then -- 사물에 겹쳐 놓인 아이템은 사물보다 늘 멀게 재어지므로 따로 고름
+		local model, nearest = best, math.huge
+		for _, pickup in pickups do
+			if pickup.Score < nearest and isWithin(pickup.Part, model) and Reach.CanReach(root, pickup.Part) then
+				best, nearest = pickup.Part, pickup.Score
 			end
 		end
 	end

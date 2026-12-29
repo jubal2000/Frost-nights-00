@@ -299,9 +299,10 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 		showNotice(payload.Message, Color3.fromHex(payload.Color), 4)
 	elseif eventType == "RunOver" then
 		result.Text = string.format(
-			"😵 모두 쓰러졌습니다\n\n버틴 밤: %d%s\n최고 기록: %d",
+			"😵 모두 쓰러졌습니다\n\n버틴 밤: %d%s\n내 %d인 최고 기록: %d",
 			payload.Nights,
 			if payload.IsRecord then "  🏅 신기록!" else "",
+			payload.Size,
 			payload.Best
 		)
 	end

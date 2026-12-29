@@ -64,6 +64,11 @@ function StaminaService.Spend(player: Player, amount: number)
 	change(player, -amount * (if isStarving(player) then Config.StarvingCost else 1) * FoodEffects.Ease(player, "Stamina"))
 end
 
+-- 나무·궤짝·화강암·얼음을 제대로 쳤을 때. 휘두를 때 이미 Swing 만큼 썼으므로 LaborScale 배가 되게 나머지만 더 씀
+function StaminaService.SpendLabor(player: Player)
+	StaminaService.Spend(player, Config.Swing * (Config.LaborScale - 1))
+end
+
 -- 병(괴혈병)으로 줄어듦. 배고픔과 요리의 효과를 받지 않고 정한 만큼만
 function StaminaService.Drain(player: Player, amount: number)
 	change(player, -amount)
@@ -223,8 +228,8 @@ function StaminaService.SitByFire(player: Player, source: PVInstance)
 	start(player, "Fire", source, root, humanoid, CFrame.lookAt(center, center + look))
 end
 
--- 깨어 있는 플레이어마다 생존 계산 때 부름. isWorking: 짓거나 만드는 중인지
-function StaminaService.Update(player: Player, root: BasePart, isWorking: boolean, dt: number)
+-- 깨어 있는 플레이어마다 생존 계산 때 부름. isBuilding: 짓거나 철거하는 중인지(힘든 노동), isCrafting: 만드는 중인지
+function StaminaService.Update(player: Player, root: BasePart, isBuilding: boolean, isCrafting: boolean, dt: number)
 	local rest = rests[player]
 	if rest and (not rest.Source:IsDescendantOf(workspace) or (rest.Kind == "Fire" and rest.Source:GetAttribute("Lit") ~= true)) then
 		if rest.Kind == "Fire" then
@@ -243,7 +248,7 @@ function StaminaService.Update(player: Player, root: BasePart, isWorking: boolea
 		return
 	end
 
-	local cost = if isWorking then Config.WorkPerSecond else 0
+	local cost = if isBuilding then Config.WorkPerSecond * Config.LaborScale elseif isCrafting then Config.WorkPerSecond else 0
 	if player:GetAttribute("Aiming") then -- 총이나 활을 겨누고 있음 (MainGameServer 의 setAiming)
 		cost += Config.AimPerSecond
 	end

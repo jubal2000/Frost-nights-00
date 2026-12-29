@@ -20,13 +20,14 @@
 --                 HeldSlot(손에 든 장비 칸 "Gear1"~"Gear4", 없으면 ""), Aiming(총이나 활을 겨누는 중인지. 겨눌 때만 장비를 높이 듦, SwingMotion),
 --                 Carrying(두 손으로 든 창문이나 가구의 Id, 없으면 ""),
 --                 Fishing(낚시 상태 "Wait" 기다림, "Bite" 입질, 아니면 "")·FishSpot(찌의 위치), FancyBait(산 화려한 미끼의 개수)·BaitChoice(고른 미끼의 아이템 Id, 고르지 않았으면 ""),
---                 Pulling(썰매를 끄는 중인지),
+--                 Pulling(썰매를 끄는 중인지), InCave(동굴 안인지. 건축할 수 없음),
 --                 Equip_칸이름(장착한 것, 비었으면 "". 칸 목록은 EquipmentSlots)
 --                 Tutorial 로 시작하는 것(임무의 진행. 목록은 TutorialService 맨 위 주석),
 --                 Skill_스킬Id(레벨), SkillUses_스킬Id(다음 레벨까지 쌓은 횟수. 목록은 SkillCatalog)
+--                 Best_1 ~ Best_4(인원별 내 최고 기록. RecordService),
 --                 Recipe_제작법Id(배운 고급요리), Buff_종류·BuffUntil_종류(요리의 효과. FoodEffects),
 --   Workspace 속성: Weather·WeatherName·WeatherIcon·Wind·SnowAmount(WeatherService 가 공개),
---                   Phase("Day"/"Night"/"Over"), PhaseEndsAt, NightsSurvived, BestNights, Temperature, Blizzard
+--                   Phase("Day"/"Night"/"Over"), PhaseEndsAt, NightsSurvived, Temperature, Blizzard
 
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
@@ -43,6 +44,8 @@ local LobbyService = require(ServerScriptService:WaitForChild("LobbyService"))
 -- 가져온 옷·장비 모델은 고정되어 있지 않아서, 로비에서 기다리는 동안 떨어져 흩어지지 않게 가장 먼저 옮김
 require(ReplicatedStorage:WaitForChild("GearMeshes")).Collect()
 require(ServerScriptService:WaitForChild("TesterService")).Start() -- Studio 의 여러 명 테스트에서 로컬 LLM 테스터를 쓸 때만
+local RecordService = require(ServerScriptService:WaitForChild("RecordService"))
+RecordService.Setup() -- 저장된 내 기록 읽기 (로비에서도 보여 주므로 기다리기 전에)
 LobbyService.WaitForStart() -- 로비 서버이면 여기서 기다림. 아래의 섬은 방이 시작된 서버에서만 만듦
 require(ServerScriptService:WaitForChild("SettingsService")).Setup() -- 저장된 설정(저사양 모드)을 섬을 만들기 전에 먼저 읽음
 local WorldBuilder = require(ServerScriptService:WaitForChild("WorldBuilder"))
@@ -89,7 +92,6 @@ local TICK = 0.5 -- 생존 계산 주기 (초)
 local phase = "Day"
 local phaseStart, phaseLength = 0, GameConfig.Time.DaySeconds
 local nights = 0 -- 버틴 밤 수
-local bestNights = 0 -- 이 서버의 최고 기록
 
 WorldBuilder.Build()
 
@@ -1250,6 +1252,7 @@ local function hitIce(player: Player, slotId: string, item: any, durability: num
 	end
 	showEffect({ Kind = "Ice", Position = point, IsOpened = isOpened, ToolId = item.Kind, Player = player })
 	wearHeldItem(player, slotId, item, durability, GameConfig.Fishing.HoleWear)
+	StaminaService.SpendLabor(player)
 	if isOpened then
 		notify(player, "🎣 얼음 구멍이 뚫렸어요! 낚싯대를 들고 구멍을 클릭하세요. 여섯 시간이 지나면 다시 얼어요.", "#86EFAC")
 	end
@@ -1265,6 +1268,7 @@ local function mineGranite(player: Player, root: BasePart, slotId: string, item:
 	GameEvent:FireClient(player, "Face", { Position = point })
 	showEffect({ Kind = "Mine", Position = point, IsLoose = dropAt ~= nil, ToolId = item.Kind, Player = player })
 	wearHeldItem(player, slotId, item, durability, config.WearPerHit)
+	StaminaService.SpendLabor(player)
 	if dropAt then
 		WorldBuilder.PlaceItem("Granite", dropAt, onGather)
 		notify(player, if left > 0 then string.format("⛏️ 화강암이 떨어졌어요! 주우세요. (덩어리에 %d개 남음)", left) else "⛏️ 마지막 화강암이 떨어졌어요! 덩어리를 모두 캤어요.", "#86EFAC")
@@ -1311,6 +1315,7 @@ function swingTool(player: Player, tool: Tool)
 		GameEvent:FireClient(player, "Face", { Position = cratePoint })
 		showEffect({ Kind = "Chop", Position = cratePoint, From = root.Position, Player = player })
 		wearHeldItem(player, slotId, item, durability, config.WearPerHit)
+		StaminaService.SpendLabor(player)
 		if cans then
 			notify(player, string.format("📦 상자가 부서졌어요! 흩어진 통조림 %d개를 주우세요.", cans), "#86EFAC")
 		end
@@ -1325,6 +1330,7 @@ function swingTool(player: Player, tool: Tool)
 	GameEvent:FireClient(player, "Face", { Position = hitPoint })
 	showEffect({ Kind = "Chop", Position = hitPoint, From = root.Position, Player = player })
 	wearHeldItem(player, slotId, item, durability, config.WearPerHit)
+	StaminaService.SpendLabor(player)
 	if fellAt then
 		local wood = SkillCatalog.GetChopWood(config.WoodPerTree, level)
 		local branches = math.random(config.BranchesPerTree[1], config.BranchesPerTree[2])
@@ -2505,7 +2511,7 @@ local function resetPlayer(player: Player)
 	player:SetAttribute("HungerLoss", 0)
 	player:SetAttribute("RawMeatWarned", nil)
 	FoodEffects.Clear(player)
-	local isSkipped = TutorialService.IsSkipped() -- 시작 물건 없이 기본 옷(SkipClothes)과 임무에서 얻는 것만 가지고 시작
+	local isSkipped = TutorialService.IsSkipped() -- 시작 물건 없이 기본 옷(SkipClothes), 재료(SkipBundles)와 임무에서 얻는 것만 가지고 시작
 	local startAlways = if isSkipped then {} else GameConfig.Gear.StartAlways
 	local bagSlots = GameConfig.Inventory.Slots
 	for _, id in startAlways do
@@ -2545,7 +2551,7 @@ local function resetPlayer(player: Player)
 	for id, count in if isSkipped then {} elseif isTutorial then tutorialStart.Items else GameConfig.Inventory.Start do
 		Inventory.Add(player, id, count)
 	end
-	for _, bundle in if isTutorial or isSkipped then {} else GameConfig.Inventory.StartBundles do
+	for _, bundle in if isSkipped then GameConfig.Tutorial.SkipBundles elseif isTutorial then {} else GameConfig.Inventory.StartBundles do
 		for slot = 1, Inventory.GetCapacity(player) do
 			if Inventory.Read(player, slot) == "" then
 				Inventory.Write(player, slot, bundle[1], bundle[2])
@@ -2812,7 +2818,7 @@ local function updatePlayer(player: Player, dt: number, temperature: number)
 		return
 	end
 
-	StaminaService.Update(player, root, BuildService.IsBuilding(player) or (player:GetAttribute("CraftName") or "") ~= "", dt)
+	StaminaService.Update(player, root, BuildService.IsBuilding(player), (player:GetAttribute("CraftName") or "") ~= "", dt)
 
 	local houseIndex, houseWarmth = HouseBuilder.GetHouseAt(root.Position)
 	local room = BuildService.GetRoom(root.Position) -- 플레이어가 지은 방
@@ -2887,6 +2893,7 @@ local function updatePlayer(player: Player, dt: number, temperature: number)
 	player:SetAttribute("ColdLimit", coldLimit)
 	player:SetAttribute("Heated", heated)
 	player:SetAttribute("Sheltered", sheltered)
+	player:SetAttribute("InCave", inCave) -- 건축 화면이 동굴 안이라 못 짓는다고 미리 알려 줌
 	player:SetAttribute("Indoors", room.IsSheltered or homeWarmth ~= nil or (houseIndex ~= nil and HouseBuilder.GetAll()[houseIndex].IsWhole))
 	player:SetAttribute("HouseWarmth", houseWarmth)
 	player:SetAttribute("BedWarmth", bedWarmth)
@@ -2940,6 +2947,7 @@ end
 
 local function startRun()
 	nights = 0
+	RecordService.Reset()
 	RejoinService.Clear()
 	WeatherService.Reset()
 	WorldBuilder.ResetTrees()
@@ -2970,9 +2978,10 @@ end
 
 local function endRun()
 	setPhase("Over", GameConfig.Time.RestartDelay)
-	local isRecord = nights > bestNights
-	bestNights = math.max(bestNights, nights)
-	GameEvent:FireAllClients("RunOver", { Nights = nights, Best = bestNights, IsRecord = isRecord })
+	for _, player in Players:GetPlayers() do
+		local size, best, isRecord = RecordService.GetResult(player)
+		GameEvent:FireClient(player, "RunOver", { Nights = nights, Size = size, Best = best, IsRecord = isRecord })
+	end
 end
 
 -- 하늘의 밝기와 구름 (안개는 플레이어마다 화면에서 따로 그림: 클라이언트의 StormFX)
@@ -3040,6 +3049,7 @@ while true do
 		workspace:SetAttribute("PhaseEndsAt", workspace:GetServerTimeNow() + phaseLength - (now - phaseStart)) -- 시간이 멈춰 있던 만큼 시계를 다시 맞춤
 	end
 
+	RecordService.Join(members) -- 이번 판에 함께한 사람 (랭킹의 인원)
 	if phase == "Over" then
 		if now - phaseStart >= phaseLength then
 			startRun()
@@ -3074,6 +3084,7 @@ while true do
 				startNight()
 			else
 				nights += 1
+				RecordService.Survive(nights, members) -- 기록 저장
 				startDay()
 				notify(nil, string.format("🌅 %d번째 밤을 버텼어요! 하지만 더 추워집니다.", nights), "#FDE68A")
 			end
@@ -3083,5 +3094,4 @@ while true do
 	updateSky()
 	workspace:SetAttribute("Temperature", getTemperature())
 	workspace:SetAttribute("NightsSurvived", nights)
-	workspace:SetAttribute("BestNights", bestNights)
 end

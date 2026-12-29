@@ -91,10 +91,12 @@ end
 
 -- 방 안에서 가구·벽·난로에 막히지 않은 바닥을 찾음. 없으면 nil
 --   front: 방 앞쪽(-Z)으로 어디까지 놓을지 (부서진 집은 앞쪽에 눈이 쌓여 있어 묻힘), stove: 난로 (둘레에 장작이 있어 피함)
-local function findFloor(frame: CFrame, size: Vector3, front: number, stove: BasePart?): Vector3?
+--   left: 왼쪽(-X) 벽에서 비워 둘 폭 (컨테이너의 이층 침대)
+local function findFloor(frame: CFrame, size: Vector3, front: number, stove: BasePart?, left: number?): Vector3?
 	local halfX, back = size.X / 2 - 2, size.Z / 2 - 2
+	local minX = math.max(-halfX, -size.X / 2 + (left or 0) + CLEAR.X / 2)
 	for _ = 1, 24 do
-		local x = (math.random() * 2 - 1) * halfX
+		local x = minX + math.random() * (halfX - minX)
 		local z = front + math.random() * (back - front)
 		local spot = (frame * CFrame.new(x, FLOOR, z)).Position
 		if stove and ((stove.Position - spot) * Vector3.new(1, 0, 1)).Magnitude < 6.5 then
@@ -112,10 +114,10 @@ local function findFloor(frame: CFrame, size: Vector3, front: number, stove: Bas
 	return nil
 end
 
-local function fillFloor(frame: CFrame, size: Vector3, front: number, stove: BasePart?)
+local function fillFloor(frame: CFrame, size: Vector3, front: number, stove: BasePart?, left: number?)
 	local config = GameConfig.LooseItems
 	for _ = 1, math.random(config.Amount[1], config.Amount[2]) do
-		local spot = findFloor(frame, size, front, stove)
+		local spot = findFloor(frame, size, front, stove, left)
 		if spot then
 			local id = pickItem(config.Floor)
 			put(id, spot + Vector3.new(0, 0.5, 0))
@@ -143,7 +145,7 @@ function LooseItems.Fill()
 	for _, home in CoastBuilder.GetHomes() do
 		if not home.IsRemoved then
 			local size = CoastBuilder.HomeFootprint
-			fillFloor(home.Frame, size, 2 - size.Z / 2)
+			fillFloor(home.Frame, size, 2 - size.Z / 2, nil, CoastBuilder.HomeBedSide)
 		end
 	end
 end

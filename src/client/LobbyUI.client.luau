@@ -2,6 +2,7 @@
 -- 로컬 파일: src/client/LobbyUI.client.luau
 --
 -- 로비 화면 (표시와 요청만. 방의 상태와 시작은 서버의 LobbyService)
+--   랭킹: 인원별(4·3·2·1인) 버틴 밤 순위와 내 최고 기록 (보드는 RankBoard. 게임 중에는 RankingUI)
 --   방 목록 → 방 만들기(제목·최대 인원·암호) 또는 참여하기 → 방 안(OK·친구 초대·나가기, 방장은 방 설정·시작하기·내보내기·밴)
 --   Workspace 속성 LobbyOpen 이 켜져 있을 때만 나옴. 섬으로 떠나면 캐릭터가 생길 때까지 화면을 가리고 있다가 사라짐
 
@@ -12,6 +13,7 @@ local SocialService = game:GetService("SocialService")
 
 local player = Players.LocalPlayer
 local LobbyEvent = ReplicatedStorage:WaitForChild("LobbyEvent")
+local RankBoard = require(script.Parent:WaitForChild("RankBoard"))
 
 while not workspace:GetAttribute("LobbyOpen") do
 	workspace:GetAttributeChangedSignal("LobbyOpen"):Wait() -- 섬(게임 서버)에서는 켜지지 않으므로 아무것도 그리지 않음
@@ -105,7 +107,7 @@ local message = addText(backdrop, UDim2.new(0, 0, 1, -44), UDim2.new(1, 0, 0, 30
 local function addPage(): Frame
 	return make("Frame", panel, { Position = UDim2.fromOffset(20, 16), Size = UDim2.new(1, -40, 1, -32), BackgroundTransparency = 1, Visible = false })
 end
-local listPage, formPage, roomPage, passwordPage, movePage = addPage(), addPage(), addPage(), addPage(), addPage()
+local listPage, formPage, roomPage, passwordPage, movePage, rankPage = addPage(), addPage(), addPage(), addPage(), addPage(), addPage()
 
 -- 화면 아래에 잠깐 나오는 알림
 local messageCount = 0
@@ -127,6 +129,7 @@ local state: any = nil -- 서버가 보낸 마지막 상태
 local form: string? = nil -- 방 설정 화면을 여는 중이면 "Create" 또는 "Edit"
 local askedRoom: string? = nil -- 암호를 묻는 중인 방
 local formMax = 4
+local isRankOpen = false -- 랭킹 보드를 보는 중인지
 local refresh: () -> () -- 아래에서 정의
 
 -- 방 목록
@@ -143,6 +146,10 @@ end
 addButton(listPage, UDim2.new(1, -170, 0, 0), UDim2.fromOffset(170, 40), "➕ 방 만들기", GREEN, function()
 	openForm("Create")
 end)
+addButton(listPage, UDim2.new(1, -310, 0, 0), UDim2.fromOffset(130, 40), "🏆 랭킹", BLUE, function()
+	isRankOpen = true
+	refresh()
+end)
 local returnButton = addButton(listPage, UDim2.fromOffset(0, 52), UDim2.new(1, 0, 0, 40), "↩️ 하던 판으로 돌아가기", BLUE, function()
 	LobbyEvent:FireServer("Return")
 end)
@@ -152,6 +159,13 @@ local list = make("ScrollingFrame", listPage, {
 })
 make("UIListLayout", list, { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder })
 local emptyText = addText(listPage, UDim2.fromScale(0, 0.45), UDim2.new(1, 0, 0, 40), 17, "아직 방이 없어요. 새로 만들어 보세요!", GRAY, CENTER)
+
+-- 랭킹 보드
+local rankBoard = RankBoard.new(rankPage)
+addButton(rankPage, UDim2.new(1, -140, 0, 0), UDim2.fromOffset(140, 40), "↩️ 방 목록", DISABLED, function()
+	isRankOpen = false
+	refresh()
+end)
 
 -- 방 설정 (만들기와 바꾸기가 함께 씀)
 local formTitle = addText(formPage, UDim2.new(), UDim2.new(1, 0, 0, 40), 22, "", WHITE, LEFT)
@@ -365,8 +379,9 @@ function refresh()
 		elseif form then formPage
 		elseif state.Room then roomPage
 		elseif askedRoom then passwordPage
+		elseif isRankOpen then rankPage
 		else listPage
-	for _, other in { listPage, formPage, roomPage, passwordPage, movePage } do
+	for _, other in { listPage, formPage, roomPage, passwordPage, movePage, rankPage } do
 		other.Visible = other == page
 	end
 	if page == formPage then
@@ -375,6 +390,8 @@ function refresh()
 		drawRoom()
 	elseif page == listPage then
 		drawList()
+	elseif page == rankPage then
+		rankBoard.Refresh()
 	end
 end
 
@@ -386,7 +403,7 @@ local connection = LobbyEvent.OnClientEvent:Connect(function(kind, value)
 		local hadRoom, room = state and state.Room, value.Room
 		state = value
 		if room then
-			askedRoom = nil
+			askedRoom, isRankOpen = nil, false
 			if form == "Create" or form == "Edit" and not room.IsHost then
 				form = nil -- 방이 만들어졌거나 다른 방에 들어옴
 			end
@@ -394,6 +411,8 @@ local connection = LobbyEvent.OnClientEvent:Connect(function(kind, value)
 			form = nil
 		end
 		refresh()
+	elseif kind == "Ranking" then
+		rankBoard.SetRanking(value)
 	elseif kind == "Notice" then
 		showMessage(value)
 	elseif kind == "AskPassword" then
@@ -405,7 +424,7 @@ local connection = LobbyEvent.OnClientEvent:Connect(function(kind, value)
 end)
 
 -- 로비에서는 게임의 단축키(가방, 장비 창 등)가 뒤에서 열리지 않게 막음. 글자를 입력하는 동안에는 상관없음
-local KEYS = { "B", "C", "E", "F", "G", "K", "M", "P", "Q", "R", "V", "X", "One", "Two", "Three" }
+local KEYS = { "B", "C", "E", "F", "G", "K", "L", "M", "P", "Q", "R", "V", "X", "One", "Two", "Three" }
 local codes = {}
 for _, name in KEYS do
 	table.insert(codes, (Enum.KeyCode :: any)[name])
