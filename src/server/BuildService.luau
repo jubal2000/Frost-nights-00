@@ -18,6 +18,7 @@ local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
 local SwingMotions = require(ReplicatedStorage:WaitForChild("SwingMotions"))
 local ContainerBuilder = require(ServerScriptService:WaitForChild("ContainerBuilder"))
 local GameConfig = require(ServerScriptService:WaitForChild("GameConfig"))
+local CrystalShape = require(ServerScriptService:WaitForChild("CrystalShape"))
 local CampBuilder = require(ServerScriptService:WaitForChild("CampBuilder"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
 local PropService = require(ServerScriptService:WaitForChild("PropService"))
@@ -38,7 +39,7 @@ local folder = Instance.new("Folder")
 folder.Name = "Buildings"
 folder.Parent = workspace
 
-local pieces: { [string]: any } = {} -- BuildCatalog.Piece 에 Key, Model, Paid(쓴 재료), 벽난로는 Seconds·Kept·Ember·Prompt 를 더한 것
+local pieces: { [string]: any } = {} -- BuildCatalog.Piece 에 Key, Model, Paid(쓴 재료), 벽난로는 Seconds·Kept·Coal(남은 시간 가운데 석탄으로 타는 시간)·Ember·Prompt 를 더한 것
 local pieceCount = 0
 local jobs: { [Player]: { IsCancelled: boolean } } = {} -- 짓고 있는 작업
 local lastRemove: { [Player]: number } = {}
@@ -204,6 +205,25 @@ local function buildDoorRamp(frame: CFrame, piece: any, model: Model)
 	end
 end
 
+-- 벽 조명: 나무 받침에서 나온 팔 위에 수정 조각이 서 있음. frame: 벽에 닿는 자리이고 +Z 가 방 쪽
+local function buildLamp(frame: CFrame, model: Model)
+	local plate = makePart("Lamp", Vector3.new(0.9, 2, 0.24), frame * CFrame.new(0, 0, 0.12), DARK_WOOD, WOOD, model) -- 철거할 때 가리킬 수 있는 것은 이 판
+	plate.CanCollide = false
+	ShapeKit.Detail(Vector3.new(0.28, 0.28, 1.1), frame * CFrame.new(0, -0.55, 0.7), LOG_COLOR, WOOD, model)
+	ShapeKit.Detail(Vector3.new(0.2, 0.2, 0.95), frame * CFrame.new(0, -0.75, 0.5) * CFrame.Angles(math.rad(-40), 0, 0), LOG_COLOR, WOOD, model)
+	ShapeKit.Detail(Vector3.new(0.8, 0.22, 0.8), frame * CFrame.new(0, -0.35, 0.95), DARK_WOOD, WOOD, model)
+	local crystal = GameConfig.CaveCrystal
+	for _, pillar in { { 0.5, 1.5, 0, 0, 0 }, { 0.34, 0.95, -0.2, 0.08, 20 }, { 0.3, 0.8, 0.22, -0.06, -24 } } do
+		CrystalShape.AddPillar(pillar[1], pillar[2], frame * CFrame.new(pillar[3], -0.3, 0.95 + pillar[4]) * CFrame.Angles(0, 0, math.rad(pillar[5])), if pillar[1] > 0.4 then crystal.Color else crystal.DeepColor, model)
+	end
+	local light = Instance.new("PointLight")
+	light.Color = crystal.Color
+	light.Range, light.Brightness = GameConfig.WallLamp.Range, GameConfig.WallLamp.Brightness
+	local source = ShapeKit.Detail(Vector3.one * 0.2, frame * CFrame.new(0, 0.3, 1.8), crystal.Color, Enum.Material.Neon, model) -- 빛이 벽에 묻히지 않게 조금 앞에서
+	source.Transparency = 1
+	light.Parent = source
+end
+
 -- 지붕과 굴뚝: 이웃에 맞춘 모양을 Shape 폴더에 그림. 모양이 그대로면 아무것도 하지 않음
 local function drawShape(piece: any)
 	local info = BuildCatalog.ById[piece.Kind]
@@ -268,6 +288,7 @@ local function setFireplace(piece: any, seconds: number)
 	local lit, wasLit = seconds > 0, piece.Model:GetAttribute("Lit")
 	piece.Seconds = seconds
 	piece.Model:SetAttribute("BurnSeconds", math.ceil(seconds)) -- 불 메뉴에 나오는 남은 시간
+	piece.Model:SetAttribute("IsCoal", lit and piece.Coal > 0)
 	piece.Prompt.ObjectText = if lit then string.format("벽난로 (%d초 남음)", math.ceil(seconds)) else "꺼진 벽난로"
 	if lit then
 		CampBuilder.ShrinkFlame(piece.Ember, seconds, FLAME_SIZE, LIGHT_RANGE)
@@ -308,7 +329,7 @@ local function buildFireplace(frame: CFrame, piece: any, model: Model)
 	light.Parent = ember
 	piece.Ember = ember
 	piece.Prompt = addPrompt(ember, "불 다루기", "꺼진 벽난로") -- 메뉴는 클라이언트의 FireMenu 가 띄움
-	piece.Kept = 0
+	piece.Kept, piece.Coal = 0, 0
 	model:SetAttribute("FireName", "벽난로")
 	CollectionService:AddTag(model, "FireSource")
 	setFireplace(piece, 0)
@@ -340,6 +361,8 @@ local function buildModel(info: any, piece: any, parent: Instance?): Model
 		elseif role == "Wall" then
 			makePart("Wall", size, frame * at, wallColor, wallMaterial, model)
 			decorateWall(frame, size, at, material, model)
+		elseif role == "Lamp" then
+			buildLamp(frame * BuildCatalog.LampFrame, model)
 		elseif role == "Hearth" then
 			makePart(role, size, frame * at, STONE_COLOR, STONE, model)
 		elseif role == "Chest" then
@@ -484,7 +507,7 @@ local function validate(player: Player, info: any, x: number, z: number, level: 
 	local cost = BuildCatalog.GetCost(info, SkillCatalog.GetLevel(player, "Build"), isUpgrade)
 	local isEnough, missing = hasCost(player, root.Position, cost)
 	if not isEnough then
-		notify(player, if missing == "Window" then "🪟 가까운 공용상자에 창문이 없어요! 부서진 집에서 떼어 와 넣으세요." else "🧺 가방과 가까운 공용상자에 재료가 모자라요!", "#FCA5A5")
+		notify(player, if missing == "Window" then "🪟 가까운 공용상자에 창문이 없어요! 부서진 집에서 떼어 와 넣으세요." elseif missing == "WallLamp" then "💡 벽 조명이 없어요! 제작 창에서 수정 조각으로 만드세요." else "🧺 가방과 가까운 공용상자에 재료가 모자라요!", "#FCA5A5")
 		return nil, 0, false
 	end
 	return cost, base, isUpgrade
@@ -560,7 +583,7 @@ function BuildService.Request(player: Player, kind: any, x: any, z: any, level: 
 		return
 	end
 	local isOneLevel = info.Place == "Floor" or info.Id == "Stairs" or info.Id == "UpperFloor"
-	if not isWhole(level, 1, if isOneLevel then 1 else 2) or not isWhole(turn, 0, if info.Place == "Edge" then 1 elseif info.Place == "Inside" or info.Place == "Storage" or info.Place == "Chimney" then 3 else 0) then
+	if not isWhole(level, 1, if isOneLevel then 1 else 2) or not isWhole(turn, 0, if info.Place == "Edge" then 1 elseif info.Place == "Inside" or info.Place == "Lamp" or info.Place == "Storage" or info.Place == "Chimney" then 3 else 0) then
 		return
 	end
 	local cost, base = validate(player, info, x, z, level, turn)
@@ -629,6 +652,16 @@ local function checkRemove(player: Player, model: Instance): (any, BasePart?)
 	if piece.Chest and Inventory.CountAll(piece.Chest) > 0 then
 		notify(player, "📦 공용상자를 비워야 철거할 수 있어요!", "#FCA5A5")
 		return nil, nil
+	end
+	if BuildCatalog.ById[piece.Kind].IsLamp then
+		local room = 0
+		for _, source in BuildCatalog.GetSources(player, root.Position) do
+			room += Inventory.GetRoom(source, piece.Kind)
+		end
+		if room <= 0 then
+			notify(player, "🎒 가방에 벽 조명을 넣을 자리가 없어요!", "#FCA5A5")
+			return nil, nil
+		end
 	end
 	local held = BuildCatalog.GetHeld(pieces, piece.Key)
 	if held then
@@ -700,18 +733,18 @@ function BuildService.Demolish(player: Player, model: any)
 	onUseTool(player)
 	local parts = {}
 	for id, count in piece.Paid do
-		if Inventory.Items[id].IsProp then -- 창문은 그대로 돌려받음: 가까운 공용상자에, 자리가 없으면 앞 바닥에
-			local isStored = false
+		if Inventory.Items[id].IsProp or BuildCatalog.ById[piece.Kind].IsLamp then -- 창문과 벽 조명은 그대로 돌려받음: 가방이나 가까운 공용상자에, 창문은 자리가 없으면 앞 바닥에
+			local storedIn: string? = nil
 			for _, source in BuildCatalog.GetSources(player, root.Position) do
-				if not isStored and Inventory.GetRoom(source, id) > 0 then
+				if not storedIn and Inventory.GetRoom(source, id) > 0 then
 					Inventory.Add(source, id, 1)
-					isStored = true
+					storedIn = if source == player then "가방" else "공용상자"
 				end
 			end
-			if not isStored then
+			if not storedIn then
 				PropService.Place(id, root.CFrame)
 			end
-			table.insert(parts, string.format("%s (%s)", Inventory.Items[id].Name, if isStored then "공용상자" else "바닥"))
+			table.insert(parts, string.format("%s (%s)", Inventory.Items[id].Name, storedIn or "바닥"))
 			continue
 		end
 		local back = math.min(math.floor(count * Config.RefundRatio + 0.001), Inventory.GetRoom(player, id))
@@ -755,21 +788,26 @@ export type Room = {
 	Warmth: number, -- 사방이 막혔을 때의 온도 상승
 	IsSheltered: boolean, -- 사방이 막히고 머리 위도 덮였는지
 	IsHeated: boolean, -- 벽난로로 따뜻한지
+	Heat: number, -- 벽난로의 열기. 없으면 0, 나무토막이 타면 1, 석탄이 타면 GameConfig.Fuels 의 Heat
 }
-local NO_ROOM: Room = { Warmth = 0, IsSheltered = false, IsHeated = false }
+local NO_ROOM: Room = { Warmth = 0, IsSheltered = false, IsHeated = false, Heat = 0 }
+
+local function getPieceHeat(piece: any): number
+	return if not piece.Seconds or piece.Seconds <= 0 then 0 elseif piece.Coal > 0 then GameConfig.Fuels.Coal.Heat else 1
+end
 
 -- position 이 있는 방: 벽이 없는 쪽으로 이어진 칸을 모두 따라가서, 바닥 끝까지 벽으로 막혔는지 확인
 function BuildService.GetRoom(position: Vector3): Room
 	if pieceCount == 0 then
 		return NO_ROOM
 	end
-	local isHeated = false
+	local heat = 0
 	for _, piece in pieces do
 		if piece.Seconds and piece.Seconds > 0 and (piece.Ember.Position - position).Magnitude <= Config.FireRadius * CampBuilder.GetHeatScale(piece.Seconds) then
-			isHeated = true
+			heat = math.max(heat, getPieceHeat(piece))
 		end
 	end
-	local open: Room = { Warmth = 0, IsSheltered = false, IsHeated = isHeated }
+	local open: Room = { Warmth = 0, IsSheltered = false, IsHeated = heat > 0, Heat = heat }
 	local startX, startZ = BuildCatalog.GetCellAt(position)
 	local floor = pieces[BuildCatalog.GetKey("Floor", startX, startZ, 1, 0)]
 	if not floor then
@@ -797,7 +835,7 @@ function BuildService.GetRoom(position: Vector3): Room
 			table.insert(waiting, { x, z, level })
 		end
 	end
-	local isAllStone, isAllGranite, isLit = true, true, false
+	local isAllStone, isAllGranite = true, true
 	while #waiting > 0 do
 		local cell = table.remove(waiting) :: { number }
 		local x, z, level = cell[1], cell[2], cell[3]
@@ -816,38 +854,42 @@ function BuildService.GetRoom(position: Vector3): Room
 			visit(x, z, 3 - level) -- 계단으로 이어진 위층과 아래층은 한 방
 		end
 		local inside = get("Inside", x, z, level)
-		isLit = isLit or (inside ~= nil and inside.Seconds ~= nil and inside.Seconds > 0)
+		heat = math.max(heat, if inside then getPieceHeat(inside) else 0)
 	end
 	local isRoofed = get("Top", startX, startZ, startLevel) ~= nil or (startLevel == 1 and hasStairs(startX, startZ) and get("Top", startX, startZ, 2) ~= nil)
 	return {
 		Warmth = if isAllGranite then Config.GraniteWarmth elseif isAllStone then Config.StoneWarmth else Config.WoodWarmth,
 		IsSheltered = isRoofed,
-		IsHeated = isHeated or isLit,
+		IsHeated = heat > 0,
+		Heat = heat,
 	}
 end
 
 -- =========================================================================
 -- 벽난로
 -- =========================================================================
-local function feed(piece: any, player: Player)
-	if Inventory.Count(player, "Wood") <= 0 then
-		notify(player, "🪵 넣을 나무토막이 없어요. 설원에서 모아 오세요!", "#FCA5A5")
+local function feed(piece: any, player: Player, fuelId: string)
+	local fuel = GameConfig.Fuels[fuelId]
+	if Inventory.Count(player, fuelId) <= 0 then
+		notify(player, string.format("%s 넣을 %s이 없어요. %s 모아 오세요!", fuel.Icon, fuel.Name, fuel.Where), "#FCA5A5")
 		return
 	end
 	if not BuildCatalog.GetVent(pieces, piece) then
 		notify(player, "💨 연기가 빠질 곳이 없어요! 벽난로 위로 굴뚝을 지붕 밖까지 층마다 이어 주세요.", "#FCA5A5")
 		return
 	end
-	local seconds = piece.Seconds + Config.SecondsPerWood
+	local added = Config.SecondsPerWood * fuel.Burn
+	local seconds = piece.Seconds + added
 	if piece.Seconds <= 0 then
 		seconds = math.min(Config.MaxSeconds, seconds + piece.Kept) -- 껐던 벽난로는 남은 시간부터 이어서
 	end
 	if seconds > Config.MaxSeconds then
-		notify(player, "🔥 벽난로에 나무토막이 충분해요!", "#FDBA74")
+		notify(player, "🔥 벽난로에 땔감이 충분해요!", "#FDBA74")
 		return
 	end
 	piece.Kept = 0
-	Inventory.Remove(player, "Wood", 1)
+	piece.Coal = math.min(seconds, piece.Coal + (if fuelId == "Coal" then added else 0))
+	Inventory.Remove(player, fuelId, 1)
 	setFireplace(piece, seconds)
 end
 
@@ -859,8 +901,8 @@ function BuildService.GetFireHandle(player: Player, source: Instance): any
 	end
 	return {
 		IsLit = piece.Seconds > 0,
-		AddWood = function()
-			feed(piece, player)
+		AddFuel = function(fuelId: string)
+			feed(piece, player, fuelId)
 		end,
 		Light = function() end, -- 집의 난로와 달리 나무토막을 넣으면 바로 탐
 		SpendWood = function()
@@ -882,6 +924,7 @@ function BuildService.Step(dt: number)
 	for _, piece in pieces do
 		if piece.Seconds and piece.Seconds > 0 then
 			if BuildCatalog.GetVent(pieces, piece) then
+				piece.Coal = math.clamp(piece.Coal - dt, 0, math.max(0, piece.Seconds - dt)) -- 석탄부터 탐
 				setFireplace(piece, math.max(0, piece.Seconds - dt))
 			else
 				piece.Kept = piece.Seconds -- 굴뚝이 끊기면 꺼짐. 남은 불은 다시 이었을 때 이어서 탐

@@ -590,6 +590,16 @@ function HouseBuilder.SetKept(index: number, seconds: number)
 	updateIgniteWood(index)
 end
 
+-- 난로의 남은 시간 가운데 석탄으로 타는 시간 (초). 석탄부터 탐
+function HouseBuilder.GetCoal(index: number): number
+	return houses[index].Coal
+end
+
+function HouseBuilder.SetCoal(index: number, seconds: number)
+	houses[index].Coal = math.max(0, seconds)
+	houses[index].Stove:SetAttribute("IsCoal", seconds > 0) -- 불 메뉴의 표시
+end
+
 -- 난로에 남은 시간(초)을 알려 주면 불·창문·등불과 안내 글자를 맞춤. 0 이면 꺼짐
 function HouseBuilder.SetStove(index: number, seconds: number)
 	local house = houses[index]
@@ -641,6 +651,7 @@ local function register(stove: BasePart, glowing: { BasePart }, frame: CFrame, s
 		Model = model,
 		IsRemoved = false,
 		Kept = 0,
+		Coal = 0,
 	}
 	HouseBuilder.SetStove(index, 0) -- 처음에는 꺼진 상태
 end

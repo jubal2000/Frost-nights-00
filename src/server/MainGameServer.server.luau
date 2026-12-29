@@ -20,7 +20,7 @@
 --                 HeldSlot(손에 든 장비 칸 "Gear1"~"Gear4", 없으면 ""), Aiming(총이나 활을 겨누는 중인지. 겨눌 때만 장비를 높이 듦, SwingMotion),
 --                 Carrying(두 손으로 든 창문이나 가구의 Id, 없으면 ""),
 --                 Fishing(낚시 상태 "Wait" 기다림, "Bite" 입질, 아니면 "")·FishSpot(찌의 위치), FancyBait(산 화려한 미끼의 개수)·BaitChoice(고른 미끼의 아이템 Id, 고르지 않았으면 ""),
---                 Pulling(썰매를 끄는 중인지), InCave(동굴 안인지. 건축할 수 없음),
+--                 Pulling(썰매를 끄는 중인지), InCave(동굴 안인지. 건축할 수 없음), CaveDark(동굴 안쪽의 어두운 정도 0~1. 그리는 것은 StormFX),
 --                 Equip_칸이름(장착한 것, 비었으면 "". 칸 목록은 EquipmentSlots)
 --                 Tutorial 로 시작하는 것(임무의 진행. 목록은 TutorialService 맨 위 주석),
 --                 Skill_스킬Id(레벨), SkillUses_스킬Id(다음 레벨까지 쌓은 횟수. 목록은 SkillCatalog)
@@ -66,6 +66,7 @@ local BaitService = require(ServerScriptService:WaitForChild("BaitService"))
 local ChestLoot = require(ServerScriptService:WaitForChild("ChestLoot"))
 local FishingService = require(ServerScriptService:WaitForChild("FishingService"))
 local FieldService = require(ServerScriptService:WaitForChild("FieldService"))
+local FacilityService = require(ServerScriptService:WaitForChild("FacilityService"))
 local GraniteService = require(ServerScriptService:WaitForChild("GraniteService"))
 local LandscapeBuilder = require(ServerScriptService:WaitForChild("LandscapeBuilder"))
 local DryingService = require(ServerScriptService:WaitForChild("DryingService"))
@@ -1275,6 +1276,25 @@ local function mineGranite(player: Player, root: BasePart, slotId: string, item:
 	end
 end
 
+-- 곡괭이나 망치로 앞의 수정 광석을 침. 앞에 없으면 false
+local function hitCrystal(player: Player, root: BasePart, slotId: string, item: any, durability: number): boolean
+	local config = GameConfig.CaveCrystal
+	local point, brokenAt = FacilityService.HitCrystal(root.CFrame, math.max(1, math.round(config.Hits / item.Work)))
+	if not point then
+		return false
+	end
+	GameEvent:FireClient(player, "Face", { Position = point })
+	showEffect({ Kind = "Mine", Position = point, IsLoose = brokenAt ~= nil, Color = config.Color, ToolId = item.Kind, Player = player })
+	wearHeldItem(player, slotId, item, durability, config.WearPerHit)
+	StaminaService.SpendLabor(player)
+	if brokenAt then
+		local toward = (root.Position - brokenAt) * Vector3.new(1, 0, 1)
+		WorldBuilder.PlaceItem("CrystalShard", GraniteService.FindDrop(brokenAt, if toward.Magnitude > 0.1 then toward.Unit else Vector3.xAxis), onGather)
+		notify(player, "💎 수정이 깨졌어요! 떨어진 수정 조각을 주우세요. 제작 창에서 벽 조명을 만들 수 있어요.", "#86EFAC")
+	end
+	return true
+end
+
 -- 휘두르기: 앞의 동물을 때리고, 동물이 없으면 도끼는 나무를 벰. 벨 것도 없으면 도끼와 망치는 얼음을 침. 사람에게는 효과가 없음
 function swingTool(player: Player, tool: Tool)
 	if tool.Parent ~= player.Character then
@@ -1299,6 +1319,9 @@ function swingTool(player: Player, tool: Tool)
 		GameEvent:FireClient(player, "Face", { Position = animal.Position })
 		showEffect({ Kind = "Hit", Position = animal.Position + Vector3.new(0, animal.Height, 0), ToolId = item.Kind, From = root.Position, Player = player })
 		hitAnimal(player, animal, item.Attack, root.Position, item.Kind)
+		return
+	end
+	if (item.MinesRock or item.Kind == BuildCatalog.Tool) and hitCrystal(player, root, slotId, item, durability) then
 		return
 	end
 	if item.MinesRock then
@@ -1835,7 +1858,7 @@ local function readRecipe(player: Player, slot: number, item: any)
 end
 
 -- 나무토막과 성냥은 가까이 있는 불에, 치료 도구는 내 부상에, 구급상자는 내 HP 에, 피로회복제는 내 기력에 씀
-local onFeedStove: (Player, number) -> () -- 아래에서 정의
+local onFeedStove: (Player, number, string) -> () -- 아래에서 정의
 local useSkill: (Player, any, any?) -> () -- 아래에서 정의
 local stoveSeconds: { number } = {} -- 집 번호 → 난로가 더 탈 시간 (초)
 local function useItem(player: Player, slot: any, id: any)
@@ -1869,12 +1892,12 @@ local function useItem(player: Player, slot: any, id: any)
 		if not CampBuilder.RelightNear(player, root.Position, GameConfig.Inventory.UseDistance) then
 			notify(player, "🔥 가까이에 나무토막이 남은 꺼진 모닥불이 없어요!", "#CBD5E1")
 		end
-	elseif item.Id == "Wood" then
+	elseif GameConfig.Fuels[item.Id] then
 		local house = HouseBuilder.GetHouseAt(root.Position)
 		if house then
-			onFeedStove(player, house)
+			onFeedStove(player, house, item.Id)
 		else
-			notify(player, "🪵 난로가 있는 집 안에서 쓸 수 있어요! 모닥불에는 불을 눌러 넣으세요.", "#CBD5E1")
+			notify(player, "🔥 난로가 있는 집 안에서 쓸 수 있어요! 모닥불에는 불을 눌러 넣으세요.", "#CBD5E1")
 		end
 	end
 end
@@ -1969,15 +1992,15 @@ local function cookAll(player: Player)
 end
 
 -- 메뉴에서 고른 불을 다루는 방법. 난로, 벽난로, 작은 모닥불이 서로 다르게 저장되어 있어서 같은 모양으로 맞춤
---   SpendWood: 나무토막 1개만큼 줄임. 그러면 꺼질 만큼 약하면 줄이지 않고 false
-type FireHandle = { IsLit: boolean, AddWood: () -> (), Light: () -> (), SpendWood: () -> boolean, PutOut: () -> () }
+--   AddFuel: 연료(GameConfig.Fuels 의 이름) 하나를 넣음, SpendWood: 나무토막 1개만큼 줄임. 그러면 꺼질 만큼 약하면 줄이지 않고 false
+type FireHandle = { IsLit: boolean, AddFuel: (string) -> (), Light: () -> (), SpendWood: () -> boolean, PutOut: () -> () }
 local function getFireHandle(player: Player, source: Instance): FireHandle?
 	local index = HouseBuilder.GetStoveIndex(source)
 	if index then
 		return {
 			IsLit = stoveSeconds[index] > 0,
-			AddWood = function()
-				onFeedStove(player, index)
+			AddFuel = function(fuelId)
+				onFeedStove(player, index, fuelId)
 			end,
 			Light = function() end, -- 난로는 성냥이 아니라 불피우기로 피움
 			Ignite = function()
@@ -2010,19 +2033,21 @@ local function getFireHandle(player: Player, source: Instance): FireHandle?
 	local config = GameConfig.Camp.Fire
 	return {
 		IsLit = camp.Lit,
-		AddWood = function()
-			if Inventory.Count(player, "Wood") <= 0 then
-				notify(player, "🪵 넣을 나무토막이 없어요. 설원에서 모아 오세요!", "#FCA5A5")
-			elseif CampBuilder.GetSeconds(camp) + config.SecondsPerWood > config.MaxSeconds and not (camp.Lit and TutorialService.CanOverfeed(player)) then
-				notify(player, "🔥 나무토막이 충분해요!", "#FDBA74")
+		AddFuel = function(fuelId)
+			local fuel = GameConfig.Fuels[fuelId]
+			local added = config.SecondsPerWood * fuel.Burn
+			if Inventory.Count(player, fuelId) <= 0 then
+				notify(player, string.format("%s 넣을 %s이 없어요. %s 모아 오세요!", fuel.Icon, fuel.Name, fuel.Where), "#FCA5A5")
+			elseif CampBuilder.GetSeconds(camp) + added > config.MaxSeconds and not (camp.Lit and TutorialService.CanOverfeed(player)) then
+				notify(player, "🔥 땔감이 충분해요!", "#FDBA74")
 			else
-				Inventory.Remove(player, "Wood", 1)
-				CampBuilder.AddSeconds(camp, config.SecondsPerWood)
+				Inventory.Remove(player, fuelId, 1)
+				CampBuilder.AddSeconds(camp, added, fuelId == "Coal")
 				if camp.Lit then
-					notify(player, string.format("🪵 나무토막을 넣었어요! %d초 더 탈 수 있어요.", CampBuilder.GetSeconds(camp)), "#FDBA74")
+					notify(player, string.format("%s %s을 넣었어요! %d초 더 탈 수 있어요.", fuel.Icon, fuel.Name, CampBuilder.GetSeconds(camp)), "#FDBA74")
 					TutorialService.OnFeed(player, camp)
 				else
-					notify(player, "🪵 꺼진 모닥불에 나무토막을 넣었어요! 이제 불을 피우세요.", "#FDBA74")
+					notify(player, string.format("%s 꺼진 모닥불에 %s을 넣었어요! 이제 불을 피우세요.", fuel.Icon, fuel.Name), "#FDBA74")
 				end
 			end
 		end,
@@ -2056,8 +2081,8 @@ local function useFire(player: Player, source: any, action: any)
 	if not fire or (root.Position - source:GetPivot().Position).Magnitude > GameConfig.Inventory.UseDistance + 1 then
 		return
 	end
-	if action == "Wood" then
-		fire.AddWood()
+	if action == "Wood" or action == "Coal" then
+		fire.AddFuel(action)
 	elseif not fire.IsLit then
 		if action == "Light" then
 			fire.Light()
@@ -2339,6 +2364,7 @@ function useSkill(player: Player, id: any, burnt: any)
 			Inventory.Remove(player, "Wood", 1)
 		elseif stove then
 			HouseBuilder.SetKept(stove, HouseBuilder.GetKept(stove) - GameConfig.Houses.StoveSecondsPerWood) -- 가방 대신 난로에 넣어 둔 나무토막을 잃음
+			HouseBuilder.SetCoal(stove, math.min(HouseBuilder.GetCoal(stove), HouseBuilder.GetKept(stove))) -- 석탄을 잃었으면 석탄의 열기도 없어짐
 		else
 			CampBuilder.AddSeconds(burnt, -config.SecondsPerWood) -- 가방 대신 넣어 둔 나무토막을 잃음
 		end
@@ -2649,27 +2675,32 @@ local function resetStoves()
 		stoveSeconds[index] = 0
 		HouseBuilder.SetStove(index, 0)
 		HouseBuilder.SetKept(index, 0)
+		HouseBuilder.SetCoal(index, 0)
 	end
 end
 
-function onFeedStove(player: Player, index: number)
+function onFeedStove(player: Player, index: number, fuelId: string)
 	if phase == "Over" or player:GetAttribute("Downed") then
 		return
 	end
-	if Inventory.Count(player, "Wood") <= 0 then
-		notify(player, "🪵 넣을 나무토막이 없어요. 설원에서 모아 오세요!", "#FCA5A5")
+	local fuel = GameConfig.Fuels[fuelId]
+	if Inventory.Count(player, fuelId) <= 0 then
+		notify(player, string.format("%s 넣을 %s이 없어요. %s 모아 오세요!", fuel.Icon, fuel.Name, fuel.Where), "#FCA5A5")
 		return
 	end
 	local isLit = stoveSeconds[index] > 0
-	local seconds = (if isLit then stoveSeconds[index] else HouseBuilder.GetKept(index)) + GameConfig.Houses.StoveSecondsPerWood
+	local seconds = (if isLit then stoveSeconds[index] else HouseBuilder.GetKept(index)) + GameConfig.Houses.StoveSecondsPerWood * fuel.Burn
 	if seconds > GameConfig.Houses.StoveMaxSeconds then
-		notify(player, "🔥 난로에 나무토막이 충분해요!", "#FDBA74")
+		notify(player, "🔥 난로에 땔감이 충분해요!", "#FDBA74")
 		return
 	end
-	Inventory.Remove(player, "Wood", 1)
-	if not isLit then -- 꺼진 난로는 나무토막만 채워지고, 불피우기(useSkill)로 피워야 탐
+	Inventory.Remove(player, fuelId, 1)
+	if fuelId == "Coal" then
+		HouseBuilder.SetCoal(index, math.min(seconds, HouseBuilder.GetCoal(index) + GameConfig.Houses.StoveSecondsPerWood * fuel.Burn))
+	end
+	if not isLit then -- 꺼진 난로는 땔감만 채워지고, 불피우기(useSkill)로 피워야 탐
 		HouseBuilder.SetKept(index, seconds)
-		notify(player, "🪵 꺼진 난로에 나무토막을 넣었어요! 이제 불을 피우세요.", "#FDBA74")
+		notify(player, string.format("%s 꺼진 난로에 %s을 넣었어요! 이제 불을 피우세요.", fuel.Icon, fuel.Name), "#FDBA74")
 		return
 	end
 	stoveSeconds[index] = seconds
@@ -2748,7 +2779,7 @@ FieldService.Build(workspace:WaitForChild("FrostWorld"), function(player: Player
 	return true
 end, onGather)
 GraniteService.Load() -- 맵 에디터로 놓은 화강암 덩어리
-for _, container in require(ServerScriptService:WaitForChild("FacilityService")).Load(onOpenContainer) do -- 맵 에디터로 놓은 야외시설. 열 수 있는 것은 보관함에 더함
+for _, container in FacilityService.Load(onOpenContainer) do -- 맵 에디터로 놓은 야외시설. 열 수 있는 것은 보관함에 더함
 	containers[container] = true
 end
 PropService.LoadSaved(require(ServerScriptService:WaitForChild("MapLayout")).Props)
@@ -2824,8 +2855,10 @@ local function updatePlayer(player: Player, dt: number, temperature: number)
 	local room = BuildService.GetRoom(root.Position) -- 플레이어가 지은 방
 	local homeWarmth = CoastBuilder.GetWarmthAt(root.Position) -- 해변의 주거용 컨테이너
 	houseWarmth = math.max(houseWarmth, room.Warmth, homeWarmth or 0)
-	local nearCampFire = CampBuilder.IsNearFire(root.Position)
-	local heated = nearCampFire or room.IsHeated or (houseIndex ~= nil and stoveSeconds[houseIndex] > 0) -- 집은 난로가 탈 때만 체온이 오름
+	-- 불이 초당 올려 주는 체온: 닿는 불 가운데 가장 센 것. 석탄이 타는 불은 GameConfig.Fuels 의 Heat 배
+	local stoveHeat = if houseIndex == nil or stoveSeconds[houseIndex] <= 0 then 0 elseif HouseBuilder.GetCoal(houseIndex) > 0 then GameConfig.Fuels.Coal.Heat else 1
+	local fireGain = math.max(CampBuilder.GetHeat(root.Position) * GameConfig.Camp.Fire.HeatGain, math.max(room.Heat, stoveHeat) * GameConfig.Houses.StoveHeatGain)
+	local heated = fireGain > 0 -- 집은 난로가 탈 때만 체온이 오름
 	-- 온천: 불이 없어도 따뜻하지만 옷이 젖어 방한이 줄고, 오래 있으면 포만감이 빨리 줄어듦
 	local nearSpring = SpringService.IsNear(root.Position)
 	local dampScale, dizzyScale = SpringService.Update(player, nearSpring, heated, dt)
@@ -2848,7 +2881,7 @@ local function updatePlayer(player: Player, dt: number, temperature: number)
 
 	local change
 	if heated then
-		change = if nearSpring then GameConfig.Springs.HeatGain elseif nearCampFire then GameConfig.Camp.Fire.HeatGain else GameConfig.Houses.StoveHeatGain
+		change = if nearSpring then GameConfig.Springs.HeatGain else fireGain
 	elseif feels >= coldLimit then -- 옷이 추위를 이김
 		change = math.min(Survival.WarmthGainMax, (feels - coldLimit) * Survival.WarmthGainPerDegree)
 	else
@@ -2893,6 +2926,7 @@ local function updatePlayer(player: Player, dt: number, temperature: number)
 	player:SetAttribute("ColdLimit", coldLimit)
 	player:SetAttribute("Heated", heated)
 	player:SetAttribute("Sheltered", sheltered)
+	player:SetAttribute("CaveDark", math.clamp(LandscapeBuilder.GetCaveDepth(root.Position) / GameConfig.Terrain.Cave.DarkDistance, 0, 1))
 	player:SetAttribute("InCave", inCave) -- 건축 화면이 동굴 안이라 못 짓는다고 미리 알려 줌
 	player:SetAttribute("Indoors", room.IsSheltered or homeWarmth ~= nil or (houseIndex ~= nil and HouseBuilder.GetAll()[houseIndex].IsWhole))
 	player:SetAttribute("HouseWarmth", houseWarmth)
@@ -2933,6 +2967,9 @@ local function startDay()
 	nightWarnings = 0
 	setPhase("Day", GameConfig.Time.DaySeconds)
 	WorldBuilder.ScatterResources(#Players:GetPlayers(), onGather, pickFood)
+	if nights % GameConfig.Coal.RegrowDays == 0 then -- 새 판과 그 뒤 일주일마다
+		WorldBuilder.FillCoal(onGather)
+	end
 	AnimalService.Refill()
 	FieldService.NewDay()
 	if PropService.NewDay() > 0 then
@@ -2952,6 +2989,7 @@ local function startRun()
 	WeatherService.Reset()
 	WorldBuilder.ResetTrees()
 	GraniteService.Reset()
+	FacilityService.Reset() -- 깨진 수정 광석을 되살림
 	AnimalService.Clear()
 	CampBuilder.Clear()
 	BuildService.Clear()
@@ -3063,6 +3101,9 @@ while true do
 		end
 		for index, seconds in stoveSeconds do
 			stoveSeconds[index] = math.max(0, seconds - dt)
+			if seconds > 0 and HouseBuilder.GetCoal(index) > 0 then
+				HouseBuilder.SetCoal(index, math.min(HouseBuilder.GetCoal(index) - dt, stoveSeconds[index])) -- 석탄부터 탐
+			end
 			HouseBuilder.SetStove(index, stoveSeconds[index])
 		end
 		local temperature = getTemperature()

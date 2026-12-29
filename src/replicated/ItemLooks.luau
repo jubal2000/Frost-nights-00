@@ -19,7 +19,7 @@ local COLORS: { [string]: Look } = {
 	-- 쇠, 나무, 돌, 천
 	Dark = look(52, 54, 60, M.Metal), Metal = look(176, 182, 190, M.Metal), Gold = look(214, 172, 74, M.Metal), Brass = look(200, 162, 84, M.Metal), Copper = look(186, 104, 62, M.Metal), Rust = look(158, 86, 52, M.CorrodedMetal),
 	Wood = look(126, 88, 56, M.Wood), Bark = look(104, 76, 54, M.Wood), Cut = look(202, 164, 116, M.Wood), Ring = look(160, 118, 78, M.Wood),
-	Slate = look(128, 132, 140, M.Slate), SlateDark = look(104, 108, 116, M.Slate), Snow = look(236, 243, 250, M.Snow), Dirt = look(78, 56, 42, M.Ground),
+	Slate = look(128, 132, 140, M.Slate), SlateDark = look(104, 108, 116, M.Slate), Coal = look(34, 35, 40, M.Slate), CoalLight = look(74, 77, 86, M.Slate), Crystal = look(120, 215, 255, M.Neon), CrystalDeep = look(70, 140, 255, M.Glass), Snow = look(236, 243, 250, M.Snow), Dirt = look(78, 56, 42, M.Ground),
 	Linen = look(206, 196, 172, M.Fabric), LinenDark = look(170, 158, 134, M.Fabric), Fur = look(120, 84, 56, M.Fabric), FurLight = look(172, 134, 96, M.Fabric), Leather = look(92, 60, 40, M.Leather),
 	Silver = look(192, 198, 204, M.Foil), Clear = look(206, 214, 220, P),
 	-- 여러 곳에 쓰는 색

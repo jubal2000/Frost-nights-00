@@ -107,7 +107,7 @@ local function getKind(id: string): string?
 		return "Food"
 	elseif HERBS[id] then
 		return "Herb"
-	elseif isMaterial[id] then
+	elseif isMaterial[id] or id == "Coal" then -- 석탄은 만드는 데 쓰지 않지만 나무토막과 함께 보이게
 		return "Material"
 	end
 	return nil

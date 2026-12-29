@@ -7,6 +7,7 @@
 --     Atmosphere 로는 이만큼 짙게 할 수 없어서, 그동안만 빼고 Lighting 의 안개와 카메라 둘레의 벽으로 하늘까지 덮음
 --   눈보라가 셀수록 카메라를 멀리 뺄 수 있는 거리도 줄어듦 (속성 MaxZoom, 평소에는 NormalZoom)
 --   판을 시작할 때의 추락 장면(OpeningUI)에서는 날씨와 상관없이 플레이어 속성 OpeningStorm(0~1) 만큼 극한 눈보라를 보여 줌
+--   동굴 안쪽에서는 플레이어 속성 CaveDark(0~1) 만큼 주변 빛을 끔 (햇빛이 들지 않는 곳). 불 곁에서는 불의 색으로 바로 밝아지고(FireGlow), 불빛이 닿지 않는 먼 곳은 검게 묻힘
 --   눈보라 때의 바람 소리도 냄. 크기는 Workspace 속성 WindSound. 피난처와 실내에서는 벽 너머로 들리듯 작고 먹먹해짐
 
 local Lighting = game:GetService("Lighting")
@@ -14,6 +15,7 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
 
+local FireGlow = require(script.Parent:WaitForChild("FireGlow"))
 local LowSpec = require(script.Parent:WaitForChild("LowSpec"))
 
 local player = Players.LocalPlayer
@@ -157,6 +159,54 @@ atmosphere.Glare = 0
 atmosphere.Parent = Lighting
 local fog = workspace:GetAttribute("Fog") or 0.42 -- 지금 짙기
 
+-- 동굴의 어둠: 하늘이 가려진 곳을 비추는 빛(Ambient)과 하늘에서 비치는 빛을 끔. 불빛은 그대로라서 횃불과 수정 광석이 밝혀 줌
+local BLACK = Color3.new(0, 0, 0)
+local ambient, diffuse, specular = Lighting.Ambient, Lighting.EnvironmentDiffuseScale, Lighting.EnvironmentSpecularScale -- 평소의 값
+local GLOW = 0.55 -- 불 바로 곁의 밝기 (0~1). 불의 색에 곱함
+local GLOW_SIGHT = 60 -- 불빛만 있을 때 캐릭터에서 보이는 거리. 멀수록 검어짐
+local dark = 0 -- 지금 어두운 정도
+local glow = BLACK -- 지금 불빛
+local caveFog = 0 -- 먼 곳을 검게 묻는 정도 (0~1)
+local function updateDark(dt: number, position: Vector3)
+	local goal = player:GetAttribute("CaveDark") or 0
+	if goal <= 0 and dark <= 0 then
+		return
+	end
+	local oldDark, oldGlow = dark, glow
+	glow = FireGlow.Update(dt, position)
+	dark += (goal - dark) * (1 - math.exp(-dt * 3)) -- 눈이 따라가듯 서서히
+	if math.abs(goal - dark) < 0.002 then
+		dark = goal
+	end
+	if dark <= 0 then
+		glow = BLACK
+		FireGlow.Reset()
+	end
+	if dark == oldDark and glow == oldGlow then
+		return
+	end
+	local base, scale = ambient:Lerp(BLACK, dark), GLOW * dark -- 밝은 바깥 쪽일수록 불빛을 덜 더함
+	Lighting.Ambient = Color3.new(math.min(1, base.R + glow.R * scale), math.min(1, base.G + glow.G * scale), math.min(1, base.B + glow.B * scale))
+	Lighting.EnvironmentDiffuseScale = diffuse * (1 - dark)
+	Lighting.EnvironmentSpecularScale = specular * (1 - dark)
+end
+
+-- 동굴 깊은 곳에서 불빛이 닿지 않는 먼 곳을 검게 묻음 (주변 빛은 동굴 전체를 똑같이 밝히므로). canUse: 극한 눈보라의 안개를 쓰지 않는 동안
+local function updateCaveFog(dt: number, zoom: number, canUse: boolean)
+	local isLit = canUse and dark > 0.95 and glow.R + glow.G + glow.B > 0.05
+	local before = caveFog
+	caveFog = if canUse then math.clamp(caveFog + (if isLit then dt else -dt) * 2, 0, 1) else 0
+	if caveFog > 0 then
+		atmosphere.Parent = nil -- 있으면 Lighting 의 안개가 나타나지 않음
+		Lighting.FogColor = BLACK
+		Lighting.FogStart = zoom + 8
+		Lighting.FogEnd = zoom + GLOW_SIGHT * (2000 / GLOW_SIGHT) ^ (1 - caveFog)
+	elseif before > 0 then
+		atmosphere.Parent = Lighting
+		Lighting.FogEnd = 100000
+	end
+end
+
 local strength = 0 -- 극한 눈보라의 짙은 안개: 0(없음) ~ 1(가장 짙음)
 local sight = 30
 
@@ -179,10 +229,11 @@ RunService.RenderStepped:Connect(function(dt)
 		return
 	end
 	updateZoom(dt, camera)
+	updateDark(dt, camera.Focus.Position)
 
 	fog += ((workspace:GetAttribute("Fog") or 0.42) - fog) * (1 - math.exp(-dt * 0.6)) -- 날씨가 바뀌면 서서히
-	atmosphere.Density = fog
-	atmosphere.Haze = 1 + 8 * math.clamp((fog - 0.42) / 0.43, 0, 1) -- 날씨가 나쁠수록 하늘도 뿌옇게
+	atmosphere.Density = fog * (1 - dark) -- 캄캄한 동굴에서 먼 벽이 뿌옇게 밝아지지 않게
+	atmosphere.Haze = (1 + 8 * math.clamp((fog - 0.42) / 0.43, 0, 1)) * (1 - dark) -- 날씨가 나쁠수록 하늘도 뿌옇게
 
 	local opening = player:GetAttribute("OpeningStorm") or 0
 	local limit = if opening > 0 then OPENING_SIGHT else workspace:GetAttribute("Sight") or 0
@@ -190,6 +241,7 @@ RunService.RenderStepped:Connect(function(dt)
 		if strength > 0 then
 			stopStorm()
 		end
+		updateCaveFog(dt, (camera.Focus.Position - camera.CFrame.Position).Magnitude, true)
 		return
 	end
 	if limit > 0 then
@@ -200,6 +252,7 @@ RunService.RenderStepped:Connect(function(dt)
 		stopStorm()
 		return
 	end
+	updateCaveFog(dt, 0, false)
 	atmosphere.Parent = nil -- 있으면 Lighting 의 안개가 나타나지 않음
 
 	-- 카메라를 멀리 빼도 캐릭터 둘레는 보이고, 캐릭터에서 sight 만큼만 보이게 함
@@ -207,7 +260,7 @@ RunService.RenderStepped:Connect(function(dt)
 	local zoom = (camera.Focus.Position - eye).Magnitude
 	local far = zoom + sight * (CLEAR_DISTANCE / sight) ^ (1 - strength)
 	local hoursFromNoon = math.abs(Lighting.ClockTime - 12)
-	Lighting.FogColor = NIGHT_COLOR:Lerp(DAY_COLOR, math.clamp((7 - hoursFromNoon) / 1.5, 0, 1))
+	Lighting.FogColor = NIGHT_COLOR:Lerp(DAY_COLOR, math.clamp((7 - hoursFromNoon) / 1.5, 0, 1)):Lerp(BLACK, dark)
 	Lighting.FogStart = math.max(0, zoom - 6)
 	Lighting.FogEnd = far
 	for _, wall in walls do

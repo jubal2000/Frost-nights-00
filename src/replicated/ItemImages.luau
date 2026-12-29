@@ -16,9 +16,12 @@
 return {
 	-- 재료
 	Wood = 0, -- 나무토막
+	Coal = 0, -- 석탄
 	Branch = 0, -- 나뭇가지
 	Stone = 0, -- 돌
 	Granite = 0, -- 화강암
+	CrystalShard = 0, -- 수정 조각
+	WallLamp = 0, -- 벽 조명
 	Hide = 0, -- 가죽
 	Feather = 0, -- 깃털
 	Sinew = 0, -- 힘줄

@@ -3,7 +3,7 @@
 --
 -- 모닥불과 난로 메뉴: 불을 클릭하거나 가까이에서 E 키를 누르면 나옴 (표시와 요청만. 판단은 서버). E 를 다시 누르면 닫힘
 --   제목에 불이 더 탈 수 있는 시간이 나오고, 열려 있는 동안 계속 줄어듦 (불의 속성 BurnSeconds)
---   타고 있을 때: 앉아서 쉬기, 굽기, 요리법 보기(SkillUI 의 요리 탭), 나무토막 추가, 횃불 빼기, 끄기 / 꺼져 있을 때: 나무토막 추가, 불 피우기(꺼진 모닥불과 난로), 불 붙이기
+--   타고 있을 때: 앉아서 쉬기, 굽기, 요리법 보기(SkillUI 의 요리 탭), 나무토막 추가, 석탄 추가(가지고 있을 때만), 횃불 빼기, 끄기 / 꺼져 있을 때: 나무토막 추가, 불 피우기(꺼진 모닥불과 난로), 불 붙이기
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -96,6 +96,7 @@ local function updateTitle(source: Instance)
 		state = if seconds >= 60 then string.format("%d분 %d초 남음", seconds // 60, seconds % 60)
 			elseif seconds > 0 then string.format("%d초 남음", seconds)
 			else "타는 중"
+		state ..= if source:GetAttribute("IsCoal") then " ⚫" else "" -- 석탄이 타서 더 뜨거움
 	end
 	title.Text = string.format("%s · %s", source:GetAttribute("FireName") or "불", state)
 end
@@ -160,6 +161,10 @@ local function open(source: Instance, position: Vector2)
 		addRow(string.format("🔥 불 피우기%s · %d%%", if igniteWood > 0 then string.format(" · 나무토막 %d개", igniteWood) else "", math.round(chance * 100)), "Ignite", WHITE, wood >= igniteWood)
 	end
 	addRow(string.format("🪵 나무토막 추가 · %d개 있음", wood), "Wood", WHITE, wood > 0)
+	local coal = Inventory.Count(player, "Coal")
+	if coal > 0 then
+		addRow(string.format("⚫ 석탄 추가 · %d개 · 열기 2배", coal), "Coal", WHITE, true)
+	end
 	if isLit then
 		addRow("🔥 횃불 빼기 · 나무토막 1개만큼 씀", "Torch", WHITE, true)
 		addRow("💨 끄기", "PutOut", Color3.fromRGB(252, 165, 165), true)

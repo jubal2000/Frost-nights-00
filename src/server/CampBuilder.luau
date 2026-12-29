@@ -4,7 +4,7 @@
 -- 스킬로 만드는 임시 시설: 작은 모닥불(불피우기). 나무토막이 다 타거나, 가려지지 않은 센 바람을 맞거나, 직접 끄면 꺼짐
 -- 꺼진 모닥불은 검게 탄 채로 GameConfig.Camp.Fire.Burnt.Seconds 동안 남았다가 사라짐. 남은 나무토막의 시간은 줄지 않음
 --   다시 켜기: 남은 나무토막이 있으면 성냥으로(Relight), 나무토막을 채우면서 불피우기로(Rekindle)
--- 모델의 속성: Lit, FireName, NeedsMatch(성냥으로 붙일 수 있는지), IgniteWood(꺼졌을 때 다시 피우는 데 더 넣어야 하는 나무토막), IgniteBonus(더해지는 성공률), BurnSeconds(더 탈 수 있는 시간, 초. 꺼졌으면 0)
+-- 모델의 속성: Lit, FireName, NeedsMatch(성냥으로 붙일 수 있는지), IgniteWood(꺼졌을 때 다시 피우는 데 더 넣어야 하는 나무토막), IgniteBonus(더해지는 성공률), BurnSeconds(더 탈 수 있는 시간, 초. 꺼졌으면 0), IsCoal(석탄이 타는 중이라 더 뜨거운지)
 
 local CollectionService = game:GetService("CollectionService")
 local ServerScriptService = game:GetService("ServerScriptService")
@@ -20,8 +20,8 @@ local folder = Instance.new("Folder")
 folder.Name = "Camps"
 folder.Parent = workspace
 
--- Risk: 바람에 약해진 정도 (1이면 꺼짐), EndsAt: 타고 있으면 나무토막이 다 타는 시각, 꺼졌으면 사라지는 시각, Left: 꺼졌을 때 남아 있는 타는 시간 (초), Logs: 장작과 원래 색
-type Fire = { Position: Vector3, EndsAt: number, Left: number, Logs: { [BasePart]: Color3 }, Model: Model, Lit: boolean, Risk: number, Ember: Part, Prompt: ProximityPrompt, OnBlownOut: () -> (), OnRelight: (Player) -> boolean }
+-- Risk: 바람에 약해진 정도 (1이면 꺼짐), EndsAt: 타고 있으면 나무토막이 다 타는 시각, 꺼졌으면 사라지는 시각, Left: 꺼졌을 때 남아 있는 타는 시간 (초), Coal: 남은 시간 가운데 석탄으로 타는 시간 (석탄부터 탐), Logs: 장작과 원래 색
+type Fire = { Position: Vector3, EndsAt: number, Left: number, Coal: number, Logs: { [BasePart]: Color3 }, Model: Model, Lit: boolean, Risk: number, Ember: Part, Prompt: ProximityPrompt, OnBlownOut: () -> (), OnRelight: (Player) -> boolean }
 local fires: { Fire } = {}
 
 local function makePart(name: string, size: Vector3, cframe: CFrame, color: Color3, material: Enum.Material, parent: Instance): Part
@@ -65,6 +65,7 @@ local function updateFuel(fire: Fire)
 	if fire.Lit then
 		CampBuilder.ShrinkFlame(fire.Ember, fire.EndsAt - os.clock(), FLAME_SIZE, Camp.Fire.Radius * 2)
 	end
+	fire.Model:SetAttribute("IsCoal", fire.Lit and fire.Coal > 0)
 	fire.Model:SetAttribute("NeedsMatch", fire.Left > 0)
 	fire.Model:SetAttribute("IgniteWood", if fire.Lit then nil else CampBuilder.GetMissingWood(fire))
 end
@@ -75,6 +76,7 @@ local function setFireLit(fire: Fire, isLit: boolean)
 		fire.EndsAt = now + fire.Left
 	elseif fire.Lit then
 		fire.Left = math.max(0, fire.EndsAt - now)
+		fire.Coal = math.min(fire.Coal, fire.Left)
 		fire.EndsAt = now + Camp.Fire.Burnt.Seconds
 	end
 	fire.Lit = isLit
@@ -151,8 +153,9 @@ function CampBuilder.GetSeconds(fire: Fire): number
 	return if fire.Lit then fire.EndsAt - os.clock() else fire.Left
 end
 
--- 타는 시간을 늘리거나 줄임
-function CampBuilder.AddSeconds(fire: Fire, seconds: number)
+-- 타는 시간을 늘리거나 줄임. isCoal: 석탄을 넣은 것인지
+function CampBuilder.AddSeconds(fire: Fire, seconds: number, isCoal: boolean?)
+	fire.Coal = math.clamp(fire.Coal + (if isCoal then seconds else 0), 0, math.max(0, CampBuilder.GetSeconds(fire) + seconds))
 	if fire.Lit then
 		fire.EndsAt += seconds
 		updateFuel(fire)
@@ -229,6 +232,7 @@ function CampBuilder.PlaceFire(position: Vector3, onBlownOut: () -> (), onReligh
 		Position = position,
 		EndsAt = 0,
 		Left = Camp.Fire.Seconds,
+		Coal = 0,
 		Logs = logs,
 		Model = model,
 		Lit = true,
@@ -246,14 +250,19 @@ function CampBuilder.PlaceFire(position: Vector3, onBlownOut: () -> (), onReligh
 	return fire
 end
 
--- 작은 모닥불의 열기 안인지. 남은 시간이 줄수록 좁아짐
-function CampBuilder.IsNearFire(position: Vector3): boolean
+-- 그 자리에 닿는 작은 모닥불의 열기: 닿지 않으면 0, 나무토막이 타면 1, 석탄이 타면 GameConfig.Fuels 의 Heat. 닿는 거리는 남은 시간이 줄수록 좁아짐
+function CampBuilder.GetHeat(position: Vector3): number
+	local heat = 0
 	for _, fire in fires do
 		if fire.Lit and (fire.Position - position).Magnitude <= Camp.Fire.Radius * CampBuilder.GetHeatScale(fire.EndsAt - os.clock()) then
-			return true
+			heat = math.max(heat, if fire.Coal > 0 then GameConfig.Fuels.Coal.Heat else 1)
 		end
 	end
-	return false
+	return heat
+end
+
+function CampBuilder.IsNearFire(position: Vector3): boolean
+	return CampBuilder.GetHeat(position) > 0
 end
 
 -- 가장 가까운 타고 있는 모닥불의 자리. range 안에 없으면 nil
@@ -281,6 +290,7 @@ function CampBuilder.Step(dt: number)
 			end
 		elseif fires[index].Lit then
 			local fire = fires[index]
+			fire.Coal = math.clamp(fire.Coal - dt, 0, fire.EndsAt - now) -- 석탄부터 탐
 			updateFuel(fire) -- 불 메뉴에 나오는 남은 시간
 			fire.Risk = WeatherService.UpdateRisk(fire.Risk, fire.Position, { fire.Model }, dt)
 			if fire.Risk >= 1 then

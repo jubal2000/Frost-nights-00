@@ -4,6 +4,7 @@
 -- 제작법 목록. Skill: 필요한 스킬 ("Craft" 제작기술 / "Sew" 재봉기술), Level: 필요한 레벨
 --     "Cook"(요리)은 스킬이 아니라서 레벨과 상관없이 항상 성공함. NeedsFire: 타고 있는 불 옆에서만 만들 수 있음
 --   Items: 결과물 후보 (여럿이면 그중 하나가 무작위로 나옴), Count: 한 번에 만드는 개수
+--   IsSure: 항상 성공함 (구하기 어려운 재료 하나를 실패로 통째로 잃지 않게)
 --   TimeScale: 만드는 시간의 배율 (0.5 = 절반. 생략하면 1)
 --   Tool: 가지고 있어야 하는 도구의 아이템 Id. 만들어도 없어지지 않음
 --   IsAdvanced: 조리법을 읽어서 배워야 만들 수 있는 고급요리. 배우면 플레이어 속성 "Recipe_제작법Id" 가 true (스킬처럼 새 판에도 유지)
@@ -56,6 +57,7 @@ RecipeCatalog.List = {
 	{ Id = "MeatBait", Name = "고기 미끼", Icon = "🥓", Skill = "Craft", Level = 1, Items = { "Bait" }, Count = 5, Cost = { { "Meat", 1 } } },
 	{ Id = "Sled", Name = "썰매", Icon = "🛷", Skill = "Craft", Level = 1, IsSled = true, Items = {}, Count = 1, Cost = { { "Wood", 8 }, { "Branch", 4 }, { "Cloth", 1 } } },
 	{ Id = "DryingRack", Name = "건조대", Icon = "🎋", Skill = "Craft", Level = 1, Prop = "DryingRack", Items = {}, Count = 1, Cost = { { "Wood", 4 }, { "Branch", 4 } } },
+	{ Id = "WallLamp", Name = "벽 조명", Icon = "💡", Skill = "Craft", Level = 1, IsSure = true, Items = { "WallLamp" }, Count = 1, Cost = { { "CrystalShard", 1 }, { "Branch", 2 } } }, -- 지은 집의 벽에 설치함
 	{ Id = "Bow", Name = "활", Icon = "🏹", Skill = "Craft", Level = 1, Items = { "Bow" }, Count = 1, Cost = { { "Branch", 3 }, { "DriedSinew", 3 } } },
 	{ Id = "Knife", Name = "서바이벌 나이프", Icon = "🔪", Skill = "Craft", Level = 3, Items = { "Knife" }, Count = 1, Cost = { { "Wood", 1 }, { "Scrap", 1 } } },
 	{ Id = "Pickaxe", Name = "곡괭이", Icon = "⛏️", Skill = "Craft", Level = 3, Items = { "Pickaxe" }, Count = 1, Cost = { { "Wood", 2 }, { "Scrap", 3 } } },

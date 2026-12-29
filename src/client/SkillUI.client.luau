@@ -255,7 +255,7 @@ local function startCraft(recipe: any)
 		PlayerAction:FireServer("Craft", recipe.Id, 1)
 		return
 	end
-	local chance = math.round(SkillCatalog.GetCraftChance(SkillCatalog.GetLevel(player, recipe.Skill), recipe.Level) * 100)
+	local chance = if recipe.IsSure then 100 else math.round(SkillCatalog.GetCraftChance(SkillCatalog.GetLevel(player, recipe.Skill), recipe.Level) * 100)
 	AmountPanel.Open({
 		Id = getRecipeItem(recipe),
 		Icon = recipe.Icon,
@@ -298,7 +298,7 @@ local function drawRecipes(skillId: string)
 		end
 		local costText, enough = describeCost(recipe.Cost)
 		local note: string? = nil
-		local chance = math.round(SkillCatalog.GetCraftChance(level, recipe.Level) * 100)
+		local chance = if recipe.IsSure then 100 else math.round(SkillCatalog.GetCraftChance(level, recipe.Level) * 100)
 		local title = string.format("%s%s   성공률 %d%%", recipe.Name, if recipe.Count > 1 then " x" .. recipe.Count else "", chance)
 		if recipe.IsRandom then
 			note = "🎲 성능은 2~3등급 사이에서 무작위"

@@ -4,9 +4,11 @@
 -- 건축 부품 목록과 놓는 규칙 (서버는 판정에, 클라이언트는 미리보기에 같은 규칙을 사용)
 --   땅을 12 스터드 칸으로 나눔. 칸 번호 (X, Z), 층 Level(1 또는 2)
 --   Place: Floor(칸의 바닥) / Edge(칸과 칸 사이의 벽) / Top(칸의 천장: 지붕이나 2층 바닥) / Inside(칸 안: 계단, 벽난로) / Storage(칸의 한쪽: 공용상자) / Chimney(칸의 한쪽: 굴뚝)
---   Turn: Edge 는 0 = X 쪽 경계선, 1 = Z 쪽 경계선 / Inside 는 0~3 방향 (계단은 올라가는 쪽, 벽난로와 공용상자는 붙는 쪽)
+--     Lamp(칸을 둘러싼 벽의 안쪽 면: 벽 조명. 벽 바깥 면은 바깥 칸의 것으로 침)
+--   Turn: Edge 는 0 = X 쪽 경계선, 1 = Z 쪽 경계선 / Inside 는 0~3 방향 (계단은 올라가는 쪽, 벽난로와 공용상자와 벽 조명은 붙는 쪽)
 --   Cost: 1레벨 기준 재료, Seconds: 1레벨 기준 짓는 시간
 --   재료의 Window 는 부서진 집에서 떼어 와 공용상자에 넣어 둔 창문
+--   IsLamp: 벽 조명. 미리 제작한 아이템 하나를 그대로 달고, 철거하면 그대로 돌려받음
 --   IsStone: 돌이나 화강암으로 지은 부품, IsGranite: 그 가운데 화강암
 --   UpgradeFrom: 이 부품들이 서 있는 자리에는 UpgradeCost 만 내고 바꿔 지을 수 있음
 
@@ -50,15 +52,16 @@ BuildCatalog.List = {
 	{ Id = "GraniteWall", Name = "화강암 벽", Icon = "🧱", Place = "Edge", IsStone = true, IsGranite = true, Cost = { { "Granite", 4 } }, Seconds = 8, UpgradeFrom = { "Wall", "StoneWall" }, UpgradeCost = { { "Granite", 3 } } },
 	{ Id = "GraniteDoor", Name = "화강암 문", Icon = "🚪", Place = "Edge", IsStone = true, IsGranite = true, Cost = { { "Granite", 4 }, { "Wood", 1 } }, Seconds = 9, UpgradeFrom = { "DoorWall", "StoneDoor" }, UpgradeCost = { { "Granite", 3 } } },
 	{ Id = "GraniteWindow", Name = "화강암 창문", Icon = "🪟", Place = "Edge", IsStone = true, IsGranite = true, Cost = { { "Granite", 4 }, { "Wood", 1 }, { "Window", 1 } }, Seconds = 9, UpgradeFrom = { "WindowWall", "StoneWindow" }, UpgradeCost = { { "Granite", 3 } } },
+	{ Id = "WallLamp", Name = "벽 조명", Icon = "💡", Place = "Lamp", IsLamp = true, Cost = { { "WallLamp", 1 } }, Seconds = 2 },
 } :: { any }
 BuildCatalog.ById = {} :: { [string]: any }
 for _, info in BuildCatalog.List do
 	BuildCatalog.ById[info.Id] = info
 end
 
--- 무엇으로 짓는 부품인지: "Wood", "Stone", "Granite" (건축 메뉴의 쪽)
+-- 무엇으로 짓는 부품인지: "Wood", "Stone", "Granite" (건축 메뉴의 쪽). 벽 조명은 "Lamp" 이고 메뉴의 첫 쪽에 나옴
 function BuildCatalog.GetMaterial(info: any): string
-	return if info.IsGranite then "Granite" elseif info.IsStone then "Stone" else "Wood"
+	return if info.IsLamp then "Lamp" elseif info.IsGranite then "Granite" elseif info.IsStone then "Stone" else "Wood"
 end
 
 -- 놓여 있는 부품. 서버는 표로 갖고 있고, 클라이언트는 모델의 속성을 읽어서 같은 모양으로 만듦
@@ -136,7 +139,7 @@ end
 local PREFIX = { Floor = "F", Top = "T", Inside = "I", Storage = "C", Chimney = "H" }
 
 function BuildCatalog.GetKey(place: string, x: number, z: number, level: number, turn: number): string
-	local prefix = if place == "Edge" then (if turn == 0 then "X" else "Z") else PREFIX[place]
+	local prefix = if place == "Edge" then (if turn == 0 then "X" else "Z") elseif place == "Lamp" then "L" .. turn else PREFIX[place] -- 벽 조명은 한 칸의 네 벽에 하나씩
 	return string.format("%s|%d|%d|%d", prefix, x, z, level)
 end
 local getKey = BuildCatalog.GetKey
@@ -207,10 +210,13 @@ local WINDOW = {
 	{ Vector3.new(4, 4, 0.9), CFrame.new(4, WINDOW_LOW + 2, 0), "Wall" },
 	{ Vector3.new(4, 4, 0.2), CFrame.new(0, WINDOW_LOW + 2, 0), "Glass" },
 }
+local LAMP = CFrame.new(0, 9.4, -(CELL / 2 - 0.45)) -- 벽 조명의 자리. 문과 창문보다 위라서 어느 벽에나 달림
+BuildCatalog.LampFrame = LAMP
 local SLAB = { { Vector3.new(CELL, 1, CELL), CFrame.new(0, WALL_HEIGHT + 0.5, 0), "Slab" } }
 BuildCatalog.ChestFrame = CFrame.new(0, 0, -4) * CFrame.Angles(0, math.pi, 0) -- 칸 안의 공용상자 자리. 앞면이 칸 가운데를 향함
 BuildCatalog.Boxes = {
 	SharedChest = { { Vector3.new(4.7, 2.4, 3), CFrame.new(0, 1.2, -4), "Chest" } },
+	WallLamp = { { Vector3.new(1.3, 2.4, 1.5), LAMP * CFrame.new(0, 0, 0.75), "Lamp" } },
 	Floor = { { Vector3.new(CELL, 1, CELL), CFrame.new(0, -0.5, 0), "Slab" } },
 	Wall = WALL, StoneWall = WALL, GraniteWall = WALL,
 	DoorWall = DOOR, StoneDoor = DOOR, GraniteDoor = DOOR,
@@ -543,6 +549,8 @@ function BuildCatalog.GetMissingSupport(pieces: Pieces, info: any, x: number, z:
 	elseif info.Place == "Edge" then
 		local isHeld = hasFloor(pieces, x, z, level) or hasFloor(pieces, if turn == 0 then x - 1 else x, if turn == 0 then z else z - 1, level)
 		return if isHeld then nil else "먼저 바닥이 있어야 벽을 세울 수 있어요"
+	elseif info.Place == "Lamp" then -- 바깥 면에도 달 수 있으므로 그 칸에 바닥이 없어도 됨
+		return if BuildCatalog.GetWall(pieces, x, z, level, SIDES[turn + 1]) then nil else "지은 벽에만 달 수 있어요"
 	elseif not hasFloor(pieces, x, z, level) then
 		return "아래에 바닥이 있어야 해요"
 	elseif info.Place == "Top" then
@@ -591,6 +599,12 @@ function BuildCatalog.Check(pieces: Pieces, info: any, x: number, z: number, lev
 	if not floor and info.Place == "Edge" then
 		floor = pieces[getKey("Floor", if turn == 0 then x - 1 else x, if turn == 0 then z else z - 1, 1, 0)]
 	end
+	if not floor and info.Place == "Lamp" then -- 벽의 바깥 면: 벽 너머 칸의 바닥
+		floor = pieces[getKey("Floor", x + SIDES[turn + 1].X, z + SIDES[turn + 1].Z, 1, 0)]
+		if not floor then
+			return "지은 벽에만 달 수 있어요", nil, false
+		end
+	end
 	if not floor then
 		return if info.Place == "Edge" then "먼저 바닥이 있어야 벽을 세울 수 있어요" else "아래에 바닥이 있어야 해요", nil, false
 	end
@@ -622,6 +636,13 @@ function BuildCatalog.Check(pieces: Pieces, info: any, x: number, z: number, lev
 		local chest = pieces[getKey("Storage", x, z, level, 0)]
 		if chest and chest.Turn == turn then
 			return "공용상자와 자리가 겹쳐요", floor.Base, false
+		elseif pieces[getKey("Lamp", x, z, level, turn)] then
+			return "벽 조명과 자리가 겹쳐요", floor.Base, false
+		end
+	elseif info.Place == "Lamp" then
+		local chimney = pieces[getKey("Chimney", x, z, level, 0)]
+		if chimney and chimney.Turn == turn then
+			return "굴뚝과 자리가 겹쳐요", floor.Base, false
 		end
 	end
 	if info.Id == "UpperFloor" or info.Id == "Roof" then

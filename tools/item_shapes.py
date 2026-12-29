@@ -126,6 +126,14 @@ lathe('Disinfectant_White', [(1.03, 0.15), (1.05, 0.17), (1.22, 0.17), (1.32, 0.
 lathe('Antibiotic_Orange', [(0, 0.3), (0.03, 0.34), (0.75, 0.34), (0.8, 0.28)]); lathe('Antibiotic_White', [(0.2, 0.342), (0.205, 0.35), (0.6, 0.35), (0.605, 0.342)]); lathe('Antibiotic_White', [(0.78, 0.35), (0.8, 0.38), (1.0, 0.38), (1.03, 0.35)])
 
 # ==== 숲과 동굴에서 나는 것 ====
+# 석탄: 각진 검은 덩이 여럿이 모인 무더기. 몇 조각은 결이 드러나 조금 밝음
+for i, (x, y, z, w, h, d, kind) in enumerate(((-0.3, 0.42, 0.05, 1.25, 1.0, 1.15, 'Coal'), (0.55, 0.32, 0.25, 0.9, 0.75, 0.85, 'Coal'), (0.3, 0.28, -0.55, 0.8, 0.65, 0.7, 'CoalLight'), (-0.35, 0.24, 0.75, 0.65, 0.55, 0.6, 'CoalLight'), (0.12, 0.86, 0.08, 0.7, 0.6, 0.65, 'Coal'))): rock('Coal_' + kind, (x, y, z), (w, h, d), 90 + i, 13)
+# 수정 조각: 비스듬히 누운 육각기둥 셋. 끝은 뭉툭하게. 벽 조명: 나무 받침에서 나온 팔 위에 선 수정
+def crystal(name, a, b, r):
+    a, b = Vector(a), Vector(b); tube(name, [a.lerp(b, t) for t in (0, 0.06, 0.7, 0.93, 1)], lambda t: r * (0.8 if t == 0 else 1 if t < 0.6 else 0.66 if t < 0.9 else 0.4), 6)
+crystal('CrystalShard_Crystal', (-0.35, 0.36, 0.85), (0.25, 0.62, -1.0), 0.36); crystal('CrystalShard_CrystalDeep', (0.3, 0.26, 0.7), (0.85, 0.42, -0.35), 0.25); crystal('CrystalShard_CrystalDeep', (-0.55, 0.22, 0.45), (-0.8, 0.34, -0.45), 0.21)
+rbox('WallLamp_Bark', (0.95, 2.1, 0.24), (0, 1.05, -0.6), 0.08); rbox('WallLamp_Wood', (0.28, 0.28, 1.1), (0, 0.55, -0.02), 0.06); rbox('WallLamp_Bark', (0.95, 0.24, 0.95), (0, 0.76, 0.35), 0.08)
+crystal('WallLamp_Crystal', (0, 0.82, 0.35), (0, 2.35, 0.35), 0.3); crystal('WallLamp_CrystalDeep', (-0.2, 0.82, 0.42), (-0.5, 1.7, 0.45), 0.19); crystal('WallLamp_CrystalDeep', (0.22, 0.82, 0.28), (0.55, 1.55, 0.3), 0.17)
 rock('Moss_SlateDark', (0, 0.42, 0), (2.1, 1.0, 1.8), 71, 18)
 for i in range(9): a = i * 2.4; d = 0.12 + i * 0.07; blob('Moss_Moss' if i % 3 else 'Moss_MossLight', (cos(a) * d, 0.86 - i * 0.03, sin(a) * d * 0.9), (0.42, 0.2, 0.38), 0.25, i, 12)
 def mushroom(shape, x, z, k, cap, spots, tilt=0.0):

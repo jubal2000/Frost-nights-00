@@ -227,6 +227,9 @@ function openPage(page: string)
 		addButton("Granite", "GraniteDoor", "🗿", "화강암 건축", function()
 			openPage("Granite")
 		end)
+		addButton("WallLamp", "WallLamp", "💡", "벽 조명", function() -- 재료를 고를 것이 없어서 바로 고름
+			select("WallLamp")
+		end)
 	else
 		addButton("Back", "", "◀", "뒤로", function()
 			openPage("Home")
@@ -314,6 +317,9 @@ local HINTS = {
 	["아래층에서 올라온 굴뚝에 붙여야 해요"] = "굴뚝이 있는 벽 쪽을 가리키세요",
 	["계단 위는 비워 두어야 해요"] = "계단이 없는 칸을 가리키세요",
 	["계단 위에 천장이 없어야 해요"] = "천장을 철거하거나 다른 칸을 가리키세요",
+	["지은 벽에만 달 수 있어요"] = "직접 지은 집의 벽을 가리키세요",
+	["벽 조명과 자리가 겹쳐요"] = "벽 조명을 철거하거나 다른 벽 쪽을 가리키세요",
+	["벽 조명이 없어요"] = "제작 창에서 수정 조각으로 만드세요",
 	["망치를 손에 들어야 해요"] = "망치를 장비 칸에 장착하고 손에 드세요",
 	["동굴 안에는 지을 수 없어요"] = "동굴 밖으로 나가서 지으세요",
 	["이 섬에는 더 지을 수 없어요"] = "필요 없는 부품을 철거하면 다시 지을 수 있어요",
@@ -436,6 +442,44 @@ local function getAimPoint(root: BasePart): Vector3
 	return root.Position + offset
 end
 
+-- 철거하거나 벽 조명을 달 부품: 마우스(터치는 화면 가운데)가 가리키는 것
+local demolishParams = RaycastParams.new()
+demolishParams.FilterType = Enum.RaycastFilterType.Include
+demolishParams.FilterDescendantsInstances = { folder }
+local function findPiece(root: BasePart): Model?
+	local camera = workspace.CurrentCamera
+	local point = if isTouch then camera.ViewportSize / 2 else UserInputService:GetMouseLocation()
+	local ray = camera:ViewportPointToRay(point.X, point.Y)
+	local hit = workspace:Raycast(ray.Origin, ray.Direction * 300, demolishParams)
+	local part: Instance? = if hit then hit.Instance else nil
+	while part and part.Parent ~= folder do
+		part = part.Parent
+	end
+	if not part or not part:IsA("Model") then
+		return nil
+	end
+	local offset = (part:GetPivot().Position - root.Position) * Vector3.new(1, 0, 1)
+	return if offset.Magnitude <= BuildCatalog.Reach then part else nil
+end
+
+-- 벽 조명: 가리킨 벽에서 내가 서 있는 쪽 면. 벽을 가리키지 않으면 가리킨 곳에서 가장 가까운 칸의 경계선
+local function findLampTarget(root: BasePart, level: number, edge: Target): Target
+	local model = findPiece(root)
+	local info = model and BuildCatalog.ById[model:GetAttribute("Kind") or ""]
+	local x, z, edgeTurn = edge.X, edge.Z, edge.Turn
+	if model and info and info.IsLamp then -- 이미 달린 것
+		return { X = model:GetAttribute("X"), Z = model:GetAttribute("Z"), Level = model:GetAttribute("Level"), Turn = model:GetAttribute("Turn") }
+	elseif model and info and info.Place == "Edge" then
+		x, z, level, edgeTurn = model:GetAttribute("X"), model:GetAttribute("Z"), model:GetAttribute("Level"), model:GetAttribute("Turn")
+	end
+	if edgeTurn == 0 then
+		local isAfter = root.Position.X >= x * BuildCatalog.Cell
+		return { X = if isAfter then x else x - 1, Z = z, Level = level, Turn = if isAfter then 1 else 3 }
+	end
+	local isAfter = root.Position.Z >= z * BuildCatalog.Cell
+	return { X = x, Z = if isAfter then z else z - 1, Level = level, Turn = if isAfter then 0 else 2 }
+end
+
 local function findTarget(piece: any, root: BasePart): Target
 	local point = getAimPoint(root)
 	local x, z = BuildCatalog.GetCellAt(point)
@@ -470,27 +514,8 @@ local function findTarget(piece: any, root: BasePart): Target
 		return { X = x, Z = z, Level = level, Turn = best - 1 }
 	end
 	local side = BuildCatalog.Sides[best]
-	return { X = x + side.EdgeX, Z = z + side.EdgeZ, Level = level, Turn = side.EdgeTurn }
-end
-
--- 철거할 부품: 마우스(터치는 화면 가운데)가 가리키는 것
-local demolishParams = RaycastParams.new()
-demolishParams.FilterType = Enum.RaycastFilterType.Include
-demolishParams.FilterDescendantsInstances = { folder }
-local function findPiece(root: BasePart): Model?
-	local camera = workspace.CurrentCamera
-	local point = if isTouch then camera.ViewportSize / 2 else UserInputService:GetMouseLocation()
-	local ray = camera:ViewportPointToRay(point.X, point.Y)
-	local hit = workspace:Raycast(ray.Origin, ray.Direction * 300, demolishParams)
-	local part: Instance? = if hit then hit.Instance else nil
-	while part and part.Parent ~= folder do
-		part = part.Parent
-	end
-	if not part or not part:IsA("Model") then
-		return nil
-	end
-	local offset = (part:GetPivot().Position - root.Position) * Vector3.new(1, 0, 1)
-	return if offset.Magnitude <= BuildCatalog.Reach then part else nil
+	local edge = { X = x + side.EdgeX, Z = z + side.EdgeZ, Level = level, Turn = side.EdgeTurn }
+	return if piece.IsLamp then findLampTarget(root, level, edge) else edge
 end
 
 -- 가방과 가까운 공용상자의 재료를 합쳐서 보여 줌. 두 번째 값: 처음으로 모자란 재료의 Id, 세 번째 값: 모자란 재료를 모두 적은 글
@@ -559,7 +584,7 @@ local function refresh()
 		local kind = demolishTarget and BuildCatalog.ById[demolishTarget:GetAttribute("Kind") or ""]
 		local hasTool = BuildCatalog.IsHoldingTool(player)
 		info.TextColor3 = if hasTool then WHITE else RED
-		info.Text = if not hasTool then "망치를 손에 들어야 철거할 수 있어요" elseif kind then string.format("철거: %s · 쓴 재료의 3분의 2를 돌려받아요", kind.Name) else "철거할 부품을 가리키세요"
+		info.Text = if not hasTool then "망치를 손에 들어야 철거할 수 있어요" elseif kind then string.format(if kind.IsLamp then "철거: %s · 그대로 돌려받아요" else "철거: %s · 쓴 재료의 3분의 2를 돌려받아요", kind.Name) else "철거할 부품을 가리키세요"
 		if demolishTarget and kind then
 			local problem, hint = getRemoveProblem(demolishTarget)
 			showReason(problem, hint, demolishTarget:GetPivot().Position + Vector3.new(0, if kind.Place == "Floor" then 2 else 6, 0))
@@ -584,7 +609,7 @@ local function refresh()
 	local problem = if not hasTool then "망치를 손에 들어야 해요"
 		elseif player:GetAttribute("InCave") then "동굴 안에는 지을 수 없어요"
 		elseif folder:GetAttribute("IsFull") and not isUpgrade then "이 섬에는 더 지을 수 없어요"
-		elseif reason then reason elseif missing == "Window" then "공용상자에 창문이 없어요" elseif missing then "재료가 모자라요" else nil
+		elseif reason then reason elseif missing == "Window" then "공용상자에 창문이 없어요" elseif missing == "WallLamp" then "벽 조명이 없어요" elseif missing then "재료가 모자라요" else nil
 	local isBad = problem ~= nil
 	info.TextColor3 = if isBad then RED else WHITE
 	local height = base or (BuildCatalog.GetGround(root.Position.X, root.Position.Z) or root.Position.Y - 3) + 0.4

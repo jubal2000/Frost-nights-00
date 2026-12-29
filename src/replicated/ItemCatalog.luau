@@ -36,6 +36,7 @@ local GearCatalog = require(script.Parent:WaitForChild("GearCatalog"))
 
 local items: { any } = {
 	{ Id = "Wood", Name = "나무토막", Weight = 3, Icon = "🪵", Stack = 5, UseText = "불에 넣기" },
+	{ Id = "Coal", Name = "석탄", Weight = 2, Icon = "⚫", Stack = 10, UseText = "불에 넣기" }, -- 동굴 바닥에서 주움. 나무토막보다 오래 타고 뜨거운 연료 (GameConfig.Fuels)
 	{ Id = "Branch", Name = "나뭇가지", Weight = 1, Icon = "🎋", Stack = 10 }, -- 나무를 베거나 나무 아래에서 주움. 부목, 화살, 활의 재료
 	{ Id = "Stone", Name = "돌", Weight = 4, Icon = "🪨", Stack = 10 }, -- 설원에서 주움. 돌벽과 벽난로의 재료이고, H 키로 던질 수 있음 (GameConfig.Throwing)
 	{ Id = "Granite", Name = "화강암", Weight = 5, Icon = "🗿", Stack = 10 }, -- 화강암 덩어리를 곡괭이로 캐서 얻음 (GraniteService). 화강암 벽의 재료
@@ -171,6 +172,8 @@ local items: { any } = {
 	{ Id = "WaistBag", Name = "작은 가방", Weight = 1, Icon = "👝", Stack = 1, Slots = { "Waist1", "Waist2" }, IsWaist = true, BagSlots = 5 },
 	{ Id = "LeatherPack", Name = "가죽 가방", Weight = 2, Icon = "🎒", Stack = 1, Slots = { "Back" }, IsWaist = true, BagSlots = 10 }, -- 말린 가죽으로 만들어 등에 멤
 	{ Id = "Holster", Name = "권총 홀스터", Weight = 0.8, Icon = "🔫", Stack = 1, Slots = { "Waist1", "Waist2" }, IsWaist = true, IsHolster = true },
+	{ Id = "CrystalShard", Name = "수정 조각", Weight = 1, Icon = "💎", Stack = 10 }, -- 동굴의 수정 광석을 곡괭이나 망치로 깨서 얻음. 벽 조명의 재료
+	{ Id = "WallLamp", Name = "벽 조명", Weight = 1.5, Icon = "💡", Stack = 5 }, -- 제작으로 만들고, 건축 메뉴에서 지은 집의 벽에 설치함 (BuildCatalog)
 	{ Id = "Scrap", Name = "고철", Weight = 2, Icon = "⚙️", Stack = 5 },
 	{ Id = "Arrow", Name = "화살", Weight = 0.1, Icon = "➵", Stack = 10 }, -- 빗맞은 것은 바닥에 떨어져 다시 주울 수 있음
 	{ Id = "BrokenArrow", Name = "부러진 화살", Weight = 0.1, Icon = "🪃", Stack = 10, Salvage = { Id = "Feather", Count = 1, Chance = 0.5 } }, -- 쏜 뒤 부러진 화살. 쏠 수 없음 (확률은 SkillCatalog 의 GetArrowBreakChance)

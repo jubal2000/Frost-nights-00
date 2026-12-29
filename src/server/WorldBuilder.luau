@@ -28,6 +28,7 @@ local spawn: SpawnLocation -- 시작 지점
 local branches: Folder -- 나무 아래의 나뭇가지. 아침에도 치우지 않음
 local drops: Folder -- 베어 낸 장작처럼 새 판까지 남아 있는 것
 local stones: Folder -- 섬 전체에 놓인 돌. 주울 때까지 남아 있음
+local coals: Folder -- 동굴의 석탄. 일주일마다 새로 놓음 (FillCoal)
 local seaside: Folder -- 바닷가의 조개, 해초, 문어. 아침마다 새로 놓음
 
 -- 숲마다의 비행기까지 거리, 나무 자리, 골짜기 숲인지
@@ -430,6 +431,9 @@ function WorldBuilder.Build()
 	stones = Instance.new("Folder")
 	stones.Name = "Stones"
 	stones.Parent = world
+	coals = Instance.new("Folder")
+	coals.Name = "Coals"
+	coals.Parent = world
 	seaside = Instance.new("Folder")
 	seaside.Name = "Seaside"
 	seaside.Parent = world
@@ -755,12 +759,15 @@ function WorldBuilder.ResetTrees()
 	end
 	drops:ClearAllChildren()
 	stones:ClearAllChildren()
+	coals:ClearAllChildren()
 	seaside:ClearAllChildren()
 end
 
 -- 바닥에 놓이는 자원의 모양. IsLying: 넓은 면이 위로 오게 눕혀 놓음. BerryBush 와 Mushroom 은 주울 때 자연지식 스킬에 따라 얻을 수도, 못 얻을 수도 있음
 local RESOURCE_LOOKS = {
 	Wood = { Name = "나무토막", Action = "줍기", Size = Vector3.new(1.4, 1.4, 6), Color = Color3.fromRGB(126, 88, 56), Material = Enum.Material.Wood },
+	Coal = { Name = "석탄", Action = "줍기", Size = Vector3.new(1.9, 1.1, 1.8), Color = Color3.fromRGB(34, 35, 40), Material = Enum.Material.Slate },
+	CrystalShard = { Name = "수정 조각", Action = "줍기", Size = Vector3.new(1.3, 1, 1.5), Color = Color3.fromRGB(120, 215, 255), Material = Enum.Material.Glass },
 	Branch = { Name = "나뭇가지", Action = "줍기", Size = Vector3.new(1.4, 0.4, 3.8), Color = Color3.fromRGB(112, 84, 60), Material = Enum.Material.Wood },
 	Stone = { Name = "돌", Action = "줍기", Size = Vector3.new(2.2, 1.5, 1.9), Color = Color3.fromRGB(128, 132, 140), Material = Enum.Material.Slate },
 	Granite = { Name = "화강암", Action = "줍기", Size = Vector3.new(1.9, 1.4, 1.7), Color = Color3.fromRGB(150, 141, 140), Material = Enum.Material.Granite },
@@ -843,6 +850,19 @@ local RESOURCE_DETAILS: { [string]: (Part) -> boolean? } = {
 			ShapeKit.Blob(Vector3.new(rock[4], rock[5], rock[4]), at * CFrame.new(rock[1], rock[2], rock[3]) * CFrame.Angles(0, math.random() * 6, 0.2), ShapeKit.Vary(part.Color, 0.08), Enum.Material.Slate, part)
 		end
 		ShapeKit.Blob(Vector3.new(1.1, 0.3, 1.1), at * CFrame.new(-0.25, 0.55, 0), SNOW, Enum.Material.Snow, part)
+		return true
+	end,
+	Coal = function(part) -- 각진 검은 덩이 무더기
+		local at = part.CFrame
+		for _, lump in { { -0.3, -0.05, 0, 1.1, 0.9 }, { 0.5, -0.2, 0.25, 0.8, 0.7 }, { 0.25, -0.25, -0.5, 0.7, 0.6 }, { 0.1, 0.35, 0.05, 0.6, 0.5 } } do
+			ShapeKit.Detail(Vector3.new(lump[4], lump[5], lump[4]), at * CFrame.new(lump[1], lump[2], lump[3]) * CFrame.Angles(0.2, math.random() * 6, 0.25), ShapeKit.Vary(part.Color, 0.06), Enum.Material.Slate, part)
+		end
+		return true
+	end,
+	CrystalShard = function(part) -- 비스듬히 누운 수정 두 조각
+		local at = part.CFrame
+		ShapeKit.Detail(Vector3.new(0.6, 0.6, 1.5), at * CFrame.new(-0.1, -0.15, 0) * CFrame.Angles(0.15, 0.3, math.pi / 4), part.Color, Enum.Material.Neon, part)
+		ShapeKit.Detail(Vector3.new(0.4, 0.4, 0.9), at * CFrame.new(0.4, -0.25, 0.2) * CFrame.Angles(-0.1, -0.7, math.pi / 4), Color3.fromRGB(70, 140, 255), Enum.Material.Glass, part)
 		return true
 	end,
 	Granite = function(part) -- 갓 캔 각진 덩이
@@ -1381,6 +1401,27 @@ function WorldBuilder.IsStanding(tree: Tree): boolean
 	return not tree.Stump and table.find(trees, tree) ~= nil
 end
 
+-- 동굴의 석탄을 모두 새로 놓음: 바닥의 이웃한 블럭 몇 개마다 0개 아니면 1개 (GameConfig.Coal)
+function WorldBuilder.FillCoal(onGather: (Player, string) -> boolean)
+	local config = GameConfig.Coal
+	coals:ClearAllChildren()
+	local groups = 0
+	for _, blocks in LandscapeBuilder.GetCaveBlocks(config.BlockSize) do
+		for first = 1, #blocks, config.Blocks do
+			local spots = {}
+			for index = first, math.min(first + config.Blocks - 1, #blocks) do
+				table.move(blocks[index], 1, #blocks[index], #spots + 1, spots)
+			end
+			groups += 1
+			if #spots > 0 and math.random() < config.Chance then
+				local spot = spots[math.random(#spots)]
+				placeResource("Coal", spot.X, spot.Z, coals, onGather, spot.Y)
+			end
+		end
+	end
+	print(string.format("[WorldBuilder] 동굴의 석탄 %d개 (%d블럭짜리 묶음 %d개)", #coals:GetChildren(), config.Blocks, groups))
+end
+
 -- 아침마다: 남은 자원을 치우고 새로 뿌림. onGather(player, kind) 가 true 를 돌려주면 주운 것으로 처리. pickFood(): 음식 종류를 고름
 function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, string) -> boolean, pickFood: () -> string)
 	resources:ClearAllChildren()
@@ -1470,7 +1511,7 @@ function WorldBuilder.ScatterResources(playerCount: number, onGather: (Player, s
 	fillStones(GameConfig.Stones.Island.Base + GameConfig.Stones.Island.PerPlayer * extra, onGather)
 	fillSeaside(extra, onGather)
 	local firstCave = math.random(1, 100) -- 나머지가 매일 다른 동굴에 돌아가게
-	for index = 1, GameConfig.Moss.Base + GameConfig.Moss.PerPlayer * extra do -- 소독이끼는 동굴에서만 자람
+	for index = 1, math.round(GameConfig.Moss.Base + GameConfig.Moss.PerPlayer * extra) do -- 소독이끼는 동굴에서만 자람
 		local spot = LandscapeBuilder.GetCaveSpot(firstCave + index)
 		if spot then
 			placeResource("Moss", spot.X, spot.Z, resources, onGather, spot.Y)

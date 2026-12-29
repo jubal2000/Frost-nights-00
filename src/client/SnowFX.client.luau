@@ -1,7 +1,7 @@
 -- StarterPlayer -> StarterPlayerScripts -> SnowFX (LocalScript)
 -- 로컬 파일: src/client/SnowFX.client.luau
 --
--- 카메라 주위에 내리는 눈. 양은 Workspace 속성 SnowAmount, 날리는 방향은 Wind 를 따름. 직접 지은 막힌 방 안에서는 끔
+-- 카메라 주위에 내리는 눈. 양은 Workspace 속성 SnowAmount, 날리는 방향은 Wind 를 따름. 직접 지은 막힌 방(속성 Indoors)과 동굴(InCave) 안에서는 끔
 -- 추락 장면(OpeningUI)에서는 플레이어 속성 OpeningStorm(0~1) 만큼 거세게 몰아침
 
 local Players = game:GetService("Players")
@@ -40,9 +40,10 @@ local function refresh()
 		amount = math.max(amount, opening)
 		wind = (if wind.Magnitude > 0.1 then wind.Unit else Vector3.xAxis) * math.max(wind.Magnitude, OPENING_WIND * opening)
 	end
-	snow.Enabled = amount > 0 and player:GetAttribute("Indoors") ~= true
-	if player:GetAttribute("Indoors") then
-		snow:Clear()
+	local isCovered = player:GetAttribute("Indoors") == true or player:GetAttribute("InCave") == true -- 하늘이 가려진 곳
+	snow.Enabled = amount > 0 and not isCovered
+	if isCovered then
+		snow:Clear() -- 이미 떨어지고 있던 눈송이도 지움
 	end
 	local isFast = wind.Magnitude > 8 -- 센 바람에는 빠르게 떨어지며 옆으로 날림
 	snow.Rate = 600 * amount * LowSpec.Get("Snow") -- 저사양 모드에서는 적게
@@ -55,6 +56,7 @@ end
 workspace:GetAttributeChangedSignal("SnowAmount"):Connect(refresh)
 workspace:GetAttributeChangedSignal("Wind"):Connect(refresh)
 player:GetAttributeChangedSignal("Indoors"):Connect(refresh)
+player:GetAttributeChangedSignal("InCave"):Connect(refresh)
 player:GetAttributeChangedSignal("OpeningStorm"):Connect(refresh)
 LowSpec.OnChange(refresh)
 refresh()

@@ -224,7 +224,18 @@ GameConfig.ForestWood = { Count = { 1, 3 }, MushroomChance = 0.1 }
 GameConfig.Berries = { Weight = 16, Amount = { 1, 3 } }
 
 -- 소독이끼: 상처 감염을 치료. 동굴 안에서만 매일 아침 새로 생김 (동굴마다 고르게)
-GameConfig.Moss = { Base = 9, PerPlayer = 2 } -- 모든 동굴에 나눠서 생기는 수. 맵 에디터로 놓은 동굴이 없으면 이끼도 없음
+GameConfig.Moss = { Base = 3, PerPlayer = 2 / 3 } -- 모든 동굴에 나눠서 생기는 수. 맵 에디터로 놓은 동굴이 없으면 이끼도 없음
+
+-- 석탄: 동굴 바닥에서 줍는 연료. 새 판에 놓이고, 아침이 RegrowDays 번 지날 때마다 남은 것을 치우고 새 자리에 다시 놓음
+-- 동굴 바닥을 건축 바닥 한 칸(BlockSize 스터드) 크기의 블럭으로 나누고, 이웃한 Blocks 블럭마다 Chance 확률로 하나 놓음 (0개 아니면 1개)
+GameConfig.Coal = { RegrowDays = 7, BlockSize = 12, Blocks = 3, Chance = 0.5 }
+
+-- 불에 넣는 연료. Burn: 타는 시간이 나무토막의 몇 배인지, Heat: 타는 동안 오르는 체온이 나무토막의 몇 배인지
+-- 섞어 넣으면 석탄부터 타고, 석탄이 타는 동안만 Heat 배로 따뜻함. Heat 는 Coal 의 것만 씀
+GameConfig.Fuels = {
+	Wood = { Name = "나무토막", Icon = "🪵", Burn = 1, Heat = 1, Where = "설원에서" },
+	Coal = { Name = "석탄", Icon = "⚫", Burn = 2, Heat = 2, Where = "동굴에서" },
+}
 -- 항생버섯: 날것을 먹고 걸린 감염을 치료. 나무숲에서만 매일 아침 새로 생김. 따서 얻을 확률은 자연지식 스킬
 GameConfig.Mushroom = { Weight = 12 } -- 뜻은 Berries 와 같음
 
@@ -928,14 +939,31 @@ GameConfig.Terrain = {
 		MouthReach = 60,       -- 입구에서 안쪽으로 이 거리 안에 땅이 충분히 높아져야 놓을 수 있음 (평지에는 놓을 수 없음)
 		MouthSpacing = 26,     -- 입구 사이의 최소 거리
 		LinkDistance = 200,    -- 입구와 동굴이 저절로 이어지는 가장 먼 거리
+		DarkDistance = 45,     -- 입구에서 이만큼(스터드) 들어가면 불빛 없이는 아무것도 보이지 않음. 들어갈수록 서서히 어두워짐
 		MaxSlope = 0.5,        -- 입구와 동굴의 높이가 다를 때 잇는 길의 가장 가파른 경사
-		CrystalSpacing = 45,   -- 길에 놓인 빛나는 수정 사이의 거리 (동굴 안은 이것의 0.6배)
-		MaxCrystals = 24,      -- 동굴 하나에 놓이는 수정의 최대 개수
 	},
 }
 
 -- 지금 스테이지의 이름. 맵 에디터로 저장한 배치를 스테이지마다 따로 둠 (MapLayouts 폴더의 파일 이름, 영어로)
 GameConfig.Stage = "Island"
+
+-- 수정 광석: 동굴의 조명 (CrystalShape). 저절로 놓이지 않고, 맵 에디터의 지형 탭에서 직접 놓음
+GameConfig.CaveCrystal = {
+	Color = Color3.fromRGB(120, 215, 255),    -- 빛과 수정의 밝은 색
+	DeepColor = Color3.fromRGB(70, 140, 255), -- 수정의 짙은 색. 기둥마다 두 색 사이에서 고름
+	Range = 40,            -- 빛이 닿는 거리 (스터드)
+	Brightness = 1.6,
+	-- 곡괭이나 망치로 깨면 수정 조각(CrystalShard)이 1개 나옴. 깨진 수정은 새 판에 다시 생김
+	Hits = 5,              -- 깨질 때까지 치는 횟수 (도구의 효율이 높으면 줄어듦)
+	HitRange = 7.5,        -- 수정의 가운데까지 이 거리 안이어야 칠 수 있음 (스터드)
+	WearPerHit = 1,        -- 한 번 칠 때 닳는 도구의 내구도
+}
+
+-- 벽 조명: 수정 조각으로 만들어, 플레이어가 지은 집의 벽에 설치함 (BuildService 의 WallLamp). 꺼지지 않음
+GameConfig.WallLamp = {
+	Range = 22,            -- 빛이 닿는 거리 (스터드). 한 칸의 너비는 12
+	Brightness = 1.3,
+}
 
 -- 야외시설 (FacilityService)
 GameConfig.Facilities = {

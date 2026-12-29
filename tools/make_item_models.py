@@ -10,7 +10,7 @@ import bpy, bmesh, math, random, os, re
 from mathutils import Vector, Matrix, noise
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-MARK = 'ItemMark_V15'  # 모델을 바꿔 다시 가져와야 하면 숫자를 올리고 GearMeshes 의 PACKS 에 적은 것도 같이 고침
+MARK = 'ItemMark_V17'  # 모델을 바꿔 다시 가져와야 하면 숫자를 올리고 GearMeshes 의 PACKS 에 적은 것도 같이 고침
 # 모양을 만드는 도구(loft, tube, handle, grip 등)는 make_gear_models.py 의 것을 그대로 씀
 source = open(ROOT + '/tools/make_gear_models.py', encoding='utf-8').read()
 exec(source[source.index('PARTS = {}'):source.index('# ==== 옷:')])
@@ -165,7 +165,7 @@ for name in sorted(PARTS):
     bm = bmesh.new(); bm.from_mesh(me); bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
     bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=bm.edges[:]); bmesh.ops.recalc_face_normals(bm, faces=bm.faces[:]); bmesh.ops.triangulate(bm, faces=bm.faces[:])
     bm.to_mesh(me); bm.free()
-    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.set_sharp_from_angle(angle=math.radians(12 if 'Granite' in name or 'Slate' in name else 42))
+    me.polygons.foreach_set('use_smooth', [True] * len(me.polygons)); me.set_sharp_from_angle(angle=math.radians(12 if 'Granite' in name or 'Slate' in name or 'Coal' in name else 42))
     OBJECTS[name] = bpy.data.objects.new(name, me); bpy.context.scene.collection.objects.link(OBJECTS[name])
 # 방향을 알아내는 표식
 for name, at in ((MARK, (0, 0, 0)), ('ItemMark_X', (6, 0, 0)), ('ItemMark_Y', (0, 6, 0))):

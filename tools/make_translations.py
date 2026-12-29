@@ -23,7 +23,7 @@ SIGNS = {
 # 아이템, 장비, 가구, 건축 부품, 장착 칸, 동물, 스킬, 디버프의 이름
 NAMES = {
     # 재료와 식량
-    "나무토막": "Wood", "나뭇가지": "Branch", "돌": "Stone", "화강암": "Granite", "탄산음료": "Soda", "과자": "Chips", "크래커": "Crackers",
+    "나무토막": "Wood", "석탄": "Coal", "나뭇가지": "Branch", "돌": "Stone", "화강암": "Granite", "수정 조각": "Crystal Shard", "벽 조명": "Wall Lamp", "탄산음료": "Soda", "과자": "Chips", "크래커": "Crackers",
     "에너지바": "Energy Bar", "치즈": "Cheese", "통조림": "Canned Food",
     "참치캔": "Canned Tuna", "콩 통조림": "Canned Beans", "과일 통조림": "Canned Fruit", "햄 통조림": "Canned Ham", "진공포장 육포": "Sealed Jerky", "건빵": "Hardtack",
     "딸기잼 병": "Strawberry Jam", "땅콩버터 병": "Peanut Butter", "레토르트 스튜": "Pouch Stew", "전투식량": "Field Ration",
@@ -184,6 +184,10 @@ MENUS = {
     "동굴 밖으로 나가서 지으세요": "Go outside the cave to build",
     "이 섬에는 더 지을 수 없어요": "This island can't hold any more parts",
     "필요 없는 부품을 철거하면 다시 지을 수 있어요": "Tear down parts you don't need to build again",
+    "지은 벽에만 달 수 있어요": "It can only go on a wall you built", "직접 지은 집의 벽을 가리키세요": "Point at a wall of a house you built",
+    "벽 조명과 자리가 겹쳐요": "It overlaps a wall lamp", "벽 조명을 철거하거나 다른 벽 쪽을 가리키세요": "Remove the wall lamp or point at another wall",
+    "벽 조명이 없어요": "You have no wall lamp", "제작 창에서 수정 조각으로 만드세요": "Craft one from a crystal shard",
+    "받치고 있는 벽 조명부터 철거하세요": "Remove the wall lamp on it first",
     "공용상자를 비워야 철거할 수 있어요": "Empty the shared chest first",
     "공용상자를 열어서 든 것을 모두 꺼내세요": "Open the shared chest and take everything out",
     "다른 부품을 받치고 있어요": "It's holding up another part",

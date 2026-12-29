@@ -569,7 +569,7 @@ local function setFacility(old: FacilityService.Facility?, kind: string, x: numb
 	if not old or math.abs(old.X - x) > 0.05 or math.abs(old.Z - z) > 0.05 then
 		x, z = FacilityService.Snap(old and old.Id, kind, x, z, turn)
 	end
-	if not FacilityService.CanPlace(x, z) or getBuildingAt(x, z) then
+	if not FacilityService.CanPlace(x, z, kind) or getBuildingAt(x, z) then
 		return { Error = "바다나 얼음, 건물 위에는 놓을 수 없어요." }
 	end
 	local facility

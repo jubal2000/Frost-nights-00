@@ -262,6 +262,28 @@ function GraniteService.Reset()
 	scatter()
 end
 
+-- 깬 것이 떨어질 바닥: 치는 사람 쪽(toward) 옆. 비탈이나 동굴에서도 바닥에 놓이게 바로 아래를 찾음. ignoredModel: 지금 치고 있는 것
+function GraniteService.FindDrop(base: Vector3, toward: Vector3, ignoredModel: Instance?): Vector3
+	local ignored: { Instance } = { getFolder() }
+	if ignoredModel then
+		table.insert(ignored, ignoredModel)
+	end
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(ignored, player.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignored
+	params.RespectCanCollide = true
+	params.IgnoreWater = true
+	local angle = (if math.random() < 0.5 then -1 else 1) * math.rad(math.random(25, 75))
+	local spot = base + CFrame.Angles(0, angle, 0):VectorToWorldSpace(toward) * (3.6 + math.random() * 1.2)
+	local hit = workspace:Raycast(spot + Vector3.new(0, 5, 0), Vector3.new(0, -14, 0), params)
+	return if hit then hit.Position else spot
+end
+
 -- 앞에 있는 덩어리를 곡괭이로 한 번 침. hitsNeeded: 하나가 떨어질 때까지 치는 횟수
 -- 돌려주는 값: 맞힌 자리(없으면 nil), 화강암이 떨어졌으면 그 바닥 자리, 남은 개수
 function GraniteService.Mine(from: CFrame, hitsNeeded: number): (Vector3?, Vector3?, number)
@@ -298,22 +320,7 @@ function GraniteService.Mine(from: CFrame, hitsNeeded: number): (Vector3?, Vecto
 		(lump.Model :: Model):ScaleTo(0.55 + 0.45 * lump.Left / lump.Total)
 	end
 
-	-- 치는 사람 쪽 옆에 떨어뜨림. 비탈이나 동굴에서도 바닥에 놓이게 바로 아래를 찾음
-	local ignored: { Instance } = { getFolder() }
-	for _, player in Players:GetPlayers() do
-		if player.Character then
-			table.insert(ignored, player.Character)
-		end
-	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	params.FilterDescendantsInstances = ignored
-	params.RespectCanCollide = true
-	params.IgnoreWater = true
-	local angle = (if math.random() < 0.5 then -1 else 1) * math.rad(math.random(25, 75))
-	local spot = base + CFrame.Angles(0, angle, 0):VectorToWorldSpace(toward) * (3.6 + math.random() * 1.2)
-	local hit = workspace:Raycast(spot + Vector3.new(0, 5, 0), Vector3.new(0, -14, 0), params)
-	return hitPoint, if hit then hit.Position else spot, lump.Left
+	return hitPoint, GraniteService.FindDrop(base, toward), lump.Left
 end
 
 -- 맵 에디터 (MapEditService) ------------------------------------------------------

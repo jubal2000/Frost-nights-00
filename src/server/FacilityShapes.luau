@@ -12,6 +12,7 @@ local CollectionService = game:GetService("CollectionService")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local ContainerBuilder = require(ServerScriptService:WaitForChild("ContainerBuilder"))
+local CrystalShape = require(ServerScriptService:WaitForChild("CrystalShape"))
 local ShapeKit = require(ServerScriptService:WaitForChild("ShapeKit"))
 local StaminaService = require(ServerScriptService:WaitForChild("StaminaService"))
 
@@ -565,8 +566,11 @@ FacilityShapes.Build = {
 	TrashCan = barrel(GREEN, 2, 3, false), Barrel = barrel(Color3.fromRGB(58, 98, 138), 2.4, 3.6, true), DogHouse = buildDogHouse,
 	StreetLamp = buildStreetLamp, UtilityPole = buildUtilityPole, Well = buildWell, BusStop = buildBusStop,
 	TrafficCone = buildTrafficCone, Barricade = buildBarricade,
+	CaveCrystal = CrystalShape.Build, -- 지형 탭에서 놓는 동굴의 조명
 } :: { [string]: Builder }
 
+-- 동굴 위에 놓으면 땅 위가 아니라 동굴 바닥에 놓이는 것
+FacilityShapes.InCaves = { CaveCrystal = true } :: { [string]: boolean }
 -- 선으로 그려서 놓는 담장
 FacilityShapes.Lines = { WoodFence = true, RailFence = true } :: { [string]: boolean }
 -- 끝끼리 이어지는 담장

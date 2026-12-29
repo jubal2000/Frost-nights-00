@@ -161,7 +161,7 @@ local function craftOnce(player: Player, recipe: any, label: string, isQuiet: bo
 		return nil
 	end
 	local isCooking = recipe.Skill == "Cook"
-	local success = isCooking or CraftService.IsSure(player, recipe.Id) or math.random() < SkillCatalog.GetCraftChance(level, recipe.Level)
+	local success = isCooking or recipe.IsSure or CraftService.IsSure(player, recipe.Id) or math.random() < SkillCatalog.GetCraftChance(level, recipe.Level)
 	local Crafting = GameConfig.Crafting
 	if not work(player, label, (Crafting.Seconds + Crafting.SecondsPerLevel * recipe.Level) * (recipe.TimeScale or 1), success) then
 		return nil

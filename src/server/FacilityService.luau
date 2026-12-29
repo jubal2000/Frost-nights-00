@@ -6,6 +6,8 @@
 --   GameConfig.Containers.Kinds 에 같은 이름이 있는 종류는 집 안의 가구처럼 여는 보관함이 됨 (채우는 것은 MainGameServer)
 --   장작더미는 나무토막이 들어 있고, 꺼낸 만큼 통나무가 줄어 보임
 --   나무 담장과 울타리는 지도에 그린 선(AddLine)을 따라 이어 놓음. 놓인 뒤에는 하나씩 옮기고 지울 수 있음
+--   수정 광석(CaveCrystal)은 지형 탭에 나오고, 동굴이나 동굴 길 위에 놓으면 그 바닥에 놓임. 동굴 밖의 땅에도 놓을 수 있음
+--     수정 광석은 곡괭이나 망치로 깰 수 있음 (HitCrystal). 깨진 것은 모델만 감추므로 저장에는 그대로 남고, 새 판에 다시 나타남 (Reset)
 --   담장은 끝이 다른 담장의 끝과 가까우면 딱 맞게 이어짐
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,7 +27,7 @@ local MAX_DROP = 3.5 -- 담장의 끝이 가운데보다 이만큼까지만 높�
 type OnOpen = (Player, Model) -> ()
 -- Length: 담장의 길이 (담장만)
 -- Slope: 만들 때의 양 끝 높이 차이 (담장만. 땅이 바뀌면 다시 만들어야 하는지 알기 위해)
-export type Facility = { Id: string, Kind: string, X: number, Y: number, Z: number, Turn: number, Length: number?, Slope: string, Model: Model }
+export type Facility = { Id: string, Kind: string, X: number, Y: number, Z: number, Turn: number, Length: number?, Slope: string, Model: Model, Hits: number? }
 local facilities: { Facility } = {}
 local count = 0
 local folder: Folder? = nil
@@ -52,6 +54,11 @@ end
 
 local function getFrame(x: number, y: number, z: number, turn: number): CFrame
 	return CFrame.new(x, y, z) * CFrame.Angles(0, math.rad(turn), 0)
+end
+
+-- 놓일 바닥의 높이. 수정 광석은 동굴 안이면 동굴 바닥
+local function getFloor(kind: string, x: number, z: number): number
+	return (if FacilityShapes.InCaves[kind] then LandscapeBuilder.GetHollowFloor(x, z) else nil) or LandscapeBuilder.GetGround(x, z)
 end
 
 -- 가운데에서 옆으로 x 만큼 떨어진 땅의 높이 차이
@@ -122,7 +129,7 @@ end
 local function create(kind: string, x: number, z: number, turn: number, length: number?): Facility
 	length = if FacilityShapes.Fences[kind] then length or FacilityShapes.FenceLength else nil
 	count += 1
-	local y = LandscapeBuilder.GetGround(x, z)
+	local y = getFloor(kind, x, z)
 	local frame = getFrame(x, y, z, turn)
 	local facility: Facility = { Id = "O" .. count, Kind = kind, X = x, Y = y, Z = z, Turn = turn, Length = length, Slope = getSlope(frame, length), Model = build(kind, frame, length) }
 	table.insert(facilities, facility)
@@ -131,7 +138,7 @@ end
 
 -- 바뀐 자리나 땅의 높이에 맞춤. 보관함은 든 물건을 잃지 않게 통째로 옮기고, 담장은 비탈에 맞춰 다시 만듦
 local function align(facility: Facility)
-	local y = LandscapeBuilder.GetGround(facility.X, facility.Z)
+	local y = getFloor(facility.Kind, facility.X, facility.Z)
 	local frame = getFrame(facility.X, y, facility.Z, facility.Turn)
 	local slope, pivot = getSlope(frame, facility.Length), facility.Model:GetPivot()
 	facility.Y = y
@@ -157,8 +164,11 @@ function FacilityService.Get(id: string): Facility?
 	return nil
 end
 
--- 바다, 얼음, 물 위에는 놓을 수 없음
-function FacilityService.CanPlace(x: number, z: number): boolean
+-- 바다, 얼음, 물 위에는 놓을 수 없음. 수정 광석은 동굴 안과 입구에도 놓을 수 있음
+function FacilityService.CanPlace(x: number, z: number, kind: string?): boolean
+	if kind and FacilityShapes.InCaves[kind] and (LandscapeBuilder.GetHollowFloor(x, z) or LandscapeBuilder.IsCaveOpening(x, z)) then
+		return true -- 동굴 안과 입구 앞의 길
+	end
 	return LandscapeBuilder.IsLand(x, z)
 end
 
@@ -238,13 +248,53 @@ end
 function FacilityService.Settle(isBlocked: (number, number) -> boolean): { Facility }
 	local lost = {}
 	for _, facility in facilities do
-		if not FacilityService.CanPlace(facility.X, facility.Z) or isBlocked(facility.X, facility.Z) then
+		if not FacilityService.CanPlace(facility.X, facility.Z, facility.Kind) or isBlocked(facility.X, facility.Z) then
 			table.insert(lost, facility)
 		else
 			align(facility)
 		end
 	end
 	return lost
+end
+
+-- 앞에 있는 수정 광석을 한 번 침. hitsNeeded: 깨질 때까지 치는 횟수
+-- 돌려주는 값: 맞힌 자리(앞에 없으면 nil), 깨진 수정의 자리와 모델(아직 안 깨졌으면 nil)
+function FacilityService.HitCrystal(from: CFrame, hitsNeeded: number): (Vector3?, Vector3?, Model?)
+	local nearest: Facility?, nearestDistance = nil, GameConfig.CaveCrystal.HitRange
+	for _, facility in facilities do
+		if facility.Kind == "CaveCrystal" and facility.Model.Parent and math.abs(from.Y - facility.Y) < 9 then
+			local offset = Vector3.new(facility.X - from.X, 0, facility.Z - from.Z)
+			local distance = offset.Magnitude
+			if distance <= nearestDistance and (distance < 0.1 or from.LookVector:Dot(offset.Unit) > 0.3) then
+				nearest, nearestDistance = facility, distance
+			end
+		end
+	end
+	if not nearest then
+		return nil, nil, nil
+	end
+	local crystal = nearest :: Facility
+	local base = Vector3.new(crystal.X, crystal.Y, crystal.Z)
+	local toward = (from.Position - base) * Vector3.new(1, 0, 1)
+	local hitPoint = base + (if toward.Magnitude > 0.1 then toward.Unit else Vector3.xAxis) * 1.8 + Vector3.new(0, 2.5, 0)
+	local hits = (crystal.Hits or 0) + 1
+	crystal.Hits = hits
+	if hits < hitsNeeded then
+		return hitPoint, nil, nil
+	end
+	crystal.Hits = 0
+	crystal.Model.Parent = nil -- 빛도 함께 사라짐
+	return hitPoint, base, crystal.Model
+end
+
+-- 새 판: 깨진 수정 광석을 되살림
+function FacilityService.Reset()
+	for _, facility in facilities do
+		facility.Hits = nil
+		if not facility.Model.Parent then
+			facility.Model.Parent = getFolder()
+		end
+	end
 end
 
 -- 야외 테이블의 자리. 집 안 테이블(윗면의 높이 3)과 같은 방법으로 물건을 놓고 내리게, 윗면이 3 위에 오도록 올린 자리를 돌려줌

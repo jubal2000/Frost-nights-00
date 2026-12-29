@@ -836,78 +836,14 @@ local function isCaveOpening(x: number, z: number): boolean
 end
 LandscapeBuilder.IsCaveOpening = isCaveOpening
 
-local function makeCrystal(position: Vector3, parent: Instance)
-	local height = math.random(4, 7)
-	local crystal = Instance.new("Part")
-	crystal.Name = "IceCrystal"
-	crystal.Anchored = true
-	crystal.Size = Vector3.new(1.4, height, 1.4)
-	crystal.CFrame = CFrame.new(position + Vector3.new(0, height / 2 - 0.7, 0))
-		* CFrame.Angles(math.rad(math.random(-14, 14)), math.random() * math.pi, math.rad(math.random(-14, 14)))
-	crystal.Color = Color3.fromRGB(120, 210, 255)
-	crystal.Material = Enum.Material.Neon
-	local light = Instance.new("PointLight")
-	light.Color = crystal.Color
-	light.Range = 34
-	light.Brightness = 1.5
-	light.Parent = crystal
-	crystal.Parent = parent
-end
-
--- 빛나는 얼음 수정: 길에는 양옆에 번갈아, 방에는 서로 떨어뜨려 흩어 놓음. 부를 때마다 모두 새로 만듦
-local crystalFolder: Folder? = nil
-local crystalSpots: { Vector3 } = {}
-local function buildCrystals(parent: Instance?)
-	if not crystalFolder then
-		if not parent then
-			return -- 섬을 아직 만드는 중. 다 만들면 Build 가 부름
-		end
-		local folder = Instance.new("Folder")
-		folder.Name = "CaveCrystals"
-		folder.Parent = parent
-		crystalFolder = folder
+-- (x, z)의 땅속에 파 놓은 바닥의 높이. 동굴의 방과 길이 모두 됨. 위가 뚫린 입구 앞이나, 천장이 낮은 벽 가장자리면 nil
+function LandscapeBuilder.GetHollowFloor(x: number, z: number): number?
+	local list = findHollows(x, z, x, z)
+	if #list == 0 then
+		return nil
 	end
-	local folder = crystalFolder :: Folder
-	folder:ClearAllChildren()
-	table.clear(crystalSpots)
-	local function place(position: Vector3)
-		table.insert(crystalSpots, position)
-		makeCrystal(position, folder)
-	end
-	for _, hollow in hollows do
-		if hollow.Kind == "Tunnel" then
-			local path = hollow.To - hollow.From
-			local flat = path * Vector3.new(1, 0, 1)
-			local count = math.floor(flat.Magnitude / CaveConfig.CrystalSpacing)
-			for i = 1, count do
-				local t = i / (count + 1)
-				local across = Vector3.new(-flat.Unit.Z, 0, flat.Unit.X)
-				place(hollow.From + path * t + across * (math.sin(t * math.pi * 2) * hollow.Sway + (if i % 2 == 0 then 1 else -1) * CaveConfig.TunnelRadius * 0.6))
-			end
-		end
-	end
-	for _, cave in caves do
-		local floor, count = cave.Floor, 0
-		if not floor then
-			continue
-		end
-		local spots = table.clone(cave.Spots)
-		Random.new(#spots):Shuffle(spots)
-		for _, spot in spots do
-			local position = Vector3.new(spot.X, floor, spot.Z)
-			local isGood = spot.Ground - floor >= CaveConfig.MinHeight + CaveConfig.Roof
-			for _, other in crystalSpots do
-				isGood = isGood and ((other - position) * Vector3.new(1, 0, 1)).Magnitude > CaveConfig.CrystalSpacing * 0.6
-			end
-			if isGood then
-				place(position)
-				count += 1
-				if count >= CaveConfig.MaxCrystals then
-					break
-				end
-			end
-		end
-	end
+	local floor, ceiling, isOpening = getHollow(x, z, (getSurface(x, z)), list)
+	return if floor and ceiling and not isOpening and ceiling - floor >= 4 then floor else nil
 end
 
 -- 실제로 만들어진 땅의 높이 (자원을 땅 위에 놓을 때 사용)
@@ -1033,7 +969,7 @@ local function fillChunk(x0: number, z0: number, cells: number)
 				end
 			end
 			if #near > 0 then -- 동굴 파내기
-				local floor, ceiling, _, iceLow, iceHigh = getHollow(x0 + (ix - 0.5) * VOXEL, z0 + (iz - 0.5) * VOXEL, height, near)
+				local floor, ceiling, isOpening, iceLow, iceHigh = getHollow(x0 + (ix - 0.5) * VOXEL, z0 + (iz - 0.5) * VOXEL, height, near)
 				if iceLow and iceHigh then -- 방의 벽과 천장은 얼음
 					for iy = 1, layers do
 						local y = bottom + (iy - 1) * VOXEL
@@ -1053,7 +989,7 @@ local function fillChunk(x0: number, z0: number, cells: number)
 						if occupancyX[iy][iz] <= 0.01 then
 							materialX[iy][iz], occupancyX[iy][iz] = AIR, 0
 						elseif y < low and y >= low - VOXEL * 2 then
-							materialX[iy][iz] = SNOW -- 바닥
+							materialX[iy][iz] = if isOpening then SNOW else ROCK -- 바닥. 하늘이 뚫린 입구 앞은 바깥처럼 눈
 						end
 					end
 				end
@@ -1380,7 +1316,6 @@ function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 			fillChunk(chunks[i].X, chunks[i].Z, CHUNK)
 			rest()
 		end
-		buildCrystals(parent)
 		buildCliffRocks(rest)
 		buildSpringRocks()
 		fillOuterSea(rest)
@@ -1390,6 +1325,47 @@ function LandscapeBuilder.Build(parent: Instance, alsoNear: Vector3?)
 		rockSpots = spots
 		print(string.format("[LandscapeBuilder] 돌이 많은 자리: 벼랑 아래 %d곳, 바위 땅 %d곳", #spots.Foot, #spots.Rock))
 	end)
+end
+
+local spotParams = OverlapParams.new()
+spotParams.FilterType = Enum.RaycastFilterType.Exclude
+spotParams.FilterDescendantsInstances = { workspace.Terrain }
+-- 천장이 낮은 곳과 이미 놓인 것(수정 광석 등)이 있는 곳은 놓을 수 없음
+local function canUseSpot(cave: Cave, spot: CaveSpot): boolean
+	local floor = cave.Floor :: number
+	return spot.Ground - floor >= CaveConfig.MinHeight + CaveConfig.Roof
+		and #workspace:GetPartBoundsInBox(CFrame.new(spot.X, floor + 2.5, spot.Z), Vector3.new(3, 3, 3), spotParams) == 0
+end
+
+-- 동굴 바닥을 size 스터드의 네모난 블럭으로 나눈 것. 블럭마다 놓을 수 있는 자리의 목록이고, 이웃한 블럭끼리 이어지는 순서 (동굴마다 따로)
+function LandscapeBuilder.GetCaveBlocks(size: number): { { { Vector3 } } }
+	local all = {}
+	for _, cave in caves do
+		if not cave.Floor then
+			continue
+		end
+		local blocks, order = {}, {}
+		for _, spot in cave.Spots do
+			local x, z = math.floor(spot.X / size), math.floor(spot.Z / size)
+			local key = x .. "|" .. z
+			if not blocks[key] then
+				blocks[key] = {}
+				table.insert(order, { Spots = blocks[key], X = x, Z = if x % 2 == 0 then z else -z }) -- 줄마다 방향을 바꿔 뱀처럼 이어지게
+			end
+			if canUseSpot(cave, spot) then
+				table.insert(blocks[key], Vector3.new(spot.X, cave.Floor :: number, spot.Z))
+			end
+		end
+		table.sort(order, function(a, b)
+			return if a.X ~= b.X then a.X < b.X else a.Z < b.Z
+		end)
+		local list = {}
+		for _, block in order do
+			table.insert(list, block.Spots)
+		end
+		table.insert(all, list)
+	end
+	return all
 end
 
 -- 동굴 안의 무작위 바닥 자리. index 를 1씩 늘려 부르면 동굴마다 고르게 나뉨. 입구와 이어진 동굴이 없으면 nil
@@ -1406,15 +1382,10 @@ function LandscapeBuilder.GetCaveSpot(index: number): Vector3?
 	end
 	local cave = dug[(index - 1) % #dug + 1]
 	local floor = cave.Floor :: number
-	for _ = 1, 30 do -- 천장이 낮은 곳과 수정 바로 옆은 피함
+	for _ = 1, 30 do
 		local spot = cave.Spots[math.random(#cave.Spots)]
-		local position = Vector3.new(spot.X, floor, spot.Z)
-		local isGood = spot.Ground - floor >= CaveConfig.MinHeight + CaveConfig.Roof
-		for _, crystal in crystalSpots do
-			isGood = isGood and (crystal - position).Magnitude > 3
-		end
-		if isGood then
-			return position
+		if canUseSpot(cave, spot) then
+			return Vector3.new(spot.X, floor, spot.Z)
 		end
 	end
 	return nil
@@ -1439,6 +1410,19 @@ function LandscapeBuilder.IsInCave(position: Vector3): boolean
 	end
 	local floor, ceiling, isOpening = getHollow(position.X, position.Z, (getSurface(position.X, position.Z)), list)
 	return floor ~= nil and ceiling ~= nil and not isOpening and position.Y > floor - 1 and position.Y < ceiling + 2
+end
+
+-- 동굴 안으로 얼마나 들어왔는지: 가장 가까운 입구의, 머리 위가 덮이기 시작하는 곳부터의 거리 (스터드). 동굴 안이 아니면 0
+function LandscapeBuilder.GetCaveDepth(position: Vector3): number
+	if not LandscapeBuilder.IsInCave(position) then
+		return 0
+	end
+	local nearest = math.huge
+	for _, mouth in mouths do
+		local covered = Vector3.new(mouth.X, 0, mouth.Z) + getInward(mouth.Turn) * mouth.Face
+		nearest = math.min(nearest, ((position - covered) * Vector3.new(1, 0, 1)).Magnitude)
+	end
+	return if nearest == math.huge then 0 else nearest
 end
 
 -- 동굴 입구의 자리들 (곰이 생기는 자리)
@@ -1703,7 +1687,6 @@ local function refillHollows(changed: { Hollow })
 			return (measureHollow(hollow, x, z)) > -(half * math.sqrt(2) + HOLLOW_EDGE + VOXEL)
 		end)
 	end
-	buildCrystals()
 	settle()
 end
 

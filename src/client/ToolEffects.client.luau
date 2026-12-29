@@ -344,8 +344,8 @@ GameEvent.OnClientEvent:Connect(function(eventType, payload)
 			showSlash(payload.Position, payload.From, 30, 4, Color3.fromRGB(255, 240, 214))
 			scatterChips(payload.Position, WOOD, 9)
 			burst(payload.Position, SMOKE, Color3.fromRGB(196, 164, 128), 4, 0.5, 5, 0.5, false)
-		elseif payload.Kind == "Mine" then -- 곡괭이로 화강암을 침
-			scatterChips(payload.Position, Color3.fromRGB(150, 141, 140), if payload.IsLoose then 14 else 6)
+		elseif payload.Kind == "Mine" then -- 화강암이나 수정을 침. Color: 튀는 조각의 색 (없으면 화강암)
+			scatterChips(payload.Position, payload.Color or Color3.fromRGB(150, 141, 140), if payload.IsLoose then 14 else 6)
 			burst(payload.Position, SPARK, Color3.fromRGB(255, 226, 150), 10, 0.3, 14, 0.3, true)
 			burst(payload.Position, SMOKE, Color3.fromRGB(176, 170, 168), if payload.IsLoose then 9 else 4, 0.7, 5, 0.6, false)
 		elseif payload.Kind == "Fell" then
