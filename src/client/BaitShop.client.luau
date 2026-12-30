@@ -143,7 +143,7 @@ local amount = 0
 local function refresh()
 	local count = player:GetAttribute("FancyBait") or 0
 	local window = player:GetAttribute("OpenWindow")
-	local isCovered = window == "Inventory" or window == "Equipment" -- 가방 창이 오른쪽에 나오는 동안은 겹치지 않게 숨김
+	local isCovered = window == "Inventory" or window == "Equipment" or window == "Style" -- 가방 창이 오른쪽에 나오는 동안은 겹치지 않게 숨김
 	openButton.Visible = not isCovered and MissionReveal.IsShown("BaitShop", "OpenBaitShop")
 	openButton.Text = string.format("%s %s%s%d개", BAIT.Icon, BAIT.Name, if isTouch then " " else "\n", count)
 	buyButton.Text = if canBuy then string.format("%d개 구입하기", amount) else "구입할 수 없는 계정"

@@ -548,6 +548,19 @@ GameConfig.FancyBait = {
 	Amount = 5,                -- 한 번 살 때 받는 개수
 }
 
+-- 유료 꾸미기 옷: 세트마다 게임패스 하나 (StyleService). 겉모습만 바뀌고 능력치는 그대로. 목록은 StyleCatalog
+GameConfig.Styles = {
+	IsFree = true,             -- 켜면 모든 세트를 무료로 받음 (실제 게임에서도). 끄면 아래의 게임패스로 팔고, 무료로 받았던 세트는 사야 다시 입을 수 있음
+	-- Creator Hub 에서 만든 게임패스의 번호. 0 이면 실제 게임에서는 팔지 않고, Studio 에서는 테스트용으로 공짜로 받음. 가격은 Creator Hub 에서 정함
+	Passes = {
+		S01 = 0, S02 = 0, S03 = 0, S04 = 0, S05 = 0, S06 = 0, S07 = 0, S08 = 0, S09 = 0, S10 = 0, -- 스트리트
+		P01 = 0, P02 = 0, P03 = 0, P04 = 0, P05 = 0, P06 = 0, P07 = 0, P08 = 0, -- 핑크
+	} :: { [string]: number },
+	SaveDelay = 5,             -- 갈아입은 것을 모아서 저장하는 시간 (초)
+	RecheckSeconds = 30,       -- 상점을 열 때 산 세트를 다시 확인하는 간격 (초)
+	VerifyTries = 8,           -- 결제한 뒤 2초마다 이만큼 확인
+}
+
 -- 손에 드는 장비는 맞히거나 쏠 때마다 닳고, 내구도가 0이 되면 부서져 없어짐. 이 비율 이하로 남으면 한 번 알려 줌
 GameConfig.GearLowRatio = 0.1
 

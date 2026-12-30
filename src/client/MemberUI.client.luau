@@ -121,7 +121,7 @@ end
 
 local function refresh()
 	local window = player:GetAttribute("OpenWindow")
-	openButton.Visible = isHost() and MissionReveal.IsShown("Members") and window ~= "Inventory" and window ~= "Equipment" -- 가방 창이 그 자리를 덮는 동안은 숨김
+	openButton.Visible = isHost() and MissionReveal.IsShown("Members") and window ~= "Inventory" and window ~= "Equipment" and window ~= "Style" -- 가방 창이 그 자리를 덮는 동안은 숨김
 	panel.Visible = isHost() and window == "Members"
 	for _, child in list:GetChildren() do
 		if child:IsA("Frame") then

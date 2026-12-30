@@ -200,7 +200,7 @@ applySaved()
 local function refresh()
 	local window = player:GetAttribute("OpenWindow")
 	panel.Visible = window == "Settings"
-	openButton.Visible = window ~= "Inventory" and window ~= "Equipment" and window ~= "MapEditor" -- 그 자리를 덮는 창이 열린 동안은 숨김
+	openButton.Visible = window ~= "Inventory" and window ~= "Equipment" and window ~= "Style" and window ~= "MapEditor" -- 그 자리를 덮는 창이 열린 동안은 숨김
 end
 local function toggle()
 	player:SetAttribute("OpenWindow", if panel.Visible then "" else "Settings")

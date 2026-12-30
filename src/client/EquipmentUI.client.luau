@@ -4,6 +4,7 @@
 -- 장비 창: C 키 또는 오른쪽 아래 "장비" 버튼으로 열고 닫음 (표시와 요청만. 장착 상태는 서버가 관리)
 --   입은 옷을 누르면 벗어서 가방에 넣고, 오른쪽 클릭하면 메뉴(EquipMenu: 해제·수리·바꾸기)가 나옴. 터치는 누르면 메뉴.
 --   마우스를 올리면 정보 패널이, 맨 아래에는 능력치 합계가 나옴
+--   위의 탭으로 일반 장비와 꾸미기(유료 꾸미기 옷의 전용 칸, StyleTab)를 바꿔 봄. 꾸미기에서는 가방 대신 꾸미기 상점(StyleShop)이 오른쪽에 나옴
 --   열면 가방 창(InventoryUI)도 오른쪽에 함께 나옴
 --   장비 1·2·3 칸의 것은 숫자 키 1·2·3(권총집은 4)으로 손에 들고 내림. 든 칸은 이름 옆에 ✋
 --   가운데에 내 캐릭터, 양옆에 장착 칸 (왼쪽 9개, 오른쪽 9개). 권총 홀스터를 차면 캐릭터 아래에 권총집 칸이 나옴
@@ -23,6 +24,7 @@ local GuideTarget = require(script.Parent:WaitForChild("GuideTarget"))
 local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
 local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local SlotMark = require(script.Parent:WaitForChild("SlotMark")) -- 칸의 종류 표시와 등급 배경색
+local StyleTab = require(script.Parent:WaitForChild("StyleTab")) -- 꾸미기 탭의 칸
 local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
@@ -88,6 +90,34 @@ title.TextXAlignment = Enum.TextXAlignment.Left
 local closeButton = addText("TextButton", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), 20, "X", panel)
 GuideTarget.Set(closeButton, "CloseEquip")
 
+-- 탭: 일반 장비 / 꾸미기. 어느 쪽인지는 속성 OpenWindow("Equipment" 또는 "Style")로 정해짐
+local TAB_ON, TAB_OFF = Color3.fromRGB(62, 92, 136), Color3.fromRGB(38, 48, 64)
+local tabs: { [string]: TextButton } = {}
+for index, info in { { "Equipment", "일반" }, { "Style", "👗 꾸미기" } } do
+	local tab = addText("TextButton", UDim2.fromOffset(76 + (index - 1) * 102, 10), UDim2.fromOffset(96, 32), 15, info[2], panel) :: TextButton
+	tab.Name = info[1]
+	tab.BackgroundTransparency = 0
+	addCorner(tab, 8)
+	tab.Activated:Connect(function()
+		player:SetAttribute("OpenWindow", info[1])
+	end)
+	tab.BackgroundColor3 = if index == 1 then TAB_ON else TAB_OFF
+	tabs[info[1]] = tab
+end
+ButtonLock.Add(tabs.Style, "OpenStyle") -- 임무 중에는 잠금
+
+-- 탭마다의 칸이 놓이는 곳 (둘 다 창 전체 크기)
+local function addArea(name: string): Frame
+	local area = Instance.new("Frame")
+	area.Name = name
+	area.Size = UDim2.fromScale(1, 1)
+	area.BackgroundTransparency = 1
+	area.Parent = panel
+	return area
+end
+local normalArea, styleArea = addArea("Normal"), addArea("Style")
+styleArea.Visible = false
+
 -- 화면 왼쪽에 놓고 (가방 창은 오른쪽), 작은 화면에서는 함께 줄임
 local scale = Instance.new("UIScale")
 scale.Parent = panel
@@ -99,7 +129,7 @@ gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScreen)
 fitScreen()
 
 -- 맨 아래: 입은 옷과 손에 든 장비의 능력치 합계
-local totals = addText("TextLabel", UDim2.new(0, 18, 1, -42), UDim2.new(1, -36, 0, 32), 14, "", panel)
+local totals = addText("TextLabel", UDim2.new(0, 18, 1, -42), UDim2.new(1, -36, 0, 32), 14, "", normalArea)
 totals.RichText = true
 GuideTarget.Set(totals, "EquipTotals")
 local function updateTotals()
@@ -119,7 +149,7 @@ player:GetAttributeChangedSignal("TutorialStep"):Connect(updateTotals)
 -- 마우스를 올린 칸의 옷 정보 패널
 local hoveredSlot: string? = nil
 local function updateTooltip()
-	if hoveredSlot and panel.Visible and not EquipMenu.IsOpen() then -- 메뉴를 가리지 않게
+	if hoveredSlot and panel.Visible and normalArea.Visible and not EquipMenu.IsOpen() then -- 메뉴를 가리지 않게
 		ItemTooltip.Show("Equipment", Inventory.GetEquipped(player, hoveredSlot))
 	else
 		ItemTooltip.Hide("Equipment")
@@ -151,7 +181,7 @@ for index, info in EquipmentSlots do
 	slot.Position = UDim2.fromOffset(x, y)
 	slot.Size = UDim2.fromOffset(SLOT, SLOT)
 	slot.BackgroundColor3 = SLOT_COLOR
-	slot.Parent = panel
+	slot.Parent = normalArea
 	addCorner(slot, 8)
 	GuideTarget.Set(slot, "EquipSlot:" .. info.Id)
 	local border = Instance.new("UIStroke")
@@ -232,11 +262,13 @@ for index, info in EquipmentSlots do
 	refresh()
 end
 
+StyleTab.Build(styleArea, SIDE_TOP, SIDE_WIDTH + CENTER_WIDTH + 32)
+
 -- 가운데: 내 캐릭터의 지금 모습
 local viewport = Instance.new("ViewportFrame")
 viewport.Position = UDim2.fromOffset(SIDE_WIDTH + 32, 52)
 local function fitViewport() -- 권총집 칸이 나오면 그만큼 짧아짐
-	viewport.Size = UDim2.fromOffset(CENTER_WIDTH, if Inventory.HasSlot(player, "Gear4") then CENTER_HEIGHT - SLOT - GAP else CENTER_HEIGHT)
+	viewport.Size = UDim2.fromOffset(CENTER_WIDTH, if Inventory.HasSlot(player, "Gear4") and normalArea.Visible then CENTER_HEIGHT - SLOT - GAP else CENTER_HEIGHT)
 end
 player:GetAttributeChangedSignal("Equip_Waist1"):Connect(fitViewport)
 player:GetAttributeChangedSignal("Equip_Waist2"):Connect(fitViewport)
@@ -297,7 +329,17 @@ local function toggle()
 	player:SetAttribute("OpenWindow", if panel.Visible then "" else "Equipment")
 end
 player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
-	panel.Visible = player:GetAttribute("OpenWindow") == "Equipment"
+	local window = player:GetAttribute("OpenWindow")
+	panel.Visible = window == "Equipment" or window == "Style"
+	normalArea.Visible = window ~= "Style"
+	styleArea.Visible = window == "Style"
+	for name, tab in tabs do
+		tab.BackgroundColor3 = if (name == "Style") == styleArea.Visible then TAB_ON else TAB_OFF
+	end
+	fitViewport()
+	if window == "Style" then
+		EquipMenu.Close()
+	end
 	if panel.Visible then
 		refreshPreview()
 	else

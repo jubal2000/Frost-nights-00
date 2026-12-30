@@ -244,6 +244,37 @@ MENUS = {
     '🖱️ <font color="#FDE047">오른쪽 클릭: 발사</font>   ·   왼쪽 버튼 놓기: 조준 해제': '🖱️ <font color="#FDE047">Right-click: fire</font>   ·   Release left button: stop aiming',
 }
 # 가방의 오른쪽 클릭 메뉴 (앞에 빈칸 두 개)
+# 꾸미기 탭과 상점 (StyleTab, StyleShop, StyleCatalog)
+STYLES = {
+    "일반": "Normal", "👗 꾸미기": "👗 Style", "👗 꾸미기 상점": "👗 Style Shop",
+    "꾸미기 보이기: 켜짐": "Show style: On", "꾸미기 보이기: 꺼짐": "Show style: Off", "모두 벗기": "Take All Off",
+    "겉모습만 바뀌고\n방한과 방어력은 일반 장비 그대로예요.\n\n입은 칸을 누르면 벗어요.\n빈칸을 누르면 그 자리의\n일반 장비를 감춰요. (🚫)":
+        "Looks only. Warmth and defense\nstay the same as your normal gear.\n\nTap a worn slot to take it off.\nTap an empty slot to hide\nthe normal gear there. (🚫)",
+    "보유 중": "Owned", "무료": "Free", "준비 중": "Coming Soon", "아직 산 옷이 없어요.": "You don't own any outfits yet.",
+    "옷의 모델을 아직 불러오지 못했어요.": "The outfit models haven't loaded yet.", "그만 입어보기": "Stop Trying On", "미리 입어보기": "Try On",
+    "입고 있어요": "Wearing", "한 벌 입기": "Wear Full Set", "무료로 받기": "Get Free",
+    "전체": "All", "스트리트": "Street", "핑크": "Pink", "내 옷": "Mine",
+    "머리": "Head", "얼굴": "Face", "목": "Neck", "윗옷": "Top", "팔": "Arms", "가방": "Bag", "아래옷": "Bottom", "다리": "Legs", "신발": "Shoes",
+    "별밤 후드": "Starlit Hoodie", "작은 별을 단 검은 후드티와 카고 바지": "Black hoodie with a small star, cargo pants",
+    "설원 대학": "Snowfield College", "글자를 새긴 크림색 스웨터와 청바지": "Cream lettered sweater and jeans",
+    "검은 셔츠": "Black Shirt", "소매를 걷은 셔츠와 사슬을 단 카고 바지": "Rolled-sleeve shirt and cargo pants with a chain",
+    "서리 낙서": "Frost Scribble", "붓글씨 후드티와 옆줄 바지, 목에 건 헤드폰": "Brush-lettered hoodie, striped pants, headphones",
+    "숲지기 재킷": "Ranger Jacket", "올리브색 작업복과 베이지색 카고 바지": "Olive work jacket and beige cargo pants",
+    "얼음 불꽃": "Ice Flame", "하얀 불꽃이 타오르는 티셔츠와 긴소매": "White flame tee over long sleeves",
+    "잿빛 집업": "Ash Zip-Up", "깃을 세운 회색 상의와 검은 카고 바지": "Gray collared zip top and black cargo pants",
+    "느슨한 넥타이": "Loose Tie", "하얀 셔츠에 느슨하게 맨 검은 넥타이": "White shirt with a loose black tie",
+    "줄무늬 니트": "Striped Knit", "굵은 줄무늬 니트와 물 빠진 청바지": "Bold striped knit and washed jeans",
+    "가시 서리": "Thorn Frost", "가시 글자 후드티와 사슬을 단 회색 바지": "Thorn-lettered hoodie and gray pants with a chain",
+    "장미 안개": "Rose Mist", "장미 티셔츠, 주름치마, 분홍 레그워머": "Rose tee, pleated skirt, pink leg warmers",
+    "분홍 소동": "Pink Riot", "짧은 집업과 분홍 버클 부츠, 곰 인형 고리": "Short zip-up, pink buckle boots, teddy charm",
+    "밤 고양이": "Night Cat", "고양이 귀, 줄무늬 니트, 하트 가방": "Cat ears, striped knit, heart bag",
+    "체크 리본": "Plaid Ribbon", "베레모, 리본 상의, 체크 주름치마": "Beret, ribbon top, plaid pleated skirt",
+    "레이스 자락": "Lace Train", "검은 카디건과 뒤로 길게 끌리는 레이스": "Black cardigan with a long lace train",
+    "하트 선글라스": "Heart Shades", "하트 티셔츠, 청치마, 분홍 선글라스": "Heart tee, denim skirt, pink sunglasses",
+    "검은 장미": "Black Rose", "장미 다발 티셔츠와 사슬을 단 치마": "Rose bouquet tee and a skirt with chains",
+    "분홍 봄버": "Pink Bomber", "분홍 재킷과 나팔바지, 모자와 헤드폰": "Pink jacket, flared pants, cap, headphones",
+}
+
 BAG_MENU = {
     # 장비 창의 오른쪽 클릭 메뉴
     "🔁 바꾸기 (테스트용)": "🔁 Swap (test)", "이 칸의 아이템이 아직 없어요": "No items for this slot yet",
@@ -616,6 +647,14 @@ for number, title in enumerate(re.findall(r'\bTitle = "([^"]+)"', read("replicat
 shortcuts = re.search(r'local SHORTCUTS = \{(.*?)\n\}', read("client/TutorialUI.client.luau"), re.S).group(1)
 for key in sorted(set(re.findall(r'= "(\w)"', shortcuts)) | {"1", "2", "3"}):
     add(f"단축키는 {key}입니다", f"Shortcut: {key}")
+
+# 꾸미기의 세트·탭·칸 이름이 모두 들어 있는지. 이미 있는 이름은 그 번역을 그대로 씀
+for source, english in STYLES.items():
+    if source not in table:
+        add(source, english)
+for name in re.findall(r'\b(?:Name|Text) = "([^"]+)"', read("replicated/StyleCatalog.luau")):
+    if name not in STYLES:
+        missing.append(name)
 
 # 간판이 모두 들어 있는지
 for name in re.findall(r'\b(?:write|guideSign|warningSign)\([^\n]*?"([^"\n]*[가-힣][^"\n]*)"', read("server/FacilityShapes.luau")):

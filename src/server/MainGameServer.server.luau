@@ -25,6 +25,7 @@
 --                 Tutorial 로 시작하는 것(임무의 진행. 목록은 TutorialService 맨 위 주석),
 --                 Skill_스킬Id(레벨), SkillUses_스킬Id(다음 레벨까지 쌓은 횟수. 목록은 SkillCatalog)
 --                 Best_1 ~ Best_4(인원별 내 최고 기록. RecordService),
+--                 StyleOwned·Style_칸이름·StyleOn(산 꾸미기 옷, 입은 것, 켰는지. StyleCatalog),
 --                 Recipe_제작법Id(배운 고급요리), Buff_종류·BuffUntil_종류(요리의 효과. FoodEffects),
 --   Workspace 속성: Weather·WeatherName·WeatherIcon·Wind·SnowAmount(WeatherService 가 공개),
 --                   Phase("Day"/"Night"/"Over"), PhaseEndsAt, NightsSurvived, Temperature, Blizzard
@@ -46,6 +47,8 @@ require(ReplicatedStorage:WaitForChild("GearMeshes")).Collect()
 require(ServerScriptService:WaitForChild("TesterService")).Start() -- Studio 의 여러 명 테스트에서 로컬 LLM 테스터를 쓸 때만
 local RecordService = require(ServerScriptService:WaitForChild("RecordService"))
 RecordService.Setup() -- 저장된 내 기록 읽기 (로비에서도 보여 주므로 기다리기 전에)
+local StyleService = require(ServerScriptService:WaitForChild("StyleService"))
+StyleService.Setup() -- 산 꾸미기 옷과 입은 것 읽기
 LobbyService.WaitForStart() -- 로비 서버이면 여기서 기다림. 아래의 섬은 방이 시작된 서버에서만 만듦
 require(ServerScriptService:WaitForChild("SettingsService")).Setup() -- 저장된 설정(저사양 모드)을 섬을 만들기 전에 먼저 읽음
 local WorldBuilder = require(ServerScriptService:WaitForChild("WorldBuilder"))
@@ -2421,6 +2424,24 @@ PlayerAction.OnServerEvent:Connect(function(player: Player, action, ...)
 		return
 	elseif action == "Settings" then -- 설정 창에서 고른 값을 저장
 		require(ServerScriptService:WaitForChild("SettingsService")).Set(player, ...)
+		return
+	elseif action == "StyleShop" then -- 꾸미기 옷의 상점과 입기 (겉모습뿐이라 쓰러져 있어도 됨)
+		StyleService.Open(player)
+		return
+	elseif action == "BuyStyle" then
+		StyleService.Buy(player, (...))
+		return
+	elseif action == "WearStyle" then
+		StyleService.Wear(player, ...)
+		return
+	elseif action == "WearStyleSet" then
+		StyleService.WearSet(player, (...))
+		return
+	elseif action == "ClearStyle" then
+		StyleService.Clear(player)
+		return
+	elseif action == "StyleOn" then
+		StyleService.SetOn(player, (...))
 		return
 	elseif action == "BuyBait" then
 		BaitService.Buy(player)

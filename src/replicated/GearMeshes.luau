@@ -6,20 +6,25 @@
 --   게임이 시작될 때 서버가 ReplicatedStorage 의 ClothingModels 폴더로 옮김 (직접 옮겨 두어도 됨)
 --   아직 가져오지 않았으면 IsReady 가 false 이고, 코드로 만든 네모 모양을 대신 씀
 --   나중에 더한 아이템(곡괭이, 화강암 등)은 따로 만든 assets/FrostItems.glb 에 있고, 같은 방법으로 가져옴
+--   유료 꾸미기 옷은 assets/FrostStyle.glb 에 있고 텍스처를 씀 (MakeStyle). 가져오지 않았으면 입히지 않음
 --   모델의 크기와 자리는 GearMeshData 와 ItemMeshData 에 있어서, 가져올 때의 크기나 방향이 달라도 맞춰 씀
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
+
+local StyleCatalog = require(script.Parent:WaitForChild("StyleCatalog")) :: any
+local StyleMeshData = require(script.Parent:WaitForChild("StyleMeshData")) :: any
 
 local GearMeshes = {}
 
 -- 가져오는 파일마다의 묶음. Version: 모델 파일의 판. 만드는 도구의 MARK 와 같아야 함 (옛 파일로 가져온 모델은 쓰지 않음)
 -- Mark: 방향을 알아내는 표식의 이름 앞부분, Library: 찾은 모델 (아직 없으면 nil)
 -- Axes: 모델을 만든 좌표(앞 -Z)를 가져온 모델의 좌표로 바꾸는 회전
-type Pack = { File: string, Version: string, Mark: string, Data: { [string]: { Vector3 } }, Library: { [string]: MeshPart }?, Axes: CFrame }
+type Pack = { File: string, Version: string, Mark: string, Data: { [string]: { Vector3 } }, Sheets: { string }?, Library: { [string]: MeshPart }?, Axes: CFrame }
 local PACKS: { [string]: Pack } = {
 	Gear = { File = "FrostGear", Version = "Mark_V10", Mark = "Mark_", Data = require(script.Parent:WaitForChild("GearMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_gear_models.py
 	Item = { File = "FrostItems", Version = "ItemMark_V17", Mark = "ItemMark_", Data = require(script.Parent:WaitForChild("ItemMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_item_models.py
+	Style = { File = "FrostStyle", Version = "StyleMark_V1", Mark = "StyleMark_", Data = StyleMeshData.Meshes, Sheets = StyleMeshData.Sheets, Library = nil, Axes = CFrame.new() }, -- tools/make_style_models.py. Sheets: 텍스처를 들고 있는 네모
 }
 
 -- 가져온 모델에서 이름이 같은 MeshPart 를 모두 찾음. 하나라도 없으면(내려받는 중) nil
@@ -35,17 +40,24 @@ local function load(pack: Pack): { [string]: MeshPart }?
 	if not model then
 		return nil
 	end
+	local needed: { [string]: boolean } = {}
+	for name in pack.Data do
+		needed[name] = true
+	end
+	for _, name in pack.Sheets or {} do
+		needed[name] = true
+	end
 	local found: { [string]: MeshPart } = {}
 	for _, object in model:GetDescendants() do
 		local name = object.Name
-		if (pack.Data[name] or name == pack.Version or string.match(name, "^" .. pack.Mark .. "%u$")) and not found[name] then
+		if (needed[name] or name == pack.Version or string.match(name, "^" .. pack.Mark .. "%u$")) and not found[name] then
 			local mesh = if object:IsA("MeshPart") then object else object:FindFirstChildWhichIsA("MeshPart", true)
 			if mesh then
 				found[name] = mesh :: MeshPart
 			end
 		end
 	end
-	for name in pack.Data do
+	for name in needed do
 		if not found[name] then
 			return nil
 		end
@@ -58,7 +70,7 @@ local function load(pack: Pack): { [string]: MeshPart }?
 	return found
 end
 
--- packName: "Gear"(옷과 옛 장비. 생략하면 이것) 또는 "Item"(나중에 더한 아이템)
+-- packName: "Gear"(옷과 옛 장비. 생략하면 이것), "Item"(나중에 더한 아이템), "Style"(유료 꾸미기 옷)
 function GearMeshes.IsReady(packName: string?): boolean
 	local pack = PACKS[packName or "Gear"]
 	if not pack.Library then
@@ -69,7 +81,7 @@ end
 
 -- 이 모델이 든 묶음
 local function getPack(name: string): (string, Pack)
-	local id = if PACKS.Item.Data[name] then "Item" else "Gear"
+	local id = if PACKS.Item.Data[name] then "Item" elseif PACKS.Style.Data[name] then "Style" else "Gear"
 	return id, PACKS[id]
 end
 
@@ -91,7 +103,7 @@ function GearMeshes.Collect()
 			end
 		end
 		if not (folder and folder:FindFirstChild(pack.Version, true)) then
-			warn(string.format("[GearMeshes] 최신 %s 모델이 없어 코드로 만든 모양을 씁니다. assets/%s.glb 를 가져오세요.", pack.File, pack.File))
+			warn(string.format("[GearMeshes] 최신 %s 모델이 없어 %s. assets/%s.glb 를 가져오세요.", pack.File, if id == "Style" then "꾸미기 옷이 나오지 않습니다" else "코드로 만든 모양을 씁니다", pack.File))
 		elseif not GearMeshes.IsReady(id) then
 			warn(string.format("[GearMeshes] 가져온 %s 에 빠진 모델이 있어 코드로 만든 모양을 씁니다. %s.glb 를 다시 가져오세요.", pack.File, pack.File))
 		end
@@ -158,6 +170,28 @@ function GearMeshes.Make(name: string, scale: Vector3, color: Color3, material: 
 	part.CanQuery = false
 	part.CanTouch = false
 	return part, CFrame.new(data[2] * scale) * turn:Inverse()
+end
+
+-- 꾸미기 옷의 모델 하나. 같은 모양을 여러 세트가 함께 쓰므로 세트의 텍스처를 옮겨 붙임 (이름의 끝이 텍스처의 장: Top 또는 Low)
+function GearMeshes.MakeStyle(name: string, setId: string, scale: Vector3): (MeshPart, CFrame)
+	-- 치마와 그 안의 반바지는 허리를 그대로 두고 길이만 줄임
+	local length, top = 1, 0
+	if StyleCatalog.Skirts[string.match(name, "^(%a+)_") :: string] then
+		if string.find(name, "_LowerTorso_", 1, true) then
+			length, top = StyleCatalog.SkirtLength, StyleCatalog.SkirtTop
+		else
+			length, top = StyleCatalog.ShortsLength, 0.62
+		end
+	end
+	local part, place = GearMeshes.Make(name, scale * Vector3.new(1, length, 1), Color3.new(1, 1, 1), Enum.Material.Fabric) -- 매끈한 재질은 검은 옷이 가죽처럼 번쩍임
+	place = CFrame.new(0, top * (1 - length) * scale.Y, 0) * place
+	local sheet = (PACKS.Style.Library :: any)[string.format("Sheet_%s_%s", setId, string.match(name, "_(%a+)$") :: string)] :: MeshPart
+	part.TextureContent = sheet.TextureContent
+	local surface = sheet:FindFirstChildWhichIsA("SurfaceAppearance") -- 가져올 때의 설정에 따라 여기에 들어 있기도 함
+	if surface then
+		surface:Clone().Parent = part
+	end
+	return part, place
 end
 
 return GearMeshes

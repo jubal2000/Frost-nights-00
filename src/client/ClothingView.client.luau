@@ -7,6 +7,7 @@
 --   ReplicatedStorage 의 ClothingModels 폴더에 옷의 Id 로 이름 지은 3D 옷(Accessory)이 있으면 그것을 대신 입힘
 --   장갑·신발·양말은 모델 없이 손과 발의 모양을 본떠 얇게 덧씌움 (옛 몸 R6 는 손발이 따로 없어서 네모 조각)
 --   아바타가 원래 하고 있던 모자·머리카락·입체 옷 가운데 겹치는 것은 숨겼다가 벗으면 다시 보여 줌
+--   유료 꾸미기 옷(StyleCatalog.GetLook)을 켜면 그 칸의 일반 장비 대신 꾸미기 옷을 그림. 능력치는 일반 장비 그대로 (R15 몸에서, FrostStyle 모델을 가져왔을 때만)
 --   모자를 쓰면 숨긴 머리카락 대신 모자 아래로 보이는 머리카락을 그림 (바라클라바를 쓰면 안 그림)
 --
 -- 3D 옷 넣기 (R15 몸에서만): Studio 의 ReplicatedStorage → ClothingModels 에 Accessory 를 넣고 옷의 Id 로 이름을 지음
@@ -14,10 +15,12 @@
 --   신발이나 장갑처럼 왼쪽과 오른쪽이 나뉘면 그 이름의 Folder 안에 Accessory 를 여러 개 넣음
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local GearMeshes = require(ReplicatedStorage:WaitForChild("GearMeshes"))
+local StyleCatalog = require(ReplicatedStorage:WaitForChild("StyleCatalog"))
 local ClothingShapes = require(script.Parent:WaitForChild("ClothingShapes"))
 local models = ReplicatedStorage:WaitForChild("ClothingModels")
 
@@ -46,7 +49,10 @@ for _, side in { "Left", "Right" } do
 	R6[side .. "Foot"] = { side .. " Leg", 0.85, 1 }
 end
 
-type Look = { Character: Model, Key: string, Folder: Model?, Accessories: { Accessory }, Restores: { () -> () } } -- Restores: 벗을 때 몸의 원래 모습으로 되돌리는 함수들
+-- 치마: 다리가 움직이는 만큼 벌어지게 매 프레임 폭을 고침. Pieces: 골반에 붙인 옷 조각의 원래 크기와 자리, Ratio: 표준 몸과의 비율, X·Z: 지금의 배율
+type SkirtPiece = { Part: BasePart, Weld: Weld, Size: Vector3, Offset: CFrame }
+type SkirtView = { Shape: StyleCatalog.Skirt, Body: BasePart, Ratio: Vector3, Pieces: { SkirtPiece }, X: number, Z: number }
+type Look = { Character: Model, Key: string, Folder: Model?, Accessories: { Accessory }, Restores: { () -> () }, Skirt: SkirtView? } -- Restores: 벗을 때 몸의 원래 모습으로 되돌리는 함수들
 local looks: { [Player]: Look } = {}
 
 -- 부위의 파트, 크기, 파트 가운데에서 부위 가운데까지의 높이. 아직 없으면(스트리밍) nil
@@ -158,10 +164,15 @@ local function getLegRoom(character: Model): (number, number)
 end
 
 -- Blender 로 만든 모델 하나를 몸에 붙임. 팔다리의 모델은 왼쪽과 오른쪽에 하나씩
-local function addMesh(character: Model, model: ClothingShapes.Model, folder: Model)
+-- setId: 꾸미기 옷의 세트. 꾸미기 옷은 왼쪽과 오른쪽의 모델이 따로 있어서 이름에 쪽이 들어 있음 ("StHoodie_LeftUpperArm_Top")
+local function addMesh(character: Model, model: ClothingShapes.Model, folder: Model, setId: string?, isBottom: boolean?)
 	local region = string.match(model.Name, "_(%a+)_") :: string
+	local fixedSide = string.match(region, "^Left") or string.match(region, "^Right")
+	if fixedSide then
+		region = string.sub(region, #fixedSide + 1)
+	end
 	local isMiddle = region == "Head" or region == "UpperTorso" or region == "LowerTorso"
-	for _, side in if isMiddle then { "" } else { "Left", "Right" } do
+	for _, side in if fixedSide then { fixedSide } elseif isMiddle then { "" } else { "Left", "Right" } do
 		local body, size, height = getRegion(character, side .. region)
 		if body then
 			local ratio = size / STANDARD[region]
@@ -180,14 +191,28 @@ local function addMesh(character: Model, model: ClothingShapes.Model, folder: Mo
 				local width, depth = getLegRoom(character)
 				ratio = Vector3.new(math.clamp(width, ratio.X, ratio.X * 1.35), ratio.Y, math.clamp(depth, ratio.Z, ratio.Z * 1.35))
 			end
+			if region == "Foot" then
+				-- 발은 아바타마다 높이가 많이 달라서, 세로로 늘리지 않고 발바닥에 맞춰 붙임 (꾸미기 신발)
+				local tall = math.min(ratio.Y, ratio.Z * 1.1)
+				height += (tall * STANDARD.Foot.Y - size.Y) / 2
+				ratio = Vector3.new(ratio.X, tall, ratio.Z)
+			end
 			local sleeve = if string.find(model.Name, "Cuff", 1, true) then nil else SLEEVES[region] -- 소매 끝의 단은 손목 자리 그대로
 			if sleeve then
 				height += sleeve[2] * (1 - sleeve[1]) * ratio.Y
 				ratio *= Vector3.new(1, sleeve[1], 1)
 			end
 			local scale = ratio * Vector3.new(model.Grow, 1, model.Grow)
-			local part, place = GearMeshes.Make(model.Name, scale, model.Color, model.Material)
+			local part, place
+			if setId then
+				part, place = GearMeshes.MakeStyle(model.Name, setId, scale)
+			else
+				part, place = GearMeshes.Make(model.Name, scale, model.Color, model.Material)
+			end
 			part.Name = "Cloth"
+			if isBottom then
+				part:SetAttribute("IsBottom", true)
+			end
 			if side == "Left" and string.match(model.Name, "^Side") then
 				place = CFrame.Angles(0, math.pi, 0) * place -- 바깥쪽에만 있는 장식은 왼팔과 왼다리에서 반대로
 			end
@@ -357,11 +382,25 @@ local function clear(player: Player)
 	hideAccessories(look.Character, {})
 end
 
--- 묶음마다 겉에 보이는 옷의 Id
-local function getVisible(player: Player): { string }
+-- 지금 그릴 꾸미기 옷. 칸 → 세트 Id 또는 "Hide"
+local function getStyle(player: Player, character: Model): { [string]: string }
+	if not (character:FindFirstChild("UpperTorso") and GearMeshes.IsReady("Style")) then
+		return {}
+	end
+	return StyleCatalog.GetLook(player)
+end
+
+-- 묶음마다 겉에 보이는 옷의 Id. 꾸미기 옷이 대신하는 칸은 뺌
+local function getVisible(player: Player, style: { [string]: string }): { string }
+	local replaced: { [string]: boolean } = {}
+	for _, slot in StyleCatalog.Slots do
+		for _, slotId in if style[slot.Id] then slot.Replaces else {} do
+			replaced[slotId] = true
+		end
+	end
 	local ids = {}
 	for _, layer in LAYERS do
-		for _, slotId in layer do
+		for _, slotId in if replaced[layer[1]] then {} else layer do
 			local id = Inventory.GetEquipped(player, slotId)
 			if Inventory.Items[id] then
 				table.insert(ids, id)
@@ -373,7 +412,7 @@ local function getVisible(player: Player): { string }
 end
 
 -- 지금 모습을 나타내는 글자. 옷이나 몸이 바뀌면 달라져서 다시 그림 (아바타의 몸과 액세서리는 나중에 도착하기도 함)
-local function getKey(character: Model, ids: { string }): string
+local function getKey(character: Model, ids: { string }, style: { [string]: string }): string
 	local count, total = 0, Vector3.zero
 	for _, object in character:GetChildren() do
 		if object:IsA("BasePart") then
@@ -383,10 +422,78 @@ local function getKey(character: Model, ids: { string }): string
 			count += 100
 		end
 	end
-	return string.format("%s|%s|%d|%.2f,%.2f,%.2f", table.concat(ids, ","), tostring(GearMeshes.IsReady()), count, total.X, total.Y, total.Z)
+	local styles = {}
+	for _, slot in StyleCatalog.Slots do
+		table.insert(styles, style[slot.Id] or "")
+	end
+	return string.format("%s|%s|%s|%d|%.2f,%.2f,%.2f", table.concat(ids, ","), table.concat(styles, ","), tostring(GearMeshes.IsReady()), count, total.X, total.Y, total.Z)
 end
 
-local function draw(player: Player, character: Model, ids: { string }, key: string)
+-- 꾸미기 옷이 덮어서 숨길 몸의 부위와, 칸마다 숨길 아바타의 액세서리
+local STYLE_HIDES: { [string]: { string } } = { Hat = { "Hat" }, Face = HIDES.Face, Neck = HIDES.Neck, Top = TOPS, Bottom = BOTTOMS, Bag = { "Back" }, Shoes = HIDES.Shoes }
+local LOWER_ARMS, LOWER_LEGS = { "LeftLowerArm", "RightLowerArm" }, { "LeftLowerLeg", "RightLowerLeg" }
+local UPPER_LEGS, FEET = { "LeftUpperLeg", "RightUpperLeg" }, { "LeftFoot", "RightFoot" }
+
+-- 꾸미기 옷을 그림. hasPants: 일반 바지가 보이는지, hasLongSleeve: 일반 윗옷의 소매가 아래팔을 덮는지. 모자가 머리카락을 숨기는지를 돌려줌
+local function drawStyle(character: Model, style: { [string]: string }, folder: Model, look: Look, hidden: { [string]: boolean }, hasPants: boolean, hasLongSleeve: boolean): boolean
+	local worn: { [string]: string } = {}
+	for slotId, setId in style do
+		if setId ~= "Hide" and StyleCatalog.Has(setId, slotId) then
+			worn[slotId] = setId
+		end
+	end
+	local isLong = hasPants or (worn.Bottom ~= nil and not StyleCatalog.IsSkirt(worn.Bottom)) -- 긴 바지: 스타킹과 부츠의 목이 안에 들어감
+	if hasLongSleeve or (worn.Top and not StyleCatalog.IsShortSleeve(worn.Top)) then
+		worn.Arms = nil :: any -- 소매 안에 들어감
+	end
+	if isLong then
+		worn.Legs = nil :: any
+	end
+	for slotId, setId in worn do
+		for _, name in STYLE_HIDES[slotId] or {} do
+			hidden[name] = true
+		end
+		for _, name in StyleCatalog.GetModels(setId, slotId) do
+			if not (isLong and slotId == "Shoes" and string.find(name, "LowerLeg_", 1, true)) then
+				addMesh(character, { Name = name, Color = Color3.new(1, 1, 1), Material = Enum.Material.SmoothPlastic, Grow = 1 }, folder, setId, slotId == "Bottom")
+			end
+		end
+	end
+	local shape, hips = StyleCatalog.GetSkirt(worn.Bottom), character:FindFirstChild("LowerTorso")
+	if shape and hips and hips:IsA("BasePart") then
+		local skirt: SkirtView = { Shape = shape, Body = hips, Ratio = hips.Size / STANDARD.LowerTorso, Pieces = {}, X = 1, Z = 1 }
+		for _, part in folder:GetChildren() do
+			local weld = part:FindFirstChildOfClass("Weld")
+			if part:IsA("BasePart") and part:GetAttribute("IsBottom") and weld and weld.Part0 == hips then
+				table.insert(skirt.Pieces, { Part = part, Weld = weld, Size = part.Size, Offset = weld.C0 }) -- 허리띠와 사슬도 치마와 함께
+			end
+		end
+		look.Skirt = skirt
+	end
+	if worn.Top then
+		hideBody(character, if StyleCatalog.IsShortSleeve(worn.Top) then COVERS.ShortTops else COVERS.Tops, look)
+	end
+	if worn.Arms then
+		hideBody(character, LOWER_ARMS, look)
+	end
+	if worn.Bottom then
+		hideBody(character, if isLong then COVERS.Bottoms else { "LowerTorso" }, look)
+	end
+	if worn.Legs then
+		hideBody(character, LOWER_LEGS, look)
+		if StyleCatalog.CoversLegs(worn.Legs) then
+			hideBody(character, UPPER_LEGS, look)
+		end
+	end
+	if worn.Shoes then
+		hideBody(character, FEET, look)
+	end
+	local hidesHair = StyleCatalog.HidesHair(worn.Hat)
+	hidden.Hair = hidden.Hair or hidesHair
+	return hidesHair
+end
+
+local function draw(player: Player, character: Model, ids: { string }, style: { [string]: string }, key: string)
 	clear(player)
 	local folder = Instance.new("Model")
 	folder.Name = "Clothes"
@@ -398,12 +505,16 @@ local function draw(player: Player, character: Model, ids: { string }, key: stri
 	-- 윗옷은 골반까지 덮으므로, 입고 있으면 바지의 허리 부분은 그리지 않음
 	-- 모자를 썼으면 바라클라바는 모자 아래까지만 있는 모양으로 (모자를 뚫고 나오지 않게). 후드는 안이 넓고 이마가 보여서 전체 모양 그대로
 	-- 목도리나 넥워머를 하면 옷의 목 깃은 그리지 않음 (셔츠 깃은 그대로) (뚫고 나오지 않게)
-	local hasTop, hasHat, hasNeck = false, false, false
+	-- 꾸미기 윗옷도 같지만, 허리가 드러나는 짧은 것이면 허리 부분을 그림
+	local styleTop = if style.Top and style.Top ~= "Hide" and StyleCatalog.Has(style.Top, "Top") then style.Top else nil
+	local hasTop, hasHat, hasNeck = styleTop ~= nil and not StyleCatalog.IsCropped(styleTop), false, false
+	local hasPants, hasLongSleeve = false, false
 	local isHood, coversHead = false, false -- 후드를 썼는지, 바라클라바가 머리를 다 덮는지
 	for _, id in ids do
 		hasHat = hasHat or string.match(id, "^%a+") == "Hat"
 		hasNeck = hasNeck or string.match(id, "^%a+") == "Neck"
 		hasTop = hasTop or COVER_OF[string.match(id, "^%a+") :: string] == COVERS.Tops
+		hasPants = hasPants or COVER_OF[string.match(id, "^%a+") :: string] == COVERS.Bottoms
 	end
 	for _, id in ids do
 		local item = Inventory.Items[id]
@@ -439,6 +550,7 @@ local function draw(player: Player, character: Model, ids: { string }, key: stri
 			end
 			if isR15 and COVER_OF[kind] then
 				local isShort = COVER_OF[kind] == COVERS.Tops and not hasLowerSleeve
+				hasLongSleeve = hasLongSleeve or (COVER_OF[kind] == COVERS.Tops and hasLowerSleeve)
 				hideBody(character, if isShort then COVERS.ShortTops else COVER_OF[kind], look)
 			end
 		elseif #worn == 0 then
@@ -446,6 +558,9 @@ local function draw(player: Player, character: Model, ids: { string }, key: stri
 				addPiece(character, piece, folder)
 			end
 		end
+	end
+	if next(style) and drawStyle(character, style, folder, look, hidden, hasPants, hasLongSleeve) then
+		hasHat = true
 	end
 	-- 모자를 쓰면 아바타의 머리카락을 숨기므로, 대머리로 보이지 않게 모자 아래의 머리카락을 그림
 	if hasHat and not coversHead and GearMeshes.IsReady() then
@@ -469,12 +584,91 @@ local function update(player: Player)
 		clear(player)
 		return
 	end
-	local ids = getVisible(player)
-	local key = getKey(character, ids)
+	local style = getStyle(player, character)
+	local ids = getVisible(player, style)
+	local key = getKey(character, ids, style)
 	if not look or look.Character ~= character or look.Key ~= key then
-		draw(player, character, ids, key)
+		draw(player, character, ids, style, key)
 	end
 end
+
+-- 다리가 치마를 뚫고 나오지 않게: 걸을 때 허벅지가 앞뒤로 움직이는 각도를 줄이고, 남은 만큼은 치마를 조금 넓힘
+-- 앞뒤(Z)는 걸을 때마다 바뀌고, 좌우(X)는 다리가 벌어진 만큼
+local SKIRT_ROUND = 2.4 -- 치마를 위에서 본 모양: 2 는 타원, 클수록 네모남 (style_shapes.py 의 skirt)
+local SKIRT_LIMIT = 1.2 -- 가장 넓어지는 배율. 더 키우면 허리에 틈이 보임 (의자에 앉으면 무릎이 앞으로 나오는 것이 자연스러움)
+local SKIRT_LEGS = { "LeftUpperLeg", "RightUpperLeg", "LeftLowerLeg", "RightLowerLeg" }
+local STEP_ANGLE = math.rad(20) -- 치마를 입었을 때 허벅지가 움직이는 가장 큰 각도
+local THIGH = 1.17 -- 다리의 폭에 견준, 스타킹과 반바지까지 입은 허벅지의 굵기
+local function fitSkirt(skirt: SkirtView, character: Model)
+	local shape, ratio = skirt.Shape, skirt.Ratio
+	local top = StyleCatalog.SkirtTop
+	local length = (top - shape.Low) * StyleCatalog.SkirtLength
+	local spots: { { number } } = {} -- 허벅지 둘레의 점마다 { 치마 폭에 견준 좌우, 치마 두께에 견준 앞뒤 }
+	local needX = 1
+	for _, name in SKIRT_LEGS do
+		local leg = character:FindFirstChild(name)
+		if leg and leg:IsA("BasePart") then
+			local place = skirt.Body.CFrame:ToObjectSpace(leg.CFrame)
+			for along = if string.find(name, "Lower") then 0.1 else -0.5, 0.5, 0.1 do -- 종아리는 굽힌 무릎이 되는 윗부분만
+				for turn = 0, 7 do
+					local angle = turn * math.pi / 4
+					local at = place * (leg.Size * Vector3.new(math.cos(angle) * THIGH / 2, along, math.sin(angle) * THIGH / 2)) / ratio
+					local down = (top - at.Y) / length
+					if down > 0.15 and down < 1.06 then -- 치마 안에 있는 곳만
+						local wide = math.min(down, 1) ^ 0.85
+						local x = math.abs(at.X) / (1.05 + (shape.X - 1.05) * wide - 0.07)
+						needX = math.max(needX, x / 0.88)
+						table.insert(spots, { x, math.abs(at.Z) / (0.63 + (shape.Z - 0.63) * wide - 0.07) })
+					end
+				end
+			end
+		end
+	end
+	needX = math.min(needX, SKIRT_LIMIT)
+	local needZ = 1
+	for _, spot in spots do
+		local left = 1 - math.min(spot[1] / needX, 0.95) ^ SKIRT_ROUND
+		needZ = math.max(needZ, spot[2] / left ^ (1 / SKIRT_ROUND))
+	end
+	needZ = math.min(needZ, SKIRT_LIMIT)
+	-- 넓어질 때는 바로, 좁아질 때는 천천히 (천이 떨어지듯이)
+	local x = if needX > skirt.X then needX else skirt.X + (needX - skirt.X) * 0.12
+	local z = if needZ > skirt.Z then needZ else skirt.Z + (needZ - skirt.Z) * 0.12
+	if math.abs(x - skirt.X) < 0.004 and math.abs(z - skirt.Z) < 0.004 then
+		return
+	end
+	skirt.X, skirt.Z = x, z
+	for _, piece in skirt.Pieces do
+		local turned = piece.Offset.Rotation:Inverse() * Vector3.new(x, 1, z) -- 모델이 돌아가 있어도 몸의 좌우와 앞뒤로 늘어나게
+		piece.Part.Size = piece.Size * Vector3.new(math.abs(turned.X), math.abs(turned.Y), math.abs(turned.Z))
+		piece.Weld.C0 = CFrame.new(piece.Offset.Position * Vector3.new(x, 1, z)) * piece.Offset.Rotation
+	end
+end
+-- 애니메이션이 정한 허벅지의 각도를 STEP_ANGLE 안으로 부드럽게 줄임 (Transform 은 애니메이션이 매 프레임 새로 정함)
+RunService.Stepped:Connect(function()
+	for player, look in looks do
+		if look.Skirt and (player:GetAttribute("Resting") or "") == "" then
+			for _, side in { "Left", "Right" } do
+				local leg = look.Character:FindFirstChild(side .. "UpperLeg")
+				local hip = leg and leg:FindFirstChild(side .. "Hip") :: any
+				if hip and (hip:IsA("Motor6D") or hip:IsA("AnimationConstraint")) then
+					local axis, angle = hip.Transform:ToAxisAngle()
+					if angle > 0.01 then
+						hip.Transform = CFrame.fromAxisAngle(axis, STEP_ANGLE * math.tanh(angle / STEP_ANGLE)) + hip.Transform.Position
+					end
+				end
+			end
+		end
+	end
+end)
+RunService.PreRender:Connect(function()
+	for _, look in looks do
+		local skirt = look.Skirt
+		if skirt and skirt.Body.Parent then
+			fitSkirt(skirt, look.Character)
+		end
+	end
+end)
 
 Players.PlayerRemoving:Connect(clear)
 while true do

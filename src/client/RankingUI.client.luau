@@ -97,7 +97,7 @@ end)
 local opened = 0 -- 연 횟수. 닫았다가 다시 열면 앞의 반복이 끝나게 함
 local function refresh()
 	local window = player:GetAttribute("OpenWindow")
-	openButton.Visible = window ~= "Inventory" and window ~= "Equipment" and window ~= "MapEditor" -- 그 자리를 덮는 창이 열린 동안은 숨김
+	openButton.Visible = window ~= "Inventory" and window ~= "Equipment" and window ~= "Style" and window ~= "MapEditor" -- 그 자리를 덮는 창이 열린 동안은 숨김
 	local isOpen = window == "Ranking"
 	if isOpen == panel.Visible then
 		return
