@@ -246,7 +246,7 @@ MENUS = {
 # 가방의 오른쪽 클릭 메뉴 (앞에 빈칸 두 개)
 # 꾸미기 탭과 상점 (StyleTab, StyleShop, StyleCatalog)
 STYLES = {
-    "일반": "Normal", "👗 꾸미기": "👗 Style", "👗 꾸미기 상점": "👗 Style Shop",
+    "일반": "Normal", "👗 꾸미기 (V)": "👗 Style (V)", "👗 꾸미기 상점": "👗 Style Shop",
     "꾸미기 보이기: 켜짐": "Show style: On", "꾸미기 보이기: 꺼짐": "Show style: Off", "모두 벗기": "Take All Off",
     "겉모습만 바뀌고\n방한과 방어력은 일반 장비 그대로예요.\n\n입은 칸을 누르면 벗어요.\n빈칸을 누르면 그 자리의\n일반 장비를 감춰요. (🚫)":
         "Looks only. Warmth and defense\nstay the same as your normal gear.\n\nTap a worn slot to take it off.\nTap an empty slot to hide\nthe normal gear there. (🚫)",

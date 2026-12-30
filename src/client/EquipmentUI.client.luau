@@ -10,6 +10,7 @@
 --   가운데에 내 캐릭터, 양옆에 장착 칸 (왼쪽 9개, 오른쪽 9개). 권총 홀스터를 차면 캐릭터 아래에 권총집 칸이 나옴
 
 local Players = game:GetService("Players")
+local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
 local UserInputService = game:GetService("UserInputService")
@@ -93,8 +94,8 @@ GuideTarget.Set(closeButton, "CloseEquip")
 -- 탭: 일반 장비 / 꾸미기. 어느 쪽인지는 속성 OpenWindow("Equipment" 또는 "Style")로 정해짐
 local TAB_ON, TAB_OFF = Color3.fromRGB(62, 92, 136), Color3.fromRGB(38, 48, 64)
 local tabs: { [string]: TextButton } = {}
-for index, info in { { "Equipment", "일반" }, { "Style", "👗 꾸미기" } } do
-	local tab = addText("TextButton", UDim2.fromOffset(76 + (index - 1) * 102, 10), UDim2.fromOffset(96, 32), 15, info[2], panel) :: TextButton
+for index, info in { { "Equipment", "일반" }, { "Style", "👗 꾸미기 (V)" } } do
+	local tab = addText("TextButton", UDim2.fromOffset(76 + (index - 1) * 102, 10), UDim2.fromOffset(if index == 1 then 96 else 124, 32), 15, info[2], panel) :: TextButton
 	tab.Name = info[1]
 	tab.BackgroundTransparency = 0
 	addCorner(tab, 8)
@@ -350,6 +351,25 @@ player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 end)
 openButton.Activated:Connect(toggle)
 closeButton.Activated:Connect(toggle)
+
+-- V: 꾸미기 창을 바로 열고 닫음. 썰매의 "열기"도 V 라서, 그 안내가 떠 있는 동안은 썰매가 먼저
+local sledPrompts: { [ProximityPrompt]: boolean } = {}
+ProximityPromptService.PromptShown:Connect(function(prompt)
+	if prompt.KeyboardKeyCode == Enum.KeyCode.V then
+		sledPrompts[prompt] = true
+	end
+end)
+ProximityPromptService.PromptHidden:Connect(function(prompt)
+	sledPrompts[prompt] = nil
+end)
+local function toggleStyle()
+	if styleArea.Visible and panel.Visible then
+		player:SetAttribute("OpenWindow", "")
+	elseif not next(sledPrompts) and not ButtonLock.IsLocked("OpenStyle") then
+		player:SetAttribute("OpenWindow", "Style")
+	end
+end
+
 UserInputService.InputBegan:Connect(function(input, typing)
 	if typing then
 		return
@@ -358,6 +378,8 @@ UserInputService.InputBegan:Connect(function(input, typing)
 		if panel.Visible or not ButtonLock.IsLocked("OpenEquip") then -- 닫는 것은 항상 됨
 			toggle()
 		end
+	elseif input.KeyCode == Enum.KeyCode.V then
+		toggleStyle()
 	elseif input.KeyCode == Enum.KeyCode.One then
 		PlayerAction:FireServer("Hold", "Gear1")
 	elseif input.KeyCode == Enum.KeyCode.Two then
