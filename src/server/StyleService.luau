@@ -23,9 +23,9 @@ local TRIES = 3
 
 local StyleService = {}
 
--- Owned: 산 세트, Free: 무료로 받은 세트(IsFree 인 동안만 인정), Slots: 칸마다 입은 것(아직 확인되지 않은 세트도 기억), On: 꾸미기를 켰는지
+-- Owned: 산 세트, Free: 무료로 받은 세트(IsFree 인 동안만 인정), Slots: 칸마다 입은 것(아직 확인되지 않은 세트도 기억), On: 꾸미기를 켰는지, Gender: 얼굴의 성별("M"/"F"), Face·Mouth·Hair: 고른 눈·입·무료 헤어의 Id("" 는 기본)
 -- IsLoaded: 저장된 것을 읽었는지 (못 읽었으면 덮어쓰지 않게 저장하지 않음), IsDirty: 저장할 것이 있는지
-type State = { Owned: { [string]: boolean }, Free: { [string]: boolean }, Slots: { [string]: string }, On: boolean, IsLoaded: boolean, IsDirty: boolean, IsSaving: boolean, IsChecking: boolean, CheckedAt: number }
+type State = { Owned: { [string]: boolean }, Free: { [string]: boolean }, Slots: { [string]: string }, On: boolean, Gender: string, Face: string, Mouth: string, Hair: string, IsLoaded: boolean, IsDirty: boolean, IsSaving: boolean, IsChecking: boolean, CheckedAt: number }
 local states: { [Player]: State } = {}
 
 local store: DataStore? = nil
@@ -58,7 +58,8 @@ end
 
 -- 지금 입을 수 있는 세트인지
 local function hasSet(state: State, setId: string): boolean
-	return state.Owned[setId] == true or (Config.IsFree and state.Free[setId] == true)
+	local set = StyleCatalog.ById[setId]
+	return (set ~= nil and set.IsFree == true) or state.Owned[setId] == true or (Config.IsFree and state.Free[setId] == true)
 end
 
 -- 서버가 아는 것을 속성으로 공개. 산 것이 확인되지 않은 옷은 보이지 않음
@@ -79,6 +80,11 @@ local function publish(player: Player)
 		player:SetAttribute("Style_" .. slot.Id, if id == "Hide" or hasSet(state, id) then id else "")
 	end
 	player:SetAttribute("StyleOn", state.On)
+	player:SetAttribute("Gender", state.Gender)
+	local face = StyleCatalog.FaceById[state.Face]
+	player:SetAttribute("StyleFace", if face and (not face.SetId or hasSet(state, face.SetId)) then face.Id else "")
+	player:SetAttribute("StyleMouth", state.Mouth)
+	player:SetAttribute("StyleHair", state.Hair)
 end
 
 local function save(player: Player)
@@ -93,7 +99,7 @@ local function save(player: Player)
 		for id in state.Free do
 			table.insert(free, id)
 		end
-		local data = { Slots = table.clone(state.Slots), On = state.On, Free = free }
+		local data = { Slots = table.clone(state.Slots), On = state.On, Free = free, Gender = state.Gender, Face = state.Face, Mouth = state.Mouth, Hair = state.Hair }
 		local isOk, problem = withRetry(function()
 			(store :: DataStore):SetAsync("Player_" .. player.UserId, data)
 		end)
@@ -123,7 +129,7 @@ local function checkOwned(player: Player)
 	state.CheckedAt = os.clock()
 	for _, set in StyleCatalog.Sets do
 		local pass = getPass(set.Id)
-		if pass > 0 and not state.Owned[set.Id] then
+		if pass > 0 and not set.IsFree and not state.Owned[set.Id] then
 			local isOk, isOwned = withRetry(function()
 				return MarketplaceService:UserOwnsGamePassAsync(player.UserId, pass)
 			end)
@@ -137,7 +143,8 @@ local function checkOwned(player: Player)
 end
 
 local function load(player: Player)
-	local state: State = { Owned = {}, Free = {}, Slots = {}, On = true, IsLoaded = false, IsDirty = false, IsSaving = false, IsChecking = false, CheckedAt = 0 }
+	-- 성별을 고르기 전에는 계정 번호로 나눔 (팀 안에 두 모습이 섞이게)
+	local state: State = { Owned = {}, Free = {}, Slots = {}, On = true, Gender = if player.UserId % 2 == 0 then "M" else "F", Face = "", Mouth = "", Hair = "", IsLoaded = false, IsDirty = false, IsSaving = false, IsChecking = false, CheckedAt = 0 }
 	states[player] = state
 	publish(player)
 	if store then
@@ -159,17 +166,29 @@ local function load(player: Player)
 			end
 			if not state.IsDirty then
 				state.On = data.On ~= false
+				if data.Gender == "M" or data.Gender == "F" then
+					state.Gender = data.Gender
+				end
+				if type(data.Face) == "string" and StyleCatalog.FaceById[data.Face] then
+					state.Face = data.Face
+				end
+				if type(data.Mouth) == "string" and StyleCatalog.MouthById[data.Mouth] then
+					state.Mouth = data.Mouth
+				end
+				if type(data.Hair) == "string" and StyleCatalog.ReadFreeHair(data.Hair) then
+					state.Hair = data.Hair
+				end
 			end
 		end
 	end
 	checkOwned(player)
 end
 
--- 산 것이 확인되면 바로 한 벌을 입혀 줌
+-- 산 것이 확인되면 바로 한 벌을 입혀 줌. 날개와 오로라는 그 칸만 바뀌고, 옷 세트는 날개와 오로라를 그대로 둠
 local function wearSet(player: Player, setId: string)
 	local state = states[player]
-	for _, slot in StyleCatalog.Slots do
-		state.Slots[slot.Id] = if StyleCatalog.Has(setId, slot.Id) then setId else "Hide" -- 세트에 없는 칸은 일반 장비를 감춤
+	for _, slotId in StyleCatalog.GetSetSlots(setId) do
+		state.Slots[slotId] = if StyleCatalog.Has(setId, slotId) then setId else "Hide" -- 세트에 없는 칸은 일반 장비를 감춤
 	end
 	state.On = true
 	markChanged(player)
@@ -210,7 +229,7 @@ function StyleService.Open(player: Player)
 			end
 		end
 		-- Price 0: 무료. IsFree 를 꺼도 게임패스가 없는 세트는 Studio 에서만 공짜 테스트
-		local isTest = Config.IsFree or (pass <= 0 and RunService:IsStudio())
+		local isTest = Config.IsFree or set.IsFree == true or (pass <= 0 and RunService:IsStudio())
 		items[set.Id] = { Price = if isTest then 0 else prices[set.Id], CanBuy = isTest or (isReady and prices[set.Id] ~= nil) }
 	end
 	if player.Parent then
@@ -274,6 +293,44 @@ function StyleService.SetOn(player: Player, isOn: any)
 	local state = states[player]
 	if state and type(isOn) == "boolean" and state.On ~= isOn then
 		state.On = isOn
+		markChanged(player)
+	end
+end
+
+-- 얼굴과 기본 헤어의 성별
+function StyleService.SetGender(player: Player, gender: any)
+	local state = states[player]
+	if state and (gender == "M" or gender == "F") and state.Gender ~= gender then
+		state.Gender = gender
+		markChanged(player)
+	end
+end
+
+-- 얼굴(눈의 모양과 눈동자 색). 무료이고, 세트에 든 얼굴은 그 세트를 가진 사람만
+function StyleService.SetFace(player: Player, faceId: any)
+	local state = states[player]
+	local face = if type(faceId) == "string" then StyleCatalog.FaceById[faceId] else nil
+	if state and face and state.Face ~= face.Id and (not face.SetId or hasSet(state, face.SetId)) then
+		state.Face = face.Id
+		markChanged(player)
+	end
+end
+
+-- 입 모양 (무료)
+function StyleService.SetMouth(player: Player, mouthId: any)
+	local state = states[player]
+	if state and type(mouthId) == "string" and StyleCatalog.MouthById[mouthId] and state.Mouth ~= mouthId then
+		state.Mouth = mouthId
+		markChanged(player)
+	end
+end
+
+-- 무료 헤어의 모양과 색. 고르면 입고 있던 세트의 헤어는 벗음 (세트의 헤어를 고르는 것은 Wear)
+function StyleService.SetHair(player: Player, hairId: any)
+	local state = states[player]
+	if state and type(hairId) == "string" and #hairId < 20 and StyleCatalog.ReadFreeHair(hairId) then
+		state.Hair = hairId
+		state.Slots.Hair = ""
 		markChanged(player)
 	end
 end

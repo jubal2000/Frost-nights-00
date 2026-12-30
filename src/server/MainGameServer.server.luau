@@ -25,7 +25,7 @@
 --                 Tutorial 로 시작하는 것(임무의 진행. 목록은 TutorialService 맨 위 주석),
 --                 Skill_스킬Id(레벨), SkillUses_스킬Id(다음 레벨까지 쌓은 횟수. 목록은 SkillCatalog)
 --                 Best_1 ~ Best_4(인원별 내 최고 기록. RecordService),
---                 StyleOwned·Style_칸이름·StyleOn(산 꾸미기 옷, 입은 것, 켰는지. StyleCatalog),
+--                 StyleOwned·Style_칸이름·StyleOn·StyleFace·StyleMouth·StyleHair(산 꾸미기 옷, 입은 것, 켰는지, 고른 눈·입·무료 헤어. StyleCatalog),
 --                 Recipe_제작법Id(배운 고급요리), Buff_종류·BuffUntil_종류(요리의 효과. FoodEffects),
 --   Workspace 속성: Weather·WeatherName·WeatherIcon·Wind·SnowAmount(WeatherService 가 공개),
 --                   Phase("Day"/"Night"/"Over"), PhaseEndsAt, NightsSurvived, Temperature, Blizzard
@@ -2439,6 +2439,18 @@ PlayerAction.OnServerEvent:Connect(function(player: Player, action, ...)
 		return
 	elseif action == "ClearStyle" then
 		StyleService.Clear(player)
+		return
+	elseif action == "Gender" then -- 얼굴과 체형의 성별
+		StyleService.SetGender(player, (...))
+		return
+	elseif action == "StyleFace" then -- 눈의 모양과 눈동자 색
+		StyleService.SetFace(player, (...))
+		return
+	elseif action == "StyleMouth" then -- 입 모양
+		StyleService.SetMouth(player, (...))
+		return
+	elseif action == "StyleHair" then -- 무료 헤어의 모양과 색
+		StyleService.SetHair(player, (...))
 		return
 	elseif action == "StyleOn" then
 		StyleService.SetOn(player, (...))

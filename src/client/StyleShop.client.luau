@@ -2,8 +2,8 @@
 -- 로컬 파일: src/client/StyleShop.client.luau
 --
 -- 꾸미기 상점과 옷장: 장비 창의 꾸미기 탭(속성 OpenWindow == "Style")을 열면 오른쪽에 나옴 (표시와 요청만. 판매와 입기는 서버의 StyleService)
---   세트 카드를 누르면 아래에 자세히 나옴. 산 세트는 한 벌 또는 한 가지씩 입고, 사지 않은 세트는 미리 입어 봄
---   미리 입어보기는 내 화면에서만(속성 TryStyle). 다른 세트를 고르거나 창을 닫으면 끝남
+--   세트 카드를 누르면 내 캐릭터가 바로 그 옷을 입어 보고, 아래에 자세히 나옴. 산 세트는 한 벌 또는 한 가지씩 정말로 입을 수 있음
+--   미리 입어보기는 내 화면에서만 보임(속성 TryStyle. 클라이언트가 바꾼 속성이라 서버와 다른 사람에게는 가지 않음). "그만 입어보기"를 누르거나 창을 닫으면 끝남
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -116,6 +116,20 @@ local function getPriceText(setId: string): string
 	return "준비 중"
 end
 
+local function isWearingAll(setId: string): boolean
+	for _, slotId in StyleCatalog.GetSetSlots(setId) do
+		if player:GetAttribute("Style_" .. slotId) ~= (if StyleCatalog.Has(setId, slotId) then setId else "Hide") then
+			return false
+		end
+	end
+	return player:GetAttribute("StyleOn") == true
+end
+
+-- 내 화면의 캐릭터에만 입혀 봄. 이미 입고 있는 세트이면 그대로 보여 줌
+local function tryOn(setId: string)
+	player:SetAttribute("TryStyle", if StylePreview.IsReady() and not isWearingAll(setId) then setId else nil)
+end
+
 -- 세트 카드
 type Card = { Button: TextButton, Picture: ViewportFrame, Price: TextLabel, Border: UIStroke, IsDrawn: boolean }
 local cards: { [string]: Card } = {}
@@ -142,9 +156,7 @@ for index, set in StyleCatalog.Sets do
 	cards[set.Id] = { Button = button, Picture = picture, Price = price, Border = border, IsDrawn = false }
 	button.Activated:Connect(function()
 		selected = set.Id
-		if player:GetAttribute("TryStyle") then
-			player:SetAttribute("TryStyle", nil)
-		end
+		tryOn(set.Id)
 		refresh()
 	end)
 end
@@ -202,22 +214,13 @@ pieces.Position = UDim2.fromOffset(12, 50)
 pieces.Size = UDim2.new(1, -24, 0, 60)
 pieces.BackgroundTransparency = 1
 pieces.Parent = detail
-local MAX_PIECES = 8
+local MAX_PIECES = 9
 local pieceWidth = (SIZE.X - 28 - 24 - 5 * (MAX_PIECES - 1)) // MAX_PIECES
 type Piece = { Button: TextButton, Picture: ViewportFrame, Border: UIStroke, SlotId: string }
 local pieceButtons: { Piece } = {}
 local shownPieces = ""
 local tryButton = addButton(UDim2.new(0, 12, 1, -44), UDim2.new(0.5, -16, 0, 36), 14, detail)
 local mainButton = addButton(UDim2.new(0.5, 4, 1, -44), UDim2.new(0.5, -16, 0, 36), 14, detail)
-
-local function isWearingAll(setId: string): boolean
-	for _, slot in StyleCatalog.Slots do
-		if player:GetAttribute("Style_" .. slot.Id) ~= (if StyleCatalog.Has(setId, slot.Id) then setId else "Hide") then
-			return false
-		end
-	end
-	return player:GetAttribute("StyleOn") == true
-end
 
 local function refreshPieces(isOwned: boolean)
 	local key = selected .. tostring(StylePreview.IsReady())
@@ -291,14 +294,15 @@ function refresh()
 	textLabel.Text = if not StylePreview.IsReady() then (if RunService:IsStudio() then "옷 모델이 없어요. assets/FrostStyle.glb 를 가져오세요." else "옷의 모델을 아직 불러오지 못했어요.") else set.Text
 	refreshPieces(isOwned)
 	tryButton.Text = if isTrying then "그만 입어보기" else "미리 입어보기"
-	tryButton.Visible = not isOwned
 	tryButton.BackgroundColor3 = if StylePreview.IsReady() then BUTTON else DISABLED
-	mainButton.Position = if isOwned then UDim2.new(0, 12, 1, -44) else UDim2.new(0.5, 4, 1, -44)
-	mainButton.Size = if isOwned then UDim2.new(1, -24, 0, 36) else UDim2.new(0.5, -16, 0, 36)
+	-- 정말로 입고 있는 세트에는 입어보기 버튼이 필요 없음
+	local isWorn = isOwned and isWearingAll(selected)
+	tryButton.Visible = not isWorn
+	mainButton.Position = if isWorn then UDim2.new(0, 12, 1, -44) else UDim2.new(0.5, 4, 1, -44)
+	mainButton.Size = if isWorn then UDim2.new(1, -24, 0, 36) else UDim2.new(0.5, -16, 0, 36)
 	local offer = offers[selected]
 	if isOwned then
-		local isWorn = isWearingAll(selected)
-		mainButton.Text = if isWorn then "입고 있어요" else "한 벌 입기"
+		mainButton.Text = if isWorn then "입고 있어요" elseif set.SlotId then "달기" else "한 벌 입기"
 		mainButton.BackgroundColor3 = if isWorn then DISABLED else GREEN
 	elseif offer and offer.CanBuy then
 		mainButton.Text = if offer.Price == 0 then "무료로 받기" else string.format("R$ %d 구입하기", offer.Price :: number)
@@ -310,8 +314,10 @@ function refresh()
 end
 
 tryButton.Activated:Connect(function()
-	if StylePreview.IsReady() then
-		player:SetAttribute("TryStyle", if player:GetAttribute("TryStyle") == selected then nil else selected)
+	if player:GetAttribute("TryStyle") == selected then
+		player:SetAttribute("TryStyle", nil)
+	else
+		tryOn(selected)
 	end
 end)
 mainButton.Activated:Connect(function()
@@ -353,7 +359,13 @@ player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 		end
 	end
 end)
-player:GetAttributeChangedSignal("TryStyle"):Connect(refresh)
+player:GetAttributeChangedSignal("TryStyle"):Connect(function()
+	local try = player:GetAttribute("TryStyle")
+	if try and try ~= selected and StyleCatalog.ById[try] then -- 머리 고르기에서 없는 세트의 헤어를 눌렀을 때: 그 세트를 고른 것으로 보여 줌
+		selected = try
+	end
+	refresh()
+end)
 player:GetAttributeChangedSignal("StyleOwned"):Connect(function()
 	local try = player:GetAttribute("TryStyle")
 	if try and StyleCatalog.Owns(player, try) then
@@ -362,6 +374,16 @@ player:GetAttributeChangedSignal("StyleOwned"):Connect(function()
 	refresh()
 end)
 player:GetAttributeChangedSignal("StyleOn"):Connect(refresh)
+for _, name in { "Gender", "StyleFace", "StyleMouth" } do -- 고른 성별의 체형과 얼굴로 다시 그림
+	player:GetAttributeChangedSignal(name):Connect(function()
+		shownPieces = ""
+		for _, card in cards do
+			card.IsDrawn = false
+		end
+		refresh()
+		drawVisible()
+	end)
+end
 for _, slot in StyleCatalog.Slots do
 	player:GetAttributeChangedSignal("Style_" .. slot.Id):Connect(refresh)
 end

@@ -10,7 +10,7 @@ from mathutils import Vector, Matrix, noise
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 random.seed(7)
-MARK = 'Mark_V10'  # 모델을 바꿔 다시 가져와야 하면 숫자를 올리고 GearMeshes 의 VERSION 도 같이 고침 (옛 모델과 섞이지 않게)
+MARK = 'Mark_V15'  # 모델을 바꿔 다시 가져와야 하면 숫자를 올리고 GearMeshes 의 VERSION 도 같이 고침 (옛 모델과 섞이지 않게)
 PARTS = {}  # 이름 → [(꼭짓점, 면), ...]
 pi, sin, cos = math.pi, math.sin, math.cos
 
@@ -147,12 +147,13 @@ def shell(name, rx, ry, rz, keep, at=(0, 0, 0), n=2.7, thick=0.05, us=40, vs=24,
 
 # ==== 옷: 모양은 clothing_models.py, 옷마다의 조합과 색은 clothing_designs.py ====
 sys.path.insert(0, ROOT + '/tools'); sys.dont_write_bytecode = True
-import clothing_designs
+import clothing_designs, body_shape
 exec(compile(open(ROOT + '/tools/clothing_models.py', encoding='utf-8').read(), 'clothing_models.py', 'exec'))
 USED = {piece[0] for pieces in clothing_designs.LOOKS.values() for piece in pieces} | {'Hair_Head_Main', 'HairLow_Head_Main', 'BalaclavaLow_Head_Main'}
 if USED - set(PARTS): sys.exit('만들지 않은 모양: %s' % sorted(USED - set(PARTS)))
 print('쓰지 않아서 뺀 모양', sorted(set(PARTS) - USED))
 for name in set(PARTS) - USED: del PARTS[name]
+for name, (vs, fs) in body_shape.body().items(): put(name, vs, fs)  # 맨몸 (피부색은 게임에서 칠함)
 clothing_designs.write(ROOT + '/src/client/ClothingLooks.luau')
 random.seed(7)
 
@@ -281,10 +282,15 @@ rbox('FishingRod_Steel', (0.1, 0.16, 0.2), rod(0.95, 0.09), 0.02, (40, 0, 0))
 for o in list(bpy.data.objects): bpy.data.objects.remove(o)
 def toB(v): return Vector((v.x, -v.z, v.y))  # Roblox 좌표 → Blender 좌표 (glb 로 내보내면 다시 Roblox 좌표가 됨)
 OBJECTS, DATA = {}, {}
-for name in sorted(PARTS):
-    verts, faces = [], []
-    for vs, fs in PARTS[name]:
+def genders():  # 윗몸과 골반의 옷은 남자용(이름의 부위 뒤에 M)도 따로 만듦
+    for name in sorted(PARTS):
+        yield name, name, 'F'; q = name.split('_')
+        if len(q) == 3 and body_shape.male(q[1]) and not name.startswith('Body'): yield name, '%s_%sM_%s' % (q[0], q[1], q[2]), 'M'
+for source, name, gender in genders():
+    verts, faces = [], []; region = source.split('_')[1]
+    for vs, fs in PARTS[source]:
         base = len(verts); verts += vs; faces += [tuple(base + i for i in f) for f in fs]
+    if name.count('_') == 2 and region in body_shape.STANDARD and not name.startswith('Body'): verts = [Vector(p) for p in body_shape.warp(region, verts, True, gender)]  # 옷은 게임의 체형에 맞는 실루엣으로
     lo = Vector([min(v[k] for v in verts) for k in range(3)]); hi = Vector([max(v[k] for v in verts) for k in range(3)])
     center = (lo + hi) / 2; DATA[name] = (hi - lo, center)
     me = bpy.data.meshes.new(name); me.from_pydata([toB(v - center) for v in verts], [], faces)
@@ -316,18 +322,8 @@ import runpy; runpy.run_path(ROOT + '/tools/make_icon_bounds.py')  # 아이템 �
 # ==== 미리보기 ====
 if 'preview' in sys.argv:
     # 부위: 부모, 부모에서의 관절, 자기에서의 관절 (표준 R15 의 RigAttachment)
-    JOINT = {'LowerTorso': (None, (0, 0, 0), (0, 0.2, 0)), 'UpperTorso': ('LowerTorso', (0, 0.2, 0), (0, -0.8, 0)), 'Head': ('UpperTorso', (0, 0.8, 0), (0, -0.6, 0))}
-    SIZE = {'Head': (1.2, 1.2, 1.2), 'UpperTorso': (2, 1.6, 1), 'LowerTorso': (2, 0.4, 1)}
-    for s, x in (('Left', -1), ('Right', 1)):
-        JOINT[s + 'UpperArm'] = ('UpperTorso', (x, 0.563, 0), (-x * 0.5, 0.394, 0)); JOINT[s + 'LowerArm'] = (s + 'UpperArm', (0, -0.334, 0), (0, 0.259, 0)); JOINT[s + 'Hand'] = (s + 'LowerArm', (0, -0.501, 0), (0, 0.125, 0))
-        JOINT[s + 'UpperLeg'] = ('LowerTorso', (x * 0.5, -0.2, 0), (0, 0.421, 0)); JOINT[s + 'LowerLeg'] = (s + 'UpperLeg', (0, -0.401, 0), (0, 0.379, 0)); JOINT[s + 'Foot'] = (s + 'LowerLeg', (0, -0.547, 0), (0, 0.102, 0))
-        for q, h in (('UpperArm', 1.17), ('LowerArm', 1.05), ('Hand', 0.3), ('UpperLeg', 1.2), ('LowerLeg', 1.2), ('Foot', 0.3)): SIZE[s + q] = (1, h, 1)
     import re
-    THICK = {k: (float(a), float(b)) for k, a, b in re.findall(r'(\w+) = \{ ([\d.]+), ([\d.]+) \}', re.search(r'MaxThickness = \{(.*?)\n\t\},', open(ROOT + '/src/server/GameConfig.luau').read(), re.S)[1])}
-    def thin(r): a, b = THICK.get(r.replace('Left', '').replace('Right', ''), (9, 9)); return (min(1, a / SIZE[r][0]), 1, min(1, b / SIZE[r][2]))
-    for r, (up, a, b) in list(JOINT.items()): JOINT[r] = (up, tuple(p * q for p, q in zip(a, thin(up))) if up else a, tuple(p * q for p, q in zip(b, thin(r))))
-    THIN = {r: thin(r) for r in SIZE}
-    for r in SIZE: SIZE[r] = tuple(p * q for p, q in zip(SIZE[r], THIN[r]))
+    JOINT = body_shape.joints(); short = lambda r: r.replace('Left', '').replace('Right', ''); THIN = {r: body_shape.FIT[short(r)] for r in JOINT}; SIZE = {r: body_shape.SIZE[short(r)] for r in JOINT}
     REG = JOINT
     WALK = {'LeftUpperLeg': 38, 'LeftLowerLeg': -20, 'RightUpperLeg': -28, 'RightLowerLeg': -45, 'LeftUpperArm': -35, 'LeftLowerArm': 20, 'RightUpperArm': 35, 'RightLowerArm': 85}
     AX = Matrix([toB(Vector(v)) for v in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]).transposed().to_4x4()
@@ -348,23 +344,25 @@ if 'preview' in sys.argv:
     def fit_show(name, k, r, m, thin, world, B4):  # 게임(ClothingView)과 같은 굵기(Grow)와 소매 길이(SLEEVES)
         arm, leg = 'Arm' in r, 'Leg' in r; g = 1 if r == 'Head' else 1.055 if arm else 1.04 if leg else 1.085
         f, pivot = {'UpperArm': (0.94, 0.72), 'LowerArm': (0.86, -0.5)}[r] if arm and 'Cuff' not in k else (1, 0)
-        show(name, (0, 0, 0), m, scale=(thin[0] * g, f, thin[2] * g), rot=B4(world @ Matrix.Translation((0, pivot * (1 - f), 0))))
+        show(name, (0, 0, 0), m, scale=(thin[0] * g, f * thin[1], thin[2] * g), rot=B4(world @ Matrix.Translation((0, pivot * (1 - f) * thin[1] + thin[3], 0))))
     def person(dx, pieces, yaw, hand, foot, pose={}, round_head=False):
         def world(r):  # Roblox 좌표에서 부위의 자리
             up, a, b = JOINT[r]; m = world(up) if up else Matrix.Translation((dx, 0, 0)) @ Matrix.Rotation(math.radians(yaw), 4, 'Y')
-            return m @ Matrix.Translation(a) @ Matrix.Rotation(math.radians(pose.get(r, 0)), 4, 'X') @ Matrix.Translation([-q for q in b])
+            return m @ Matrix.Translation(a) @ Matrix.Rotation(body_shape.tilt(r), 4, 'Z') @ Matrix.Rotation(math.radians(pose.get(r, 0)), 4, 'X') @ Matrix.Translation([-q for q in b])
         def B4(m): return AX @ m @ AX.inverted()
+        for n, r, c in [('BodyNeck_UpperTorso_Skin', 'UpperTorso', (240, 240, 245))] + [q for s_ in ('Left', 'Right') for q in (('Body_Hand_Skin', s_ + 'Hand', hand), ('BodyShoe_Foot_Skin', s_ + 'Foot', foot))]:
+            t = THIN[r]; show(n, (0, 0, 0), material(c, 0, 0.6), scale=t[:3], rot=B4(world(r) @ Matrix.Translation((0, t[3], 0)) @ Matrix.Rotation(pi if r == 'LeftHand' else 0, 4, 'Y')))
         for r in REG:
-            if not (r == 'Head' or 'Hand' in r or 'Foot' in r): continue
+            if r != 'Head': continue
             bpy.ops.mesh.primitive_cube_add(size=1); o = bpy.context.object; s = SIZE[r]
             if r == 'Head' and round_head:  # 옛날부터 쓰인 둥근 통 모양의 머리
-                bpy.data.objects.remove(o); bpy.ops.mesh.primitive_cylinder_add(radius=0.6, depth=1.2, vertices=48); o = bpy.context.object
+                bpy.data.objects.remove(o); bpy.ops.mesh.primitive_cylinder_add(radius=0.48, depth=1.0, vertices=48); o = bpy.context.object
                 b = o.modifiers.new('b', 'BEVEL'); b.width = 0.22; b.segments = 5; o.data.materials.append(material((240, 240, 245), 0, 0.6)); o.matrix_world = B4(world(r)); continue
-            b = o.modifiers.new('b', 'BEVEL'); b.width = 0.35 if r == 'Head' else 0.14; b.segments = 4; o.data.transform(Matrix.Diagonal((s[0] * 0.94, s[2], s[1], 1)))
-            o.data.materials.append(material((240, 240, 245) if r == 'Head' else hand if 'Hand' in r else foot, 0, 0.6)); o.matrix_world = B4(world(r))
-        for x in (-0.2, 0.2):
-            bpy.ops.mesh.primitive_cube_add(size=1); o = bpy.context.object; o.data.transform(Matrix.Diagonal((0.09, 0.05, 0.2, 1))); o.data.materials.append(material((20, 20, 20)))
-            o.matrix_world = B4(world('Head') @ Matrix.Translation((x, 0.07, -0.6)))
+            b = o.modifiers.new('b', 'BEVEL'); b.width = 0.3 if r == 'Head' else 0.1; b.segments = 4; o.data.transform(Matrix.Diagonal((s[0] * 0.94, s[2], s[1], 1)))
+            o.data.materials.append(material((240, 240, 245), 0, 0.6)); o.matrix_world = B4(world(r))
+        for x in (-0.16, 0.16):
+            bpy.ops.mesh.primitive_cube_add(size=1); o = bpy.context.object; o.data.transform(Matrix.Diagonal((0.075, 0.05, 0.17, 1))); o.data.materials.append(material((20, 20, 20)))
+            o.matrix_world = B4(world('Head') @ Matrix.Translation((x, 0.06, -0.48)))
         for name, color, mat in pieces:
             k, r, _ = name.split('_')
             if (k in ('Turtle', 'Collar') or k.endswith('Collar') and k != 'ShirtCollar') and any(q[0].startswith(('Scarf', 'Gaiter', 'KnitScarf')) for q in pieces): continue  # 목도리를 하면 목 깃은 숨김 (셔츠 깃은 그대로)

@@ -248,13 +248,34 @@ MENUS = {
 STYLES = {
     "일반": "Normal", "👗 꾸미기 (V)": "👗 Style (V)", "👗 꾸미기 상점": "👗 Style Shop",
     "꾸미기 보이기: 켜짐": "Show style: On", "꾸미기 보이기: 꺼짐": "Show style: Off", "모두 벗기": "Take All Off",
-    "겉모습만 바뀌고\n방한과 방어력은 일반 장비 그대로예요.\n\n입은 칸을 누르면 벗어요.\n빈칸을 누르면 그 자리의\n일반 장비를 감춰요. (🚫)":
-        "Looks only. Warmth and defense\nstay the same as your normal gear.\n\nTap a worn slot to take it off.\nTap an empty slot to hide\nthe normal gear there. (🚫)",
+    "겉모습만 바뀌고\n방한과 방어력은\n일반 장비 그대로예요.": "Looks only.\nWarmth and defense\nstay with your gear.",
+    "오른쪽 클릭:\n내 옷에서 고르기\n입은 칸 클릭: 벗기\n빈칸 클릭:\n일반 장비 감추기 🚫": "Right-click:\npick from my outfits\nClick worn: take off\nClick empty:\nhide regular gear 🚫",
+    "  이 칸에 입을 옷이 아직 없어요": "  You own nothing for this slot yet", "  👕 벗기": "  👕 Take Off", "  👁️ 일반 장비 보이기": "  👁️ Show Normal Gear", "  🚫 일반 장비 감추기": "  🚫 Hide Normal Gear",
     "보유 중": "Owned", "무료": "Free", "준비 중": "Coming Soon", "아직 산 옷이 없어요.": "You don't own any outfits yet.",
-    "옷의 모델을 아직 불러오지 못했어요.": "The outfit models haven't loaded yet.", "그만 입어보기": "Stop Trying On", "미리 입어보기": "Try On",
+    "옷의 모델을 아직 불러오지 못했어요.": "The outfit models haven't loaded yet.", "그만 입어보기": "Stop Trying On", "미리 입어보기": "Try On", "👀 미리보기 중 · 나에게만 보여요": "👀 Previewing · Only you can see this",
     "입고 있어요": "Wearing", "한 벌 입기": "Wear Full Set", "무료로 받기": "Get Free",
     "전체": "All", "스트리트": "Street", "핑크": "Pink", "내 옷": "Mine",
-    "머리": "Head", "얼굴": "Face", "목": "Neck", "윗옷": "Top", "팔": "Arms", "가방": "Bag", "아래옷": "Bottom", "다리": "Legs", "신발": "Shoes",
+    "모자": "Hat", "헤어": "Hair", "👦 남": "👦 Male", "👧 여": "👧 Female", "안경": "Glasses", "목": "Neck", "윗옷": "Top", "팔": "Arms", "가방": "Bag", "아래옷": "Bottom", "다리": "Legs", "신발": "Shoes",
+    "✨ 반짝이는 눈": "✨ Sparkling Eyes", "👁️ 진한 눈": "👁️ Bold Eyes", "👗 내 세트의 얼굴": "👗 Faces from My Sets",
+    "보라": "Purple", "파랑": "Blue", "하늘": "Sky", "청록": "Teal", "초록": "Green", "호박": "Amber", "갈색": "Brown", "빨강": "Red", "분홍": "Pink", "회색": "Gray",
+    "머리": "Hair", "눈": "Eyes", "입": "Mouth", "💇 머리": "💇 Hair", "👁️ 눈": "👁️ Eyes", "👄 입": "👄 Mouth", "달기": "Put On", "바지에 가려짐": "Under pants",
+    "무료 헤어": "Free Hair", "🎨 무료 헤어의 색": "🎨 Free Hair Colors", "👗 꾸미기 세트의 헤어": "👗 Hair from Outfit Sets", "무료 입 모양": "Free Mouths",
+    "덥수룩": "Shaggy", "짧은 머리": "Short", "가르마": "Parted", "긴 머리": "Long", "단발": "Bob", "묶은 머리": "Ponytail",
+    "밤색": "Chestnut", "검정": "Black", "진갈색": "Dark Brown", "먹색": "Ink", "금발": "Blond",
+    "미소": "Smile", "무표정": "Neutral", "활짝": "Laugh", "이 보이기": "Grin", "고양이": "Cat", "시무룩": "Sad", "깜짝": "Surprised", "메롱": "Tongue Out", "송곳니": "Fangs",
+    "날개": "Wings", "오로라": "Aura", "날개·오로라": "Wings & Aura",
+    "하얀 깃털 날개": "White Feather Wings", "겹겹이 포개진 하얀 깃털. 천천히 퍼덕여요": "Layered white feathers that flap slowly",
+    "검은 깃털 날개": "Black Feather Wings", "밤처럼 검은 깃털. 천천히 퍼덕여요": "Night-black feathers that flap slowly",
+    "보라 박쥐 날개": "Violet Bat Wings", "끝으로 갈수록 분홍빛이 도는 날개막": "Wing skin that fades to pink at the tips",
+    "분홍 나비 날개": "Pink Butterfly Wings", "하얀 점무늬를 두른 분홍 나비": "A pink butterfly edged with white dots",
+    "얼음 수정 날개": "Ice Crystal Wings", "부채처럼 펼쳐진 얼음 조각": "Shards of ice spread like a fan",
+    "푸른 나비 날개": "Blue Butterfly Wings", "깊은 밤빛 테두리의 푸른 나비": "A blue butterfly with midnight edges",
+    "초록 오로라": "Green Aurora", "몸을 감싸고 피어오르는 초록 빛의 장막": "A curtain of green light rising around you",
+    "노을 오로라": "Sunset Aurora", "분홍과 주황이 섞인 빛의 장막": "A curtain of pink and orange light",
+    "보랏빛 오로라": "Violet Aurora", "보라와 파랑이 섞인 빛의 장막": "A curtain of violet and blue light",
+    "서리 결정": "Frost Crystals", "둘레를 떠다니는 차가운 얼음 가루": "Icy dust drifting around you",
+    "금빛 별무리": "Golden Stars", "반짝이며 떠오르는 금빛 별가루": "Golden stardust that twinkles and rises",
+    "잉걸불": "Embers", "발밑에서 피어오르는 붉은 불티": "Red sparks rising from your feet",
     "별밤 후드": "Starlit Hoodie", "작은 별을 단 검은 후드티와 카고 바지": "Black hoodie with a small star, cargo pants",
     "설원 대학": "Snowfield College", "글자를 새긴 크림색 스웨터와 청바지": "Cream lettered sweater and jeans",
     "검은 셔츠": "Black Shirt", "소매를 걷은 셔츠와 사슬을 단 카고 바지": "Rolled-sleeve shirt and cargo pants with a chain",
@@ -652,6 +673,8 @@ for key in sorted(set(re.findall(r'= "(\w)"', shortcuts)) | {"1", "2", "3"}):
 for source, english in STYLES.items():
     if source not in table:
         add(source, english)
+for name in re.findall(r'\{ Id = "[SP]\d\d", Name = "([^"]+)"', read("replicated/StyleCatalog.luau")):  # 머리 고르기에서 아직 없는 세트의 헤어
+    add("🔒 " + name, "🔒 " + STYLES[name])
 for name in re.findall(r'\b(?:Name|Text) = "([^"]+)"', read("replicated/StyleCatalog.luau")):
     if name not in STYLES:
         missing.append(name)

@@ -222,7 +222,8 @@ end
 
 -- Blender 로 만든 모델(GearMeshes)로 입힐 때: 옷마다 쓸 모델의 이름과 색
 --   Grow 는 둘레의 배율. 두꺼운 옷일수록, 등급이 높을수록 조금 큼
-export type Model = { Name: string, Color: Color3, Material: Enum.Material, Grow: number }
+-- Transparency: 비치는 정도, Drop: 아래로 옮길 거리 (표준 몸의 스터드), Squash: 위아래로 줄이는 배율
+export type Model = { Name: string, Color: Color3, Material: Enum.Material, Grow: number, Transparency: number?, Drop: number?, Squash: number? }
 
 -- 모델 없이 손과 발의 모양을 그대로 본떠 얇게 덧씌우는 옷: 종류 → 부위
 local PAINTS = { Gloves = { "LeftHand", "RightHand" }, Shoes = { "LeftFoot", "RightFoot" }, Socks = { "LeftFoot", "RightFoot" } }
@@ -261,10 +262,10 @@ function ClothingShapes.GetModels(item: any, kind: string): { Model }
 end
 
 -- 모자를 썼을 때 그릴 머리카락. isHood: 후드는 얼굴 둘레가 넓게 보여서 이마 위까지 있는 모양
-function ClothingShapes.GetHair(userId: number, isHood: boolean): Model
+function ClothingShapes.GetHair(userId: number, isHood: boolean, color: Color3?): Model
 	return {
 		Name = if isHood then "Hair_Head_Main" else "HairLow_Head_Main",
-		Color = HAIRS[math.abs(userId) % #HAIRS + 1], Material = CLOTH, Grow = 1,
+		Color = color or HAIRS[math.abs(userId) % #HAIRS + 1], Material = CLOTH, Grow = 1,
 	}
 end
 

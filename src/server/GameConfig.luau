@@ -410,14 +410,28 @@ GameConfig.Inventory = {
 	StartBundles = { { "Wood", 200 }, { "Stone", 200 }, { "Branch", 20 }, { "Cloth", 20 } }, -- 시작할 때 주는 건축·제작 재료. 한 칸 최대 개수를 넘어도 한 칸에 모두 담음
 }
 
--- 플레이어의 몸매 (BodyService). 이보다 굵은 부위만 이 굵기로 줄이고, 이미 가는 부위는 그대로 둠. 길이는 바뀌지 않음
+-- 플레이어의 체형 (BodyService). 어떤 아바타든 이 비율로 맞춤: 작은 머리, 좁고 처진 어깨, 가는 팔다리, 큼직한 발
+-- 옷 모델도 이 값으로 만들므로(tools/body_shape.py), 바꾸면 두 도구를 다시 실행하고 glb 를 다시 가져와야 함
 GameConfig.Body = {
-	IsSlim = true,             -- false 면 모두 아바타의 원래 몸매
-	MaxThickness = {           -- 부위마다의 가장 굵은 { 좌우 폭, 앞뒤 두께 } (스터드). 네모난 기본 아바타는 팔다리가 1, 몸통이 2 x 1
-		UpperArm = { 0.74, 0.74 }, LowerArm = { 0.7, 0.7 }, Hand = { 0.75, 0.78 },
-		UpperLeg = { 0.78, 0.8 }, LowerLeg = { 0.74, 0.76 }, Foot = { 0.8, 0.95 },
-		UpperTorso = { 1.8, 0.94 }, LowerTorso = { 1.8, 0.94 },
+	IsCustom = true,           -- false 면 모두 아바타의 원래 체형
+	Size = {                   -- 부위마다의 { 좌우 폭, 높이, 앞뒤 두께 } (스터드). 네모난 기본 아바타는 머리 1.2, 몸통 2 x 1.6 x 1, 팔다리의 굵기 1
+		Head = { 1.08, 1.12, 1.08 },
+		UpperTorso = { 0.92, 1.03, 0.5 }, LowerTorso = { 1.0, 0.4, 0.54 },
+		UpperArm = { 0.32, 1.06, 0.34 }, LowerArm = { 0.32, 0.94, 0.34 }, Hand = { 0.42, 0.3, 0.34 },
+		UpperLeg = { 0.5, 1.26, 0.52 }, LowerLeg = { 0.54, 1.26, 0.56 }, Foot = { 0.62, 0.36, 0.8 },
 	},
+	NeckLength = 0.1,          -- 몸통과 머리 사이에 보이는 목의 길이 (스터드)
+	ShoulderWidth = 0.8,       -- 두 어깨 관절 사이의 거리 (스터드)
+	ShoulderIn = 0.4,          -- 팔이 몸통에 붙는 정도 (1 = 어깨 관절 바로 바깥, 작을수록 어깨가 좁아짐)
+	ShoulderDown = 0.07,       -- 목에서 어깨 관절까지 내려가는 거리 (스터드). 크면 몸통이 어깨 위로 솟아 보임 (UpperTorso 의 높이와 함께 줄이면 팔의 자리는 그대로임)
+	-- 남자를 골랐을 때 달라지는 값 (위의 것은 여자의 체형). 허리가 들어간 정도는 모델에 있음 (tools/body_shape.py 의 _WAIST)
+	Male = {
+		Size = {
+			UpperTorso = { 1.06, 1.03, 0.52 }, UpperArm = { 0.36, 1.06, 0.38 }, LowerArm = { 0.36, 0.94, 0.38 }, Hand = { 0.45, 0.3, 0.36 },
+		},
+		ShoulderWidth = 0.96,
+	},
+	ArmTilt = 9,               -- 팔을 몸에서 벌리는 각도 (도). 넓은 골반에 팔이 파묻히지 않게
 }
 
 -- 옷의 효과 (옷마다의 능력치는 ReplicatedStorage 의 ClothingCatalog 에 있음)
@@ -555,6 +569,8 @@ GameConfig.Styles = {
 	Passes = {
 		S01 = 0, S02 = 0, S03 = 0, S04 = 0, S05 = 0, S06 = 0, S07 = 0, S08 = 0, S09 = 0, S10 = 0, -- 스트리트
 		P01 = 0, P02 = 0, P03 = 0, P04 = 0, P05 = 0, P06 = 0, P07 = 0, P08 = 0, -- 핑크
+		W02 = 0, W03 = 0, W04 = 0, W05 = 0, W06 = 0, -- 날개 (W01 은 누구에게나 무료. StyleCatalog 의 IsFree)
+		A02 = 0, A03 = 0, A04 = 0, A05 = 0, A06 = 0, -- 오로라 (A01 은 누구에게나 무료)
 	} :: { [string]: number },
 	SaveDelay = 5,             -- 갈아입은 것을 모아서 저장하는 시간 (초)
 	RecheckSeconds = 30,       -- 상점을 열 때 산 세트를 다시 확인하는 간격 (초)

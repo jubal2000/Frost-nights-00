@@ -1595,16 +1595,23 @@ From your next game, you can skip the tutorial by pressing 'Start Now' on the pa
 ,꾸미기 보이기: 꺼짐,,,Show style: Off
 ,모두 벗기,,,Take All Off
 ,"겉모습만 바뀌고
-방한과 방어력은 일반 장비 그대로예요.
-
-입은 칸을 누르면 벗어요.
-빈칸을 누르면 그 자리의
-일반 장비를 감춰요. (🚫)",,,"Looks only. Warmth and defense
-stay the same as your normal gear.
-
-Tap a worn slot to take it off.
-Tap an empty slot to hide
-the normal gear there. (🚫)"
+방한과 방어력은
+일반 장비 그대로예요.",,,"Looks only.
+Warmth and defense
+stay with your gear."
+,"오른쪽 클릭:
+내 옷에서 고르기
+입은 칸 클릭: 벗기
+빈칸 클릭:
+일반 장비 감추기 🚫",,,"Right-click:
+pick from my outfits
+Click worn: take off
+Click empty:
+hide regular gear 🚫"
+,  이 칸에 입을 옷이 아직 없어요,,,  You own nothing for this slot yet
+,  👕 벗기,,,  👕 Take Off
+,  👁️ 일반 장비 보이기,,,  👁️ Show Normal Gear
+,  🚫 일반 장비 감추기,,,  🚫 Hide Normal Gear
 ,보유 중,,,Owned
 ,무료,,,Free
 ,준비 중,,,Coming Soon
@@ -1612,18 +1619,94 @@ the normal gear there. (🚫)"
 ,옷의 모델을 아직 불러오지 못했어요.,,,The outfit models haven't loaded yet.
 ,그만 입어보기,,,Stop Trying On
 ,미리 입어보기,,,Try On
+,👀 미리보기 중 · 나에게만 보여요,,,👀 Previewing · Only you can see this
 ,입고 있어요,,,Wearing
 ,한 벌 입기,,,Wear Full Set
 ,무료로 받기,,,Get Free
 ,스트리트,,,Street
 ,핑크,,,Pink
 ,내 옷,,,Mine
-,머리,,,Head
+,헤어,,,Hair
+,👦 남,,,👦 Male
+,👧 여,,,👧 Female
+,안경,,,Glasses
 ,윗옷,,,Top
 ,팔,,,Arms
 ,가방,,,Bag
 ,아래옷,,,Bottom
 ,다리,,,Legs
+,✨ 반짝이는 눈,,,✨ Sparkling Eyes
+,👁️ 진한 눈,,,👁️ Bold Eyes
+,👗 내 세트의 얼굴,,,👗 Faces from My Sets
+,보라,,,Purple
+,파랑,,,Blue
+,하늘,,,Sky
+,청록,,,Teal
+,초록,,,Green
+,호박,,,Amber
+,갈색,,,Brown
+,빨강,,,Red
+,분홍,,,Pink
+,회색,,,Gray
+,머리,,,Hair
+,눈,,,Eyes
+,입,,,Mouth
+,💇 머리,,,💇 Hair
+,👁️ 눈,,,👁️ Eyes
+,👄 입,,,👄 Mouth
+,달기,,,Put On
+,바지에 가려짐,,,Under pants
+,무료 헤어,,,Free Hair
+,🎨 무료 헤어의 색,,,🎨 Free Hair Colors
+,👗 꾸미기 세트의 헤어,,,👗 Hair from Outfit Sets
+,무료 입 모양,,,Free Mouths
+,덥수룩,,,Shaggy
+,짧은 머리,,,Short
+,가르마,,,Parted
+,긴 머리,,,Long
+,단발,,,Bob
+,묶은 머리,,,Ponytail
+,밤색,,,Chestnut
+,검정,,,Black
+,진갈색,,,Dark Brown
+,먹색,,,Ink
+,금발,,,Blond
+,미소,,,Smile
+,무표정,,,Neutral
+,활짝,,,Laugh
+,이 보이기,,,Grin
+,고양이,,,Cat
+,시무룩,,,Sad
+,깜짝,,,Surprised
+,메롱,,,Tongue Out
+,송곳니,,,Fangs
+,날개,,,Wings
+,오로라,,,Aura
+,날개·오로라,,,Wings & Aura
+,하얀 깃털 날개,,,White Feather Wings
+,겹겹이 포개진 하얀 깃털. 천천히 퍼덕여요,,,Layered white feathers that flap slowly
+,검은 깃털 날개,,,Black Feather Wings
+,밤처럼 검은 깃털. 천천히 퍼덕여요,,,Night-black feathers that flap slowly
+,보라 박쥐 날개,,,Violet Bat Wings
+,끝으로 갈수록 분홍빛이 도는 날개막,,,Wing skin that fades to pink at the tips
+,분홍 나비 날개,,,Pink Butterfly Wings
+,하얀 점무늬를 두른 분홍 나비,,,A pink butterfly edged with white dots
+,얼음 수정 날개,,,Ice Crystal Wings
+,부채처럼 펼쳐진 얼음 조각,,,Shards of ice spread like a fan
+,푸른 나비 날개,,,Blue Butterfly Wings
+,깊은 밤빛 테두리의 푸른 나비,,,A blue butterfly with midnight edges
+,초록 오로라,,,Green Aurora
+,몸을 감싸고 피어오르는 초록 빛의 장막,,,A curtain of green light rising around you
+,노을 오로라,,,Sunset Aurora
+,분홍과 주황이 섞인 빛의 장막,,,A curtain of pink and orange light
+,보랏빛 오로라,,,Violet Aurora
+,보라와 파랑이 섞인 빛의 장막,,,A curtain of violet and blue light
+,서리 결정,,,Frost Crystals
+,둘레를 떠다니는 차가운 얼음 가루,,,Icy dust drifting around you
+,금빛 별무리,,,Golden Stars
+,반짝이며 떠오르는 금빛 별가루,,,Golden stardust that twinkles and rises
+,잉걸불,,,Embers
+,발밑에서 피어오르는 붉은 불티,,,Red sparks rising from your feet
 ,별밤 후드,,,Starlit Hoodie
 ,작은 별을 단 검은 후드티와 카고 바지,,,"Black hoodie with a small star, cargo pants"
 ,설원 대학,,,Snowfield College
@@ -1660,3 +1743,21 @@ the normal gear there. (🚫)"
 ,장미 다발 티셔츠와 사슬을 단 치마,,,Rose bouquet tee and a skirt with chains
 ,분홍 봄버,,,Pink Bomber
 ,"분홍 재킷과 나팔바지, 모자와 헤드폰",,,"Pink jacket, flared pants, cap, headphones"
+,🔒 별밤 후드,,,🔒 Starlit Hoodie
+,🔒 설원 대학,,,🔒 Snowfield College
+,🔒 검은 셔츠,,,🔒 Black Shirt
+,🔒 서리 낙서,,,🔒 Frost Scribble
+,🔒 숲지기 재킷,,,🔒 Ranger Jacket
+,🔒 얼음 불꽃,,,🔒 Ice Flame
+,🔒 잿빛 집업,,,🔒 Ash Zip-Up
+,🔒 느슨한 넥타이,,,🔒 Loose Tie
+,🔒 줄무늬 니트,,,🔒 Striped Knit
+,🔒 가시 서리,,,🔒 Thorn Frost
+,🔒 장미 안개,,,🔒 Rose Mist
+,🔒 분홍 소동,,,🔒 Pink Riot
+,🔒 밤 고양이,,,🔒 Night Cat
+,🔒 체크 리본,,,🔒 Plaid Ribbon
+,🔒 레이스 자락,,,🔒 Lace Train
+,🔒 하트 선글라스,,,🔒 Heart Shades
+,🔒 검은 장미,,,🔒 Black Rose
+,🔒 분홍 봄버,,,🔒 Pink Bomber

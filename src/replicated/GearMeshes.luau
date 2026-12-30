@@ -22,9 +22,9 @@ local GearMeshes = {}
 -- Axes: 모델을 만든 좌표(앞 -Z)를 가져온 모델의 좌표로 바꾸는 회전
 type Pack = { File: string, Version: string, Mark: string, Data: { [string]: { Vector3 } }, Sheets: { string }?, Library: { [string]: MeshPart }?, Axes: CFrame }
 local PACKS: { [string]: Pack } = {
-	Gear = { File = "FrostGear", Version = "Mark_V10", Mark = "Mark_", Data = require(script.Parent:WaitForChild("GearMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_gear_models.py
+	Gear = { File = "FrostGear", Version = "Mark_V15", Mark = "Mark_", Data = require(script.Parent:WaitForChild("GearMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_gear_models.py
 	Item = { File = "FrostItems", Version = "ItemMark_V17", Mark = "ItemMark_", Data = require(script.Parent:WaitForChild("ItemMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_item_models.py
-	Style = { File = "FrostStyle", Version = "StyleMark_V1", Mark = "StyleMark_", Data = StyleMeshData.Meshes, Sheets = StyleMeshData.Sheets, Library = nil, Axes = CFrame.new() }, -- tools/make_style_models.py. Sheets: 텍스처를 들고 있는 네모
+	Style = { File = "FrostStyle", Version = "StyleMark_V13", Mark = "StyleMark_", Data = StyleMeshData.Meshes, Sheets = StyleMeshData.Sheets, Library = nil, Axes = CFrame.new() }, -- tools/make_style_models.py. Sheets: 텍스처를 들고 있는 네모
 }
 
 -- 가져온 모델에서 이름이 같은 MeshPart 를 모두 찾음. 하나라도 없으면(내려받는 중) nil
@@ -83,6 +83,18 @@ end
 local function getPack(name: string): (string, Pack)
 	local id = if PACKS.Item.Data[name] then "Item" elseif PACKS.Style.Data[name] then "Style" else "Gear"
 	return id, PACKS[id]
+end
+
+-- 윗몸과 골반의 모델은 남자용이 따로 있음 ("Puffer_UpperTorso_Main" → "Puffer_UpperTorsoM_Main"). 없으면 그대로
+function GearMeshes.ForGender(name: string, gender: string): string
+	if gender == "M" then
+		local other = string.gsub(name, "Torso_", "TorsoM_")
+		local _, pack = getPack(other)
+		if other ~= name and pack.Data[other] then
+			return other
+		end
+	end
+	return name
 end
 
 -- 이름이 prefix 로 시작하는 모델이 있고, 그 묶음을 가져왔는지
@@ -177,13 +189,13 @@ function GearMeshes.MakeStyle(name: string, setId: string, scale: Vector3): (Mes
 	-- 치마와 그 안의 반바지는 허리를 그대로 두고 길이만 줄임
 	local length, top = 1, 0
 	if StyleCatalog.Skirts[string.match(name, "^(%a+)_") :: string] then
-		if string.find(name, "_LowerTorso_", 1, true) then
+		if string.find(name, "_LowerTorsoM?_") then
 			length, top = StyleCatalog.SkirtLength, StyleCatalog.SkirtTop
 		else
 			length, top = StyleCatalog.ShortsLength, 0.62
 		end
 	end
-	local part, place = GearMeshes.Make(name, scale * Vector3.new(1, length, 1), Color3.new(1, 1, 1), Enum.Material.Fabric) -- 매끈한 재질은 검은 옷이 가죽처럼 번쩍임
+	local part, place = GearMeshes.Make(name, scale * Vector3.new(1, length, 1), Color3.new(1, 1, 1), if string.find(name, "_Head_", 1, true) then Enum.Material.SmoothPlastic else Enum.Material.Fabric) -- 매끈한 재질은 검은 옷이 가죽처럼 번쩍임
 	place = CFrame.new(0, top * (1 - length) * scale.Y, 0) * place
 	local sheet = (PACKS.Style.Library :: any)[string.format("Sheet_%s_%s", setId, string.match(name, "_(%a+)$") :: string)] :: MeshPart
 	part.TextureContent = sheet.TextureContent

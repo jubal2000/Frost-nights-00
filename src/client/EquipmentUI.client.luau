@@ -7,12 +7,14 @@
 --   위의 탭으로 일반 장비와 꾸미기(유료 꾸미기 옷의 전용 칸, StyleTab)를 바꿔 봄. 꾸미기에서는 가방 대신 꾸미기 상점(StyleShop)이 오른쪽에 나옴
 --   열면 가방 창(InventoryUI)도 오른쪽에 함께 나옴
 --   장비 1·2·3 칸의 것은 숫자 키 1·2·3(권총집은 4)으로 손에 들고 내림. 든 칸은 이름 옆에 ✋
+--   꾸미기 탭은 창이 더 높고 캐릭터가 더 크게 나옴. 머리·눈·입을 고르는 동안(속성 StylePick)에는 얼굴을 확대함
 --   가운데에 내 캐릭터, 양옆에 장착 칸 (왼쪽 9개, 오른쪽 9개). 권총 홀스터를 차면 캐릭터 아래에 권총집 칸이 나옴
 
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local StarterGui = game:GetService("StarterGui")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
@@ -27,6 +29,8 @@ local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local SlotMark = require(script.Parent:WaitForChild("SlotMark")) -- 칸의 종류 표시와 등급 배경색
 local StyleTab = require(script.Parent:WaitForChild("StyleTab")) -- 꾸미기 탭의 칸
 local ItemTooltip = require(script.Parent:WaitForChild("ItemTooltip"))
+local AuraView = require(script.Parent:WaitForChild("AuraView"))
+local StyleCatalog = require(ReplicatedStorage:WaitForChild("StyleCatalog"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
 local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
@@ -263,28 +267,73 @@ for index, info in EquipmentSlots do
 	refresh()
 end
 
-StyleTab.Build(styleArea, SIDE_TOP, SIDE_WIDTH + CENTER_WIDTH + 32)
+StyleTab.Build(styleArea)
 
--- 가운데: 내 캐릭터의 지금 모습
+-- 가운데: 내 캐릭터의 지금 모습. 뒤에는 고른 오로라의 빛 (입자는 ViewportFrame 에 나오지 않아서 그림으로)
+local backdrop = Instance.new("Frame")
+backdrop.BackgroundColor3 = SLOT_COLOR
+backdrop.BackgroundTransparency = 0.4
+backdrop.ClipsDescendants = true
+backdrop.Parent = panel
+addCorner(backdrop, 10)
+local drawnAura: string? = nil
+local function refreshAura()
+	local aura = StyleCatalog.GetLook(player).Aura
+	if aura ~= drawnAura then
+		drawnAura = aura
+		for _, child in backdrop:GetChildren() do
+			if not child:IsA("UICorner") then
+				child:Destroy()
+			end
+		end
+		if aura then
+			AuraView.Draw(backdrop, aura)
+		end
+	end
+end
+for _, name in { "Style_Aura", "StyleOn", "TryStyle" } do
+	player:GetAttributeChangedSignal(name):Connect(refreshAura)
+end
+refreshAura()
 local viewport = Instance.new("ViewportFrame")
-viewport.Position = UDim2.fromOffset(SIDE_WIDTH + 32, 52)
-local function fitViewport() -- 권총집 칸이 나오면 그만큼 짧아짐
-	viewport.Size = UDim2.fromOffset(CENTER_WIDTH, if Inventory.HasSlot(player, "Gear4") and normalArea.Visible then CENTER_HEIGHT - SLOT - GAP else CENTER_HEIGHT)
+local function fitViewport() -- 권총집 칸이 나오면 그만큼 짧아지고, 꾸미기 탭에서는 창이 높아져서 더 크게 나옴
+	local size, position = PANEL, Vector2.new(SIDE_WIDTH + 32, 52)
+	local shown = Vector2.new(CENTER_WIDTH, if Inventory.HasSlot(player, "Gear4") then CENTER_HEIGHT - SLOT - GAP else CENTER_HEIGHT)
+	if not normalArea.Visible then
+		size, position, shown = StyleTab.PanelSize, StyleTab.PreviewPosition, StyleTab.PreviewSize
+	end
+	panel.Size = UDim2.fromOffset(size.X, size.Y)
+	viewport.Position = UDim2.fromOffset(position.X, position.Y)
+	viewport.Size = UDim2.fromOffset(shown.X, shown.Y)
+	backdrop.Position, backdrop.Size = viewport.Position, viewport.Size
 end
 player:GetAttributeChangedSignal("Equip_Waist1"):Connect(fitViewport)
 player:GetAttributeChangedSignal("Equip_Waist2"):Connect(fitViewport)
 fitViewport()
-viewport.BackgroundColor3 = SLOT_COLOR
-viewport.BackgroundTransparency = 0.4
+viewport.BackgroundTransparency = 1
 viewport.Ambient = Color3.fromRGB(170, 180, 195)
 viewport.Parent = panel
-addCorner(viewport, 10)
 local camera = Instance.new("Camera")
 camera.FieldOfView = 40
 camera.Parent = viewport
 viewport.CurrentCamera = camera
 
 local preview: Model? = nil
+-- 카메라의 자리: 평소에는 온몸이 창에 꽉 차게, 머리·눈·입을 고르는 동안에는 얼굴 앞. 앞(-Z)에서 바라봄
+local FACE_DISTANCE = { Hair = 4.6, Eyes = 3.2, Mouth = 3.2 }
+local function aimCamera(isSmooth: boolean)
+	local spot = CFrame.lookAt(Vector3.new(0, -0.2, -7.6), Vector3.new(0, -0.6, 0))
+	local distance = FACE_DISTANCE[player:GetAttribute("StylePick") or ""]
+	local head = preview and preview:FindFirstChild("Head")
+	if distance and head and head:IsA("BasePart") then
+		spot = CFrame.lookAt(head.Position - Vector3.new(0, 0, distance), head.Position)
+	end
+	if isSmooth then
+		TweenService:Create(camera, TweenInfo.new(0.25), { CFrame = spot }):Play()
+	else
+		camera.CFrame = spot
+	end
+end
 local function refreshPreview()
 	if preview then
 		preview:Destroy()
@@ -300,21 +349,38 @@ local function refreshPreview()
 		return
 	end
 	for _, item in copy:GetDescendants() do
-		if item:IsA("BaseScript") then
+		if item:IsA("BaseScript") or (item:IsA("Tool") and player:GetAttribute("StylePick")) then -- 얼굴을 볼 때는 손에 든 것이 가리지 않게
 			item:Destroy()
 		end
 	end
 	copy:PivotTo(CFrame.new())
 	copy.Parent = viewport
 	preview = copy
-	camera.CFrame = CFrame.lookAt(Vector3.new(0, 0.3, -9.5), Vector3.new(0, -0.2, 0)) -- 앞(-Z)에서 바라봄
+	aimCamera(false)
 end
+local pickedPart: string? = nil
+player:GetAttributeChangedSignal("StylePick"):Connect(function() -- 고르는 목록을 열고 닫을 때
+	local part = player:GetAttribute("StylePick")
+	if part ~= pickedPart then
+		pickedPart = part
+		if panel.Visible then
+			local from = camera.CFrame
+			refreshPreview()
+			camera.CFrame = from
+			aimCamera(true)
+		end
+	end
+end)
 
 -- 손에 든 것이나 입은 옷(ClothingView 가 붙이는 "Clothes")이 바뀌면 가운데 모습도 다시 그림
 local function watchCharacter(character: Model)
 	local function onChange(child: Instance)
-		if (child:IsA("Tool") or child.Name == "Clothes") and panel.Visible then
+		if not panel.Visible then
+			return
+		elseif child:IsA("Tool") then
 			task.delay(0.2, refreshPreview) -- 손에 붙을 때까지 잠깐 기다림
+		elseif child.Name == "Clothes" and child.Parent then -- 옷은 새로 그리자마자
+			task.defer(refreshPreview)
 		end
 	end
 	character.ChildAdded:Connect(onChange)
@@ -338,14 +404,11 @@ player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 		tab.BackgroundColor3 = if (name == "Style") == styleArea.Visible then TAB_ON else TAB_OFF
 	end
 	fitViewport()
-	if window == "Style" then
-		EquipMenu.Close()
-	end
+	EquipMenu.Close() -- 탭을 바꾸면 열어 둔 메뉴를 닫음
 	if panel.Visible then
 		refreshPreview()
 	else
 		hoveredSlot = nil
-		EquipMenu.Close()
 	end
 	updateTooltip()
 end)
