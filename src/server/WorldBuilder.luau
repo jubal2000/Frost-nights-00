@@ -1009,7 +1009,7 @@ local function decorate(part: Part, kind: string, count: number?)
 	local base = if look and look.IsLying -- 바닥에 닿은 면의 가운데. 눕혀 놓은 파트는 다시 세워서 봄 (모델은 이미 누운 모양)
 		then part.CFrame * CFrame.Angles(math.pi / 2, 0, 0) * CFrame.new(0, -part.Size.Z / 2, 0)
 		else part.CFrame * CFrame.new(0, -part.Size.Y / 2, 0)
-	if ItemModels.Build(ItemLooks.GetShape(kind, count), base, part) or (RESOURCE_DETAILS[kind] or buildSack)(part) then
+	if ItemModels.Build(ItemLooks.GetShape(kind, count), base, part, nil, kind) or (RESOURCE_DETAILS[kind] or buildSack)(part) then
 		part.Transparency = 1
 	end
 end

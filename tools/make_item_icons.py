@@ -3,9 +3,11 @@
 #     1. Blender 로 아이템·장비·옷을 하나씩 그림          → assets/icons/이름.png (256픽셀, 확인용. git 에는 안 올림)
 #     2. 한 장에 64개씩 모음                              → assets/icon_sheets/sheet1.png ... (1024픽셀. 게임은 이것을 씀)
 #     3. Roblox 에 올리고 받은 번호를 적음 (바뀐 장만)    → src/client/IconSheets.luau
+#     4. 올린 그림을 게임(UNIVERSE)에서 쓸 수 있게 권한을 줌 (안 주면 게임에서 불러오지 못함. 한 번 준 권한은 취소할 수 없음)
 #   모델, 색, 아이템 목록이 그대로면 다시 그리지 않음. 다시 그려도 그림이 같으면 전에 받은 번호를 그대로 씀
 # 저절로 올리려면 tools/.roblox_upload.json 을 만듦 (비밀이라 git 에 안 올림. 그룹 게임이면 user_id 대신 group_id)
 #     { "api_key": "...", "user_id": "..." }
+#   키에 필요한 권한: Assets 읽기·쓰기, asset-permissions 쓰기
 #   이 파일이 없으면 올리지 않음. 직접 올렸다면 이미지 번호를 알려 줌: python3 tools/make_item_icons.py --ids 1=번호 2=번호
 # 그 밖의 옵션: --force (그대로여도 다시 그림), --no-upload (그리기만 함)
 # 새 종류의 옷이나 장비를 더하면 아래의 get_icons 와 ItemIcon 의 getPieces 를 함께 확인할 것
@@ -18,6 +20,7 @@ OUT = ROOT + '/src/client/IconSheets.luau'
 KEY = ROOT + '/tools/.roblox_upload.json'
 SHEET, CELL = 1024, 128  # 한 장과 한 칸의 크기 (Roblox 는 1024 보다 큰 이미지를 줄이므로 더 키우지 말 것)
 ROW = SHEET // CELL
+UNIVERSE = 10794393869  # 그림을 쓸 게임의 번호 (Universe ID). 플레이스 번호와 다름
 
 def read(path): return open(ROOT + '/src/' + path + '.luau', encoding='utf-8').read()
 
@@ -48,19 +51,23 @@ def get_icons():
     ONE, ZERO = (1, 1, 1), (0, 0, 0)
 
     items = {}
-    def add(key, shape, tint=None):
+    def add(key, shape, tint=None, paint={}):
         pieces = []
         for n in names(shape):
-            role = n.split('_')[1]; color, material = (granite if shape.startswith('Granite') else colors)[role]
+            role = n.split('_')[1]; color, material = paint.get(role) or (granite if shape.startswith('Granite') else colors)[role]
             pieces.append((n, ONE, tint if tint and role in ('Main', 'Blanket') else color, material, ZERO, False))
         if pieces: items[key] = (view(shape), pieces)
         else: print('[그림] 모델이 없어 건너뜀:', key)
     same = dict(re.findall(r'(\w+) = "(\w+)"', re.search(r'local SAME.*?= \{(.*?)\}', looks, re.S)[1]))
+    # 다른 모델을 색만 바꿔 쓰는 아이템. 앞의 그림들이 밀리지 않게 맨 뒤에 그림
+    recolored = {}
+    for m in re.finditer(r'^\t(\w+) = \{ Shape = "(\w+)", Colors = \{ (.*) \} \},$', looks, re.M):
+        recolored[m[1]] = (m[2], {c[1]: (tuple(int(v) for v in c.group(2, 3, 4)), c[5]) for c in re.finditer(r'(\w+) = look\((\d+), (\d+), (\d+), M\.(\w+)\)', m[3])})
     catalog = read('replicated/ItemCatalog')
     for line in re.findall(r'^\t\{ Id = .*$', catalog, re.M):
         key = re.match(r'\t\{ Id = "(\w+)"', line)[1]; bed = re.search(r'BedTier = (\d)', line)
         if bed: add(key, 'Bed', tiers[int(bed[1]) - 1])
-        elif key not in same: add(key, key)
+        elif key not in same and key not in recolored: add(key, key)
     for key in ('BulletBox', 'Backpack', 'PouchBelt', 'Sled', 'RecipeBook', 'RecipeBottle'): add(key, key)  # 총알 여러 발, 장비 창의 빈칸, 제작 목록, 조리법
     tinted = (const['STEEL'], const['EDGE'], const['BRASS'])
     for kind in re.findall(r'\{ Kind = "(\w+)"', read('replicated/GearCatalog')):
@@ -71,6 +78,7 @@ def get_icons():
                 if tier > 1 and color in tinted: color = tuple(a + (b - a) * 0.55 for a, b in zip(color, tiers[tier - 1]))
                 pieces.append((n, ONE, color, material, ZERO, False))
             items[kind if tier == 1 else kind + str(tier)] = (view(shape), pieces)
+    for key, (shape, paint) in recolored.items(): add(key, shape, None, paint)
 
     # 옷: 표준 몸에 입힌 모습으로 조립. 두께의 배율은 ClothingShapes 의 GetModels, 자리는 ItemIcon 의 REGIONS
     clothes, icon, worn = {}, read('client/ItemIcon'), read('client/ClothingLooks')
@@ -83,7 +91,7 @@ def get_icons():
         for name, color, material in re.findall(r'\{ "(\w+)", "(\w+)"(?:, "(\w+)")? \}', m[5]):
             region = name.split('_')[1]
             if region not in regions: continue
-            size = grow(m[2], 3 if m[3] == '9' else int(m[3])) - (0.03 if m[2] == 'Coat' and 'Arm_' in name else 0); arm = 0.85 if 'Arm' in region else 1
+            size = grow(m[2], 3 if m[3] in '69' else int(m[3])) - (0.03 if m[2] == 'Coat' and 'Arm_' in name else 0); arm = 0.85 if 'Arm' in region else 1
             spot = regions[region]
             for side in (1,) if spot[0] == 0 else (1, -1):
                 pieces.append((name, (size * arm, 1, size * arm), hexed(color), material or 'SmoothPlastic', (spot[0] * side, *spot[1:]), side == -1 and name.startswith('Side')))
@@ -96,6 +104,10 @@ def get_icons():
             key = '%s%d%d' % (kind, i // 3 + 1, i % 3 + 1); add(key, kind, hexed(color)); clothes[key] = items.pop(key)
     for kind, color in re.findall(r'(\w+) = "([0-9A-Fa-f]{6})"', worn[worn.index('ClothingLooks.Handmade'):]):  # 수제 가죽 옷
         add(kind + '90', kind, hexed(color)); clothes[kind + '90'] = items.pop(kind + '90')
+    legends = worn[worn.index('ClothingLooks.Legend'):worn.index('ClothingLooks.Handmade')]
+    for i, line in enumerate(re.findall(r'^\t\w+ = \{ (Main .*) \},$', legends, re.M), 1):  # 특수 가죽 옷
+        for kind, color in re.findall(r'(\w+) = "([0-9A-Fa-f]{6})"', line):
+            if kind in ('Gloves', 'Shoes', 'Socks'): key = '%s6%d' % (kind, i); add(key, kind, hexed(color)); clothes[key] = items.pop(key)
     return items, clothes
 
 def get_inputs():
@@ -223,11 +235,11 @@ return {
 ''' % (CELL, ', '.join(map(str, ids)), ''.join('\t\t%s = { %d, %d, %d },\n' % (k, *v) for k, v in state['Places'].items()))
     with open(OUT, 'w', encoding='utf-8') as f: f.write(text)
 
-def call(request):
+def call(request, hint403='키에 Assets 읽기·쓰기 권한이 없거나 user_id/group_id 가 다름'):
     try:
         with urllib.request.urlopen(request, timeout=60) as r: return json.load(r)
     except urllib.error.HTTPError as e:
-        hint = {401: ' (API 키가 틀렸거나 만료됨)', 403: ' (키에 Assets 읽기·쓰기 권한이 없거나 user_id/group_id 가 다름)'}.get(e.code, '')
+        hint = {401: ' (API 키가 틀렸거나 만료됨)', 403: ' (%s)' % hint403}.get(e.code, '')
         sys.exit('[그림] Roblox 가 거절함 %d%s: %s' % (e.code, hint, e.read().decode('utf-8', 'replace')[:300]))
     except urllib.error.URLError as e: sys.exit('[그림] Roblox 에 연결하지 못함: %s' % e.reason)
 
@@ -245,6 +257,13 @@ def upload(path, number, config):  # 돌려주는 값: 이미지 번호
     if 'assetId' not in result.get('response', {}): sys.exit('[그림] 올리지 못함: %s' % json.dumps(result, ensure_ascii=False)[:300])
     print('[그림] %d번째 장을 올림 → %s (검수: %s)' % (number, result['response']['assetId'], result['response'].get('moderationResult', {}).get('moderationState', '?')))
     return int(result['response']['assetId'])
+
+def grant(ids, config):  # 그림을 게임에서 쓸 수 있게 함. 돌려주는 값: 권한을 준 번호들
+    body = json.dumps({'subjectType': 'Universe', 'subjectId': str(UNIVERSE), 'action': 'Use', 'requests': [{'assetId': i} for i in ids]}).encode()
+    result = call(urllib.request.Request('https://apis.roblox.com/asset-permissions-api/v1/assets/permissions', body,
+        {'x-api-key': config['api_key'], 'Content-Type': 'application/json'}, method='PATCH'), '키에 asset-permissions 쓰기 권한이 없음')
+    for error in result.get('errors') or []: print('[그림] 권한을 주지 못함: %s (%s)' % (error.get('assetId'), error.get('code')))
+    return [i for i in result.get('successAssetIds') or [] if i in ids]
 
 def main(args):
     if not (os.path.exists(STATE) and get_sheets()) or load_state()['Input'] != get_inputs() or '--force' in args:
@@ -266,6 +285,15 @@ def main(args):
         for number, path, code in waiting:
             state['Ids'][code] = upload(path, number, config); save_state(state); write_luau(state)
         waiting = []
+    ids = [state['Ids'][code] for _, code in sheets if state['Ids'].get(code)]
+    granted = state.setdefault('Granted', {}).setdefault(str(UNIVERSE), [])  # 게임마다 권한을 준 번호
+    missing = [i for i in ids if i not in granted]
+    if missing and '--no-upload' not in args and os.path.exists(KEY):
+        done = grant(missing, json.load(open(KEY, encoding='utf-8')))
+        granted += done; save_state(state)
+        print('[그림] 게임 %d 에서 쓸 수 있게 권한을 줌: %d장' % (UNIVERSE, len(done)))
+        missing = [i for i in missing if i not in done]
+    if missing: print('[그림] 게임 권한이 없는 그림: %s (다시 실행하거나 Creator Dashboard 에서 직접 줌)' % ', '.join(map(str, missing)))
     print('[그림] 아이템 %d개, %d장.' % (len(state['Places']), len(sheets)), '모두 적용됨' if not waiting else '아직 올리지 않은 장: %s (그동안은 3D 모델로 보임)' % ', '.join(str(w[0]) for w in waiting))
 
 if __name__ == '__main__':

@@ -236,7 +236,7 @@ end
 local function pickClothes(slotId: string): string?
 	local choices = {}
 	for id, item in Inventory.Items do
-		if item.Tier == Config.SuitcaseTier and not item.IsGear and not item.Quality and item.Slots and table.find(item.Slots, slotId) then
+		if item.Tier == Config.SuitcaseTier and not item.IsGear and not item.Quality and not item.LegendHide and item.Slots and table.find(item.Slots, slotId) then
 			table.insert(choices, id)
 		end
 	end

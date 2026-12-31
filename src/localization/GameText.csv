@@ -58,9 +58,11 @@ Bag (B)"
 ,🛠️ 제작,,,🛠️ Craft
 ,🧵 재봉,,,🧵 Sewing
 ,🍲 요리,,,🍲 Cooking
+,🛏️ 마지막으로 잔 곳에서 깨어나는 중,,,🛏️ Waking up where you last slept
 ,만들기,,,Make
 ,수선,,,Repair
 ,🔒 제작기술 레벨이 더 필요해요,,,🔒 Needs a higher Crafting level
+,🔒 재봉기술 레벨이 더 필요해요,,,🔒 Needs a higher Sewing level
 ,나무 건축,,,Wood
 ,돌 건축,,,Stone
 ,화강암 건축,,,Granite
@@ -1000,6 +1002,94 @@ From your next game, you can skip the tutorial by pressing 'Start Now' on the pa
 ,🥾 극지 방풍 부츠,,,🥾 Polar Windproof Boots
 ,극지 탐사 부츠,,,Polar Explorer Boots
 ,🥾 극지 탐사 부츠,,,🥾 Polar Explorer Boots
+,예티 가죽 방한모,,,Yeti Hide Hat
+,🧢 예티 가죽 방한모,,,🧢 Yeti Hide Hat
+,예티 가죽 마스크,,,Yeti Hide Mask
+,🥽 예티 가죽 마스크,,,🥽 Yeti Hide Mask
+,예티 가죽 목도리,,,Yeti Hide Scarf
+,🧣 예티 가죽 목도리,,,🧣 Yeti Hide Scarf
+,예티 가죽 외투,,,Yeti Hide Coat
+,🧥 예티 가죽 외투,,,🧥 Yeti Hide Coat
+,예티 가죽 점퍼,,,Yeti Hide Jacket
+,🦺 예티 가죽 점퍼,,,🦺 Yeti Hide Jacket
+,예티 가죽 셔츠,,,Yeti Hide Shirt
+,👔 예티 가죽 셔츠,,,👔 Yeti Hide Shirt
+,예티 가죽 장갑,,,Yeti Hide Gloves
+,🧤 예티 가죽 장갑,,,🧤 Yeti Hide Gloves
+,예티 가죽 덧바지,,,Yeti Hide Overpants
+,👖 예티 가죽 덧바지,,,👖 Yeti Hide Overpants
+,예티 가죽 바지,,,Yeti Hide Pants
+,👖 예티 가죽 바지,,,👖 Yeti Hide Pants
+,예티 가죽 양말,,,Yeti Hide Socks
+,🧦 예티 가죽 양말,,,🧦 Yeti Hide Socks
+,예티 가죽 부츠,,,Yeti Hide Boots
+,🥾 예티 가죽 부츠,,,🥾 Yeti Hide Boots
+,백곰 가죽 방한모,,,Polar Bear Hide Hat
+,🧢 백곰 가죽 방한모,,,🧢 Polar Bear Hide Hat
+,백곰 가죽 마스크,,,Polar Bear Hide Mask
+,🥽 백곰 가죽 마스크,,,🥽 Polar Bear Hide Mask
+,백곰 가죽 목도리,,,Polar Bear Hide Scarf
+,🧣 백곰 가죽 목도리,,,🧣 Polar Bear Hide Scarf
+,백곰 가죽 외투,,,Polar Bear Hide Coat
+,🧥 백곰 가죽 외투,,,🧥 Polar Bear Hide Coat
+,백곰 가죽 점퍼,,,Polar Bear Hide Jacket
+,🦺 백곰 가죽 점퍼,,,🦺 Polar Bear Hide Jacket
+,백곰 가죽 셔츠,,,Polar Bear Hide Shirt
+,👔 백곰 가죽 셔츠,,,👔 Polar Bear Hide Shirt
+,백곰 가죽 장갑,,,Polar Bear Hide Gloves
+,🧤 백곰 가죽 장갑,,,🧤 Polar Bear Hide Gloves
+,백곰 가죽 덧바지,,,Polar Bear Hide Overpants
+,👖 백곰 가죽 덧바지,,,👖 Polar Bear Hide Overpants
+,백곰 가죽 바지,,,Polar Bear Hide Pants
+,👖 백곰 가죽 바지,,,👖 Polar Bear Hide Pants
+,백곰 가죽 양말,,,Polar Bear Hide Socks
+,🧦 백곰 가죽 양말,,,🧦 Polar Bear Hide Socks
+,백곰 가죽 부츠,,,Polar Bear Hide Boots
+,🥾 백곰 가죽 부츠,,,🥾 Polar Bear Hide Boots
+,무지개 늑대 가죽 방한모,,,Rainbow Wolf Hide Hat
+,🧢 무지개 늑대 가죽 방한모,,,🧢 Rainbow Wolf Hide Hat
+,무지개 늑대 가죽 마스크,,,Rainbow Wolf Hide Mask
+,🥽 무지개 늑대 가죽 마스크,,,🥽 Rainbow Wolf Hide Mask
+,무지개 늑대 가죽 목도리,,,Rainbow Wolf Hide Scarf
+,🧣 무지개 늑대 가죽 목도리,,,🧣 Rainbow Wolf Hide Scarf
+,무지개 늑대 가죽 외투,,,Rainbow Wolf Hide Coat
+,🧥 무지개 늑대 가죽 외투,,,🧥 Rainbow Wolf Hide Coat
+,무지개 늑대 가죽 점퍼,,,Rainbow Wolf Hide Jacket
+,🦺 무지개 늑대 가죽 점퍼,,,🦺 Rainbow Wolf Hide Jacket
+,무지개 늑대 가죽 셔츠,,,Rainbow Wolf Hide Shirt
+,👔 무지개 늑대 가죽 셔츠,,,👔 Rainbow Wolf Hide Shirt
+,무지개 늑대 가죽 장갑,,,Rainbow Wolf Hide Gloves
+,🧤 무지개 늑대 가죽 장갑,,,🧤 Rainbow Wolf Hide Gloves
+,무지개 늑대 가죽 덧바지,,,Rainbow Wolf Hide Overpants
+,👖 무지개 늑대 가죽 덧바지,,,👖 Rainbow Wolf Hide Overpants
+,무지개 늑대 가죽 바지,,,Rainbow Wolf Hide Pants
+,👖 무지개 늑대 가죽 바지,,,👖 Rainbow Wolf Hide Pants
+,무지개 늑대 가죽 양말,,,Rainbow Wolf Hide Socks
+,🧦 무지개 늑대 가죽 양말,,,🧦 Rainbow Wolf Hide Socks
+,무지개 늑대 가죽 부츠,,,Rainbow Wolf Hide Boots
+,🥾 무지개 늑대 가죽 부츠,,,🥾 Rainbow Wolf Hide Boots
+,루돌프 가죽 방한모,,,Red-Nosed Reindeer Hide Hat
+,🧢 루돌프 가죽 방한모,,,🧢 Red-Nosed Reindeer Hide Hat
+,루돌프 가죽 마스크,,,Red-Nosed Reindeer Hide Mask
+,🥽 루돌프 가죽 마스크,,,🥽 Red-Nosed Reindeer Hide Mask
+,루돌프 가죽 목도리,,,Red-Nosed Reindeer Hide Scarf
+,🧣 루돌프 가죽 목도리,,,🧣 Red-Nosed Reindeer Hide Scarf
+,루돌프 가죽 외투,,,Red-Nosed Reindeer Hide Coat
+,🧥 루돌프 가죽 외투,,,🧥 Red-Nosed Reindeer Hide Coat
+,루돌프 가죽 점퍼,,,Red-Nosed Reindeer Hide Jacket
+,🦺 루돌프 가죽 점퍼,,,🦺 Red-Nosed Reindeer Hide Jacket
+,루돌프 가죽 셔츠,,,Red-Nosed Reindeer Hide Shirt
+,👔 루돌프 가죽 셔츠,,,👔 Red-Nosed Reindeer Hide Shirt
+,루돌프 가죽 장갑,,,Red-Nosed Reindeer Hide Gloves
+,🧤 루돌프 가죽 장갑,,,🧤 Red-Nosed Reindeer Hide Gloves
+,루돌프 가죽 덧바지,,,Red-Nosed Reindeer Hide Overpants
+,👖 루돌프 가죽 덧바지,,,👖 Red-Nosed Reindeer Hide Overpants
+,루돌프 가죽 바지,,,Red-Nosed Reindeer Hide Pants
+,👖 루돌프 가죽 바지,,,👖 Red-Nosed Reindeer Hide Pants
+,루돌프 가죽 양말,,,Red-Nosed Reindeer Hide Socks
+,🧦 루돌프 가죽 양말,,,🧦 Red-Nosed Reindeer Hide Socks
+,루돌프 가죽 부츠,,,Red-Nosed Reindeer Hide Boots
+,🥾 루돌프 가죽 부츠,,,🥾 Red-Nosed Reindeer Hide Boots
 ,나무토막,,,Wood
 ,🪵 나무토막,,,🪵 Wood
 ,석탄,,,Coal
@@ -1206,6 +1296,14 @@ From your next game, you can skip the tutorial by pressing 'Start Now' on the pa
 ,🪢 건조한 힘줄끈,,,🪢 Dried Sinew Cord
 ,말린 가죽,,,Dried Hide
 ,🟤 말린 가죽,,,🟤 Dried Hide
+,예티 가죽,,,Yeti Hide
+,❄️ 예티 가죽,,,❄️ Yeti Hide
+,백곰 가죽,,,Polar Bear Hide
+,🐻‍❄️ 백곰 가죽,,,🐻‍❄️ Polar Bear Hide
+,무지개 늑대 가죽,,,Rainbow Wolf Hide
+,🌈 무지개 늑대 가죽,,,🌈 Rainbow Wolf Hide
+,루돌프 가죽,,,Red-Nosed Reindeer Hide
+,🦌 루돌프 가죽,,,🦌 Red-Nosed Reindeer Hide
 ,깃털,,,Feather
 ,🪶 깃털,,,🪶 Feather
 ,성냥,,,Matches

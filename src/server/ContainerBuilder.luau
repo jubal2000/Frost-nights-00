@@ -234,15 +234,15 @@ local function buildFishedChest(frame: CFrame, model: Model)
 	shrinkChest(frame, model)
 end
 
--- 화려한 상자: 보랏빛 나무에 금장식과 보석. 은은하게 빛나고 반짝임
-local function buildFancyChest(frame: CFrame, model: Model)
+-- 금장식과 보석이 달리고 은은하게 빛나며 반짝이는 상자. body, lid: 몸통과 뚜껑의 색
+local function buildShinyChest(frame: CFrame, model: Model, body: Color3, lid: Color3, glow: Color3)
 	buildChest(frame, model)
 	for _, part in model:GetDescendants() do
 		if part:IsA("BasePart") then
 			if part.Material == Enum.Material.Metal or part.Material == Enum.Material.Fabric then
 				part.Color, part.Material = Color3.fromRGB(255, 200, 60), Enum.Material.Metal
 			else
-				part.Color = if part.Name == "Moving" then Color3.fromRGB(112, 44, 150) else Color3.fromRGB(134, 58, 176)
+				part.Color = if part.Name == "Moving" then lid else body
 			end
 		end
 	end
@@ -253,11 +253,11 @@ local function buildFancyChest(frame: CFrame, model: Model)
 	shrinkChest(frame, model)
 	local base = model:FindFirstChild("Bottom") :: BasePart
 	local light = Instance.new("PointLight")
-	light.Color, light.Range, light.Brightness = Color3.fromRGB(255, 214, 120), 10, 1.5
+	light.Color, light.Range, light.Brightness = glow, 10, 1.5
 	light.Parent = base
 	local sparkles = Instance.new("ParticleEmitter")
 	sparkles.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	sparkles.Color = ColorSequence.new(Color3.fromRGB(255, 226, 130))
+	sparkles.Color = ColorSequence.new(glow)
 	sparkles.LightEmission = 1
 	sparkles.Size = NumberSequence.new(0.25, 0)
 	sparkles.Lifetime = NumberRange.new(0.8, 1.4)
@@ -265,6 +265,16 @@ local function buildFancyChest(frame: CFrame, model: Model)
 	sparkles.SpreadAngle = Vector2.new(60, 60)
 	sparkles.Rate = 10
 	sparkles.Parent = base
+end
+
+-- 화려한 상자: 보랏빛
+local function buildFancyChest(frame: CFrame, model: Model)
+	buildShinyChest(frame, model, Color3.fromRGB(134, 58, 176), Color3.fromRGB(112, 44, 150), Color3.fromRGB(255, 220, 125))
+end
+
+-- 전설의 상자: 얼음처럼 푸른빛
+local function buildLegendChest(frame: CFrame, model: Model)
+	buildShinyChest(frame, model, Color3.fromRGB(52, 128, 190), Color3.fromRGB(34, 92, 156), Color3.fromRGB(150, 230, 255))
 end
 
 -- 썰매: 휘어 올라간 날 두 개 위에 널빤지. 앞쪽(-Z)에 밧줄을 묶음. Base 는 다른 파트를 붙이는 기준 (SledService)
@@ -312,7 +322,7 @@ local function buildDryingRack(frame: CFrame, model: Model)
 	end
 end
 
-local BUILDERS = { DryingRack = buildDryingRack, Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, FishedChest = buildFishedChest, FancyChest = buildFancyChest, Suitcase = buildSuitcase, MySuitcase = buildSuitcase, Sled = buildSled }
+local BUILDERS = { DryingRack = buildDryingRack, Cabinet = buildCabinet, Drawers = buildDrawers, Chest = buildChest, SharedChest = buildSharedChest, FishedChest = buildFishedChest, FancyChest = buildFancyChest, LegendChest = buildLegendChest, Suitcase = buildSuitcase, MySuitcase = buildSuitcase, Sled = buildSled }
 ContainerBuilder.Builders = BUILDERS :: { [string]: (CFrame, Model) -> () } -- 야외 보관함은 FacilityService 가 여기에 더함
 
 -- "열기" 프롬프트를 part 에 붙임. action: 열기 대신 쓸 말 (잡은 동물은 "확인")

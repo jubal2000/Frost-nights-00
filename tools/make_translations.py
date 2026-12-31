@@ -43,7 +43,7 @@ NAMES = {
     "조리법: 사냥꾼 전골": "Recipe: Hunter's Hot Pot", "조리법: 버섯 크림수프": "Recipe: Cream of Mushroom Soup", "조리법: 치즈 감자볶음": "Recipe: Cheesy Fried Potatoes", "조리법: 베리 소스 스테이크": "Recipe: Berry Sauce Steak", "조리법: 산삼 고기탕": "Recipe: Wild Ginseng Meat Soup", "조리법: 옥수수 차우더": "Recipe: Corn Chowder", "조리법: 해물탕": "Recipe: Seafood Hot Pot", "조리법: 새우 볶음": "Recipe: Shrimp Stir-Fry", "조리법: 다랑어 조림": "Recipe: Braised Tuna", "조리법: 방어 버섯볶음": "Recipe: Yellowtail & Mushroom Stir-Fry", "조리법: 장어 양념볶음": "Recipe: Spicy Stir-Fried Eel", "조리법: 청새치 만찬": "Recipe: Marlin Feast",
     "냄비": "Cooking Pot", "지혈초": "Yarrow", "질긴 덩굴": "Tough Vine", "송진": "Resin", "산삼": "Wild Ginseng", "쑥": "Mugwort", "어성초": "Fishwort", "접골초": "Comfrey", "괴혈초": "Scurvy Grass", "비타민캡슐": "Vitamin Capsule", "작은 가방": "Small Pouch", "권총 홀스터": "Pistol Holster", "권총집": "Holster", "약초 붕대": "Herbal Bandage", "덩굴 부목": "Vine Splint",
     "식용버섯": "Edible Mushroom", "버섯볶음": "Mushroom Stir-Fry", "후라이팬": "Frying Pan", "바느질도구": "Sewing Kit",
-    "베리": "Berries", "가죽": "Hide", "깃털": "Feather", "힘줄": "Sinew", "건조한 힘줄끈": "Dried Sinew Cord", "말린 가죽": "Dried Hide", "말린 고기": "Dried Meat", "말린 생선": "Dried Fish", "가죽 가방": "Leather Backpack", "식중독": "Food Poisoning",
+    "베리": "Berries", "가죽": "Hide", "예티 가죽": "Yeti Hide", "백곰 가죽": "Polar Bear Hide", "무지개 늑대 가죽": "Rainbow Wolf Hide", "루돌프 가죽": "Red-Nosed Reindeer Hide", "깃털": "Feather", "힘줄": "Sinew", "건조한 힘줄끈": "Dried Sinew Cord", "말린 가죽": "Dried Hide", "말린 고기": "Dried Meat", "말린 생선": "Dried Fish", "가죽 가방": "Leather Backpack", "식중독": "Food Poisoning",
     "수제 가죽 장갑": "Handmade Leather Gloves", "수제 가죽 모자": "Handmade Leather Hat", "수제 가죽 신발": "Handmade Leather Boots", "수제 가죽 바지": "Handmade Leather Pants", "수제 가죽 외투": "Handmade Leather Coat", "건조대": "Drying Rack", "성냥": "Matches", "천": "Cloth", "붕대": "Bandage", "부목": "Splint",
     "소독약": "Disinfectant", "구급상자": "First Aid Kit", "피로회복제": "Energy Tonic", "소독이끼": "Healing Moss", "항생제": "Antibiotics", "항생버섯": "Healing Mushroom",
     "고철": "Scrap Metal", "화살": "Arrow", "부러진 화살": "Broken Arrow", "탄약": "Ammo",
@@ -60,7 +60,7 @@ NAMES = {
     # 가구와 보관함
     "창문": "Window", "테이블": "Table", "의자": "Chair", "침대": "Bed", "솜 침대": "Padded Bed", "양털 침대": "Wool Bed", "모피 침대": "Fur Bed", "극지 침대": "Polar Bed", "캐비닛": "Cabinet", "서랍장": "Drawers", "상자": "Chest",
     "야외 보관함": "Outdoor Storage", "공구 창고": "Tool Shed", "장작더미": "Woodpile", "우체통": "Mailbox", "쓰레기통": "Trash Can", "드럼통": "Barrel", "개집": "Doghouse",
-    "여행가방": "Suitcase", "내 여행가방": "My Suitcase", "썰매": "Sled", "공용상자": "Shared Chest", "건져 올린 상자": "Salvaged Chest", "화려한 상자": "Fancy Chest",
+    "여행가방": "Suitcase", "내 여행가방": "My Suitcase", "썰매": "Sled", "공용상자": "Shared Chest", "건져 올린 상자": "Salvaged Chest", "화려한 상자": "Fancy Chest", "전설의 상자": "Legendary Chest",
     # 장비
     "소총": "Rifle", "권총": "Pistol", "활": "Bow", "도끼": "Axe", "곡괭이": "Pickaxe", "서바이벌 나이프": "Survival Knife",
     "망치": "Hammer", "횃불": "Torch", "낚싯대": "Fishing Rod",
@@ -73,11 +73,13 @@ NAMES = {
     "겉 바지": "Overpants", "바지": "Pants", "장비 1": "Gear 1", "장비 2": "Gear 2", "장비 3": "Gear 3", "등": "Back",
     "허리 1": "Waist 1", "허리 2": "Waist 2", "양말 1": "Socks 1", "양말 2": "Socks 2", "신발": "Shoes",
     # 동물
-    "꿩": "Pheasant", "토끼": "Rabbit", "사슴": "Deer", "순록": "Reindeer", "늑대": "Wolf", "곰": "Bear",
+    "꿩": "Pheasant", "토끼": "Rabbit", "사슴": "Deer", "순록": "Reindeer", "늑대": "Wolf", "곰": "Bear", "거대 예티": "Giant Yeti", "거대 백곰": "Giant Polar Bear", "무지개 늑대": "Rainbow Wolf", "루돌프": "Red-Nosed Reindeer",
     # 디버프
     "심각한 상처": "Severe Wound", "상처 감염": "Wound Infection", "감염": "Infection", "괴혈병": "Scurvy", "괴혈병 위험": "Scurvy Risk", "출혈": "Bleeding", "골절": "Fracture",
 }
 
+# 특수 가죽 옷의 종류 (앞에 가죽의 이름이 붙음)
+LEGEND_PARTS = {"Hat": "Hat", "Face": "Mask", "Neck": "Scarf", "Coat": "Coat", "Jumper": "Jacket", "Shirt": "Shirt", "Gloves": "Gloves", "OuterPants": "Overpants", "Pants": "Pants", "Socks": "Socks", "Shoes": "Boots"}
 # 옷 165종: ClothingCatalog 와 같은 순서 (종류마다 1~5등급, 등급마다 3종)
 CLOTHES = """
 Worn Knit Hat|Thin Hood Cap|Faded Work Cap|Thick Beanie|Earflap Hat|Canvas Hat|Wool Hat|Windproof Hood|Leather Winter Hat|Fur Winter Hat|Alpine Wind Hat|Reinforced Winter Hat|Polar Fur Hat|Polar Windproof Hood|Polar Explorer Hat
@@ -119,7 +121,7 @@ MENUS = {
     "🏗️\n건설": "🏗️\nBuild", "🏗️\n건설 (X)": "🏗️\nBuild (X)", "🛠️\n제작": "🛠️\nCraft", "🎒\n가방": "🎒\nBag", "🎒\n가방 (B)": "🎒\nBag (B)",
     "장비": "Gear", "비어 있음": "Empty", "바꾸기 (테스트용)": "Swap (test)", "⭐ 스킬": "⭐ Skills", "🛠️ 제작": "🛠️ Craft", "🧵 재봉": "🧵 Sewing", "🍲 요리": "🍲 Cooking",
     # 스킬·제작
-    "만들기": "Make", "수선": "Repair", "🔒 제작기술 레벨이 더 필요해요": "🔒 Needs a higher Crafting level",
+    "🛏️ 마지막으로 잔 곳에서 깨어나는 중": "🛏️ Waking up where you last slept", "만들기": "Make", "수선": "Repair", "🔒 제작기술 레벨이 더 필요해요": "🔒 Needs a higher Crafting level", "🔒 재봉기술 레벨이 더 필요해요": "🔒 Needs a higher Sewing level",
     # 건축
     "나무 건축": "Wood", "돌 건축": "Stone", "화강암 건축": "Granite", "뒤로": "Back", "철거": "Remove", "돌리기": "Rotate",
     "돌리기 (R)": "Rotate (R)", "끝내기": "Done", "끝내기 (X)": "Done (X)", "🔨 하기": "🔨 Do It", "✖ 취소": "✖ Cancel",
@@ -617,6 +619,17 @@ if len(korean) != len(english):
     sys.exit(f"옷 이름의 개수가 다릅니다: 한국어 {len(korean)}, 영어 {len(english)}")
 items = [(icon, name) for icon, name in zip(icons, korean)]
 NAMES.update(zip(korean, english))
+
+# 전설의 동물의 특수 가죽 옷: 가죽마다 모든 종류
+legend_icons = dict(re.findall(r'Id = "(\w+)", Volume = .*?Icon = "([^"]+)"', catalog))
+part_names = dict(re.findall(r'(\w+) = "([^"]+)"', re.search(r"local LEGEND_NAMES = \{(.*?)\n\}", catalog, re.S).group(1)))
+if set(part_names) != set(LEGEND_PARTS):
+    sys.exit("특수 가죽 옷의 종류가 다릅니다: LEGEND_PARTS 를 확인하세요")
+for hide in re.findall(r'\{ Hide = "\w+", Name = "([^"]+)"', catalog):
+    for kind, part in part_names.items():
+        name = hide + " " + part
+        NAMES[name] = translate(hide) + " " + LEGEND_PARTS[kind]
+        items.append((legend_icons[kind], name))
 
 # 아이템과 장비: 이름만 나오는 칸과, 아이콘이 붙는 정보 창 제목
 items += [(icon, name) for name, icon in re.findall(r'\{ Id = "\w+", Name = "([^"]+)",.*?Icon = "([^"]+)"', read("replicated/ItemCatalog.luau"))]

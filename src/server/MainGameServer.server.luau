@@ -3,13 +3,14 @@
 --
 -- Frost Nights 서버 메인 로직
 --   낮: 설원에서 나무토막과 식량을 모음 / 밤: 난로나 직접 피운 불의 열기에 의지해 버팀. 밤이 지날수록 더 추워짐
---   HP가 0이 되면 기절 → 정해진 시간 안에 동료가 심폐소생술을 하면 살아남. 전원이 기절하면 그 판은 끝
+--   HP가 0이 되면 기절 → 정해진 시간 안에 동료가 심폐소생술을 하면 살아남. 못 받거나 전원이 기절하면 가방을 잃고 마지막으로 잔 곳에서 깨어남 (Knockout.WakeAtBed)
 --
 -- 상태 공개 (클라이언트는 읽기만 함)
 --   플레이어 속성: HP, HPDraining(줄고 있는지), Warmth, Hunger, Starving(배고픔 상태인지), HungerLoss(배고파서 초당 줄어드는 HP, 아니면 0), Downed(기절), DownUntil(심폐소생술을 할 수 있는 마지막 서버 시각, 늦었거나 깨어 있으면 0), Heated, Sheltered, Indoors(직접 지은 막힌 방, 컨테이너, 온전한 집 안),
 --                 WarmthChange(체온이 초당 변하는 양), FeelsLike(옷의 방한과 방풍까지 적용한 체감온도. 0보다 낮으면 체온이 줄어듦), ColdLimit(옷으로 버틸 수 있는 온도),
 --                 HouseWarmth(집 안이라서 오른 온도, 밖이면 0), BedWarmth(누운 침대 덕분에 오른 온도, 아니면 0), BodyHeat(곁의 동료 수),
 --                 Stamina(기력), StaminaSlow(지쳐서 느려진 정도 %), Resting(쉬는 중이면 "Bed", "Chair", "Fire", 아니면 ""),
+--                 SleepSpot(마지막으로 누운 침대 옆의 자리 CFrame, 누운 적이 없으면 nil),
 --                 Damp(온천에서 옷이 젖은 정도 0~100), SpringDizzy(온천에 오래 있어서 어지러운지),
 --                 Editing(맵 에디터를 쓰는 중. 그동안 춥거나 배고프지 않고 동물이 덤비지 않음),
 --                 Fracture(골절), Bleeding(출혈), InfectedUntil(상처 감염이 심각한 상처가 되는 서버 시각, 아니면 0), SevereWound(심각한 상처), Parasite(날것을 먹고 걸린 감염), FoodPoisonUntil(식중독이 낫는 서버 시각, 아니면 0. SpoilService),
@@ -265,6 +266,52 @@ function revive(rescuer: Player, player: Player)
 	notify(nil, string.format("💞 %s님이 심폐소생술로 %s님을 살렸어요!", rescuer.DisplayName, player.DisplayName), "#86EFAC")
 end
 
+-- 살려 주는 사람 없이 시간이 다 됐을 때: 마지막으로 누운 침대 옆에서 깨어나고, 장착한 것 말고 가방에 든 것을 모두 잃음
+local waking: { [Player]: boolean } = {} -- 깨어날 곳의 땅을 내려받는 중인 사람
+local function wakeAtBed(player: Player)
+	if waking[player] then
+		return
+	end
+	waking[player] = true
+	local slept = player:GetAttribute("SleepSpot") :: CFrame?
+	local spot = slept or WorldBuilder.GetStart() + Vector3.new(0, 3, 0)
+	pcall(player.RequestStreamAroundAsync, player, spot.Position, 5) -- 땅이 없어서 떨어지지 않게 (스트리밍)
+	waking[player] = nil
+	local character = player.Character
+	if not player.Parent or not character or not getBody(player) or not player:GetAttribute("Downed") or phase == "Over" then
+		return -- 기다리는 사이에 나갔거나 새 판이 시작됨. 캐릭터만 없으면 다음 계산 때 다시 함
+	end
+	local ignored: { Instance } = {}
+	for _, other in Players:GetPlayers() do
+		if other.Character then
+			table.insert(ignored, other.Character)
+		end
+	end
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.FilterDescendantsInstances = ignored
+	params.RespectCanCollide = true
+	local hit = workspace:Raycast(spot.Position, Vector3.new(0, -100, 0), params) -- 그사이 집이 철거됐으면 그 아래의 땅
+	local floor = if hit then hit.Position.Y else spot.Position.Y - 3
+
+	local keepsBag = (player:GetAttribute("TutorialMission") or 0) > 0 -- 임무 중에는 임무의 도구를 잃으면 이어서 할 수 없음
+	if not keepsBag then
+		for slot = 1, Inventory.GetCapacity(player) do
+			Inventory.Write(player, slot, "", 0)
+		end
+	end
+	local Wake = GameConfig.Knockout.Wake
+	player:SetAttribute("HP", Wake.Health)
+	player:SetAttribute("Warmth", math.max(player:GetAttribute("Warmth") or 0, Wake.MinWarmth))
+	player:SetAttribute("Hunger", math.max(player:GetAttribute("Hunger") or 0, Wake.MinHunger))
+	StaminaService.Restore(player, math.max(0, Wake.MinStamina - (player:GetAttribute("Stamina") or 0)))
+	clearInjuries(player)
+	setDowned(player, false)
+	character:PivotTo(CFrame.new(spot.Position.X, floor + 4, spot.Position.Z) * spot.Rotation) -- 바닥에 끼지 않게 조금 위에
+	notify(player, (if slept then "🛏️ 마지막으로 잔 곳에서 깨어났어요." else "✈️ 침대에 누운 적이 없어서 시작한 곳에서 깨어났어요.")
+		.. (if keepsBag then "" else " 가방에 있던 것은 모두 잃었어요."), "#FDE68A")
+end
+
 -- =========================================================================
 -- 자원
 -- =========================================================================
@@ -447,7 +494,7 @@ local carcasses: { [Model]: boolean } = {} -- 잡은 동물과 낚시로 건진 
 -- 등급 → 그 등급의 옷 Id 목록
 local clothesByTier: { { string } } = {}
 for id, item in Inventory.Items do
-	if item.Tier and not item.IsGear and not item.Quality then -- 수제 옷(Quality)은 만들어서만 얻음
+	if item.Tier and not item.IsGear and not item.Quality and not item.LegendHide then -- 수제 옷(Quality)과 특수 가죽 옷(LegendHide)은 만들어서만 얻음
 		clothesByTier[item.Tier] = clothesByTier[item.Tier] or {}
 		table.insert(clothesByTier[item.Tier], id)
 	end
@@ -729,9 +776,12 @@ end
 
 BuildService.SetChestHandler(onOpenContainer)
 
+-- 전설의 상자에서 한 사람에게 보이는 몫 → 주인의 UserId (만드는 것은 아래의 dropLegendChest)
+local legendLoot: { [Instance]: number } = {}
+
 -- 진짜 수납 가구이고 가까이 있는지 (클라이언트가 보낸 값이라 모두 확인)
 local function canUseContainer(player: Player, container: any): boolean
-	if typeof(container) ~= "Instance" or not (containers[container] or carcasses[container] or BuildService.IsChest(container) or SledService.IsSled(container)) or TutorialService.GetLock(player, container) then
+	if typeof(container) ~= "Instance" or not (containers[container] or carcasses[container] or legendLoot[container] == player.UserId or BuildService.IsChest(container) or SledService.IsSled(container)) or TutorialService.GetLock(player, container) then
 		return false
 	end
 	local root = getBody(player)
@@ -969,6 +1019,79 @@ local function giveFishedChest(player: Player, kind: string)
 	notify(player, if isFancy then "✨ 화려한 상자를 건져 올렸어요! 옆에 놓인 상자를 열어 보세요." else "🧰 묵직한 상자를 건져 올렸어요! 옆에 놓인 상자를 열어 보세요.", "#FDE047")
 end
 
+-- 전설의 동물이 떨어뜨리는 상자: 섬에는 하나만 보이지만 내용물은 사람마다 따로 있어서 각자 한 번씩 꺼냄
+--   사람마다의 몫은 처음 열 때 뽑아 ReplicatedStorage 의 LegendLoot 에 보이지 않는 모델로 둠 (칸은 Inventory). 나갔다 와도 UserId 로 이어짐
+local legendChests = Instance.new("Folder")
+legendChests.Name = "LegendChests"
+legendChests.Parent = workspace
+local legendLootFolder = Instance.new("Folder")
+legendLootFolder.Name = "LegendLoot"
+legendLootFolder.Parent = ReplicatedStorage
+
+local function makeLegendLoot(player: Player, chest: Model, kind: string): Model
+	local config, chestConfig = GameConfig.Animals.Kinds[kind], GameConfig.Containers.Kinds.LegendChest
+	local loot = Instance.new("Model")
+	loot.Name = "LegendLoot"
+	loot:SetAttribute("DisplayName", chestConfig.Name)
+	loot:SetAttribute("VanishAt", chest:GetAttribute("VanishAt"))
+	local spot = Instance.new("Part") -- 상자까지의 거리를 재는 점
+	spot.Anchored = true
+	spot.CFrame = chest:GetPivot()
+	spot.Parent = loot
+	loot.PrimaryPart = spot
+	local link = Instance.new("ObjectValue") -- 내 화면에서 뚜껑을 열 상자 (InventoryUI)
+	link.Name = "Box"
+	link.Value = chest
+	link.Parent = loot
+	Inventory.Setup(loot, chestConfig.Capacity)
+	for _, id in ChestLoot.RollLegend() do
+		Inventory.Add(loot, id, 1)
+	end
+	Inventory.Add(loot, config.Hide, 1)
+	local meat = config.Loot.Meat
+	Inventory.Add(loot, "Meat", math.random(meat[1], meat[2]) + SkillCatalog.GetExtraMeat(SkillCatalog.GetLevel(player, "Animal")))
+	legendLoot[loot] = player.UserId
+	loot.Parent = legendLootFolder
+	return loot
+end
+
+local function dropLegendChest(player: Player, animal: any)
+	local ground = AnimalService.GetDropSpot(animal, player.Character and player.Character:GetPivot().Position or animal.Position)
+	local toward = (animal.Position - ground) * Vector3.new(1, 0, 1)
+	local frame = if toward.Magnitude > 0.1 then CFrame.lookAt(ground, ground - toward) else CFrame.new(ground) -- 앞면이 잡은 사람 쪽
+	local shares: { [number]: { Loot: Model, EmptyAt: number? } } = {}
+	local chest = ContainerBuilder.Create("LegendChest", frame, legendChests, function(opener, model)
+		if phase == "Over" or opener:GetAttribute("Downed") then
+			return
+		end
+		local share = shares[opener.UserId]
+		if not share then
+			share = { Loot = makeLegendLoot(opener, model, animal.Kind) }
+			shares[opener.UserId] = share
+			share.Loot.AttributeChanged:Connect(function()
+				share.EmptyAt = if Inventory.CountAll(share.Loot) == 0 then share.EmptyAt or os.clock() else nil
+			end)
+		end
+		if not share.EmptyAt then
+			GameEvent:FireClient(opener, "OpenContainer", { Container = share.Loot })
+		elseif os.clock() - share.EmptyAt > 1.5 then -- E 로 모두 꺼낸 바로 그 누름은 지나침
+			notify(opener, "📭 내 몫은 이미 모두 꺼냈어요!", "#CBD5E1")
+		end
+	end)
+	local vanishSeconds = GameConfig.Legends.VanishSeconds
+	chest:SetAttribute("VanishAt", workspace:GetServerTimeNow() + vanishSeconds)
+	chest.Destroying:Connect(function() -- 시간이 지났거나 새 판
+		for _, share in shares do
+			legendLoot[share.Loot] = nil
+			share.Loot:Destroy()
+		end
+	end)
+	task.delay(vanishSeconds, function()
+		chest:Destroy()
+	end)
+	notify(nil, string.format("🏆 %s님이 전설의 동물 %s을(를) 잡았어요! 보상 상자는 %d분 동안 각자 열 수 있어요.", player.DisplayName, AnimalService.GetName(animal), vanishSeconds // 60), "#FDE047")
+end
+
 -- weapon: 맞힌 도구의 종류 (돌이면 "Stone"). 돌려주는 값: 이번에 쓰러졌는지
 local function hitAnimal(player: Player, animal: any, attack: number, from: Vector3, weapon: string): boolean
 	local damage = math.round(attack * SkillCatalog.GetDamageScale(SkillCatalog.GetLevel(player, "Animal")))
@@ -977,7 +1100,10 @@ local function hitAnimal(player: Player, animal: any, attack: number, from: Vect
 	local isKill = AnimalService.Damage(animal, damage, player, from)
 	GameEvent:FireClient(player, "Dealt", { Damage = damage, Position = position, IsKill = isKill })
 	showEffect({ Kind = "Struck", Animal = animal.Model }) -- 맞은 동물이 번쩍이며 움찔함 (AnimalView)
-	if isKill then
+	if isKill and GameConfig.Animals.Kinds[animal.Kind].Legend then
+		dropLegendChest(player, animal) -- 모두에게 알림
+		TutorialService.Fact(player, "Kill_" .. animal.Kind .. "_" .. weapon)
+	elseif isKill then
 		makeCarcass(player, animal)
 		notify(player, string.format("🎯 %s을(를) 잡았어요! 가까이 가서 확인하세요.", name), "#86EFAC")
 		TutorialService.Fact(player, "Kill_" .. animal.Kind .. "_" .. weapon)
@@ -1004,6 +1130,7 @@ local function onAnimalWarn(player: Player, kind: string)
 		player,
 		if kind == "Wolf"
 			then string.format("🐺 늑대가 무리를 부르며 으르렁거려요! %d초 안에 물러나세요!", seconds)
+			elseif GameConfig.Animals.Kinds[kind].Legend then string.format("🏆 전설의 동물 %s이(가) 위협하고 있어요! %d초 안에 물러나세요!", GameConfig.Animals.Kinds[kind].Name, seconds)
 			else string.format("🐻 곰이 위협하고 있어요! %d초 안에 물러나세요!", seconds),
 		"#FCA5A5"
 	)
@@ -2597,7 +2724,7 @@ local function resetPlayer(player: Player)
 		end
 		local choices = {}
 		for id, item in Inventory.Items do
-			if item.Tier == startTier and not item.IsGear and not item.Quality and item.Slots and table.find(item.Slots, slot.Id) then
+			if item.Tier == startTier and not item.IsGear and not item.Quality and not item.LegendHide and item.Slots and table.find(item.Slots, slot.Id) then
 				table.insert(choices, id)
 			end
 		end
@@ -2870,13 +2997,18 @@ local function updatePlayer(player: Player, dt: number, temperature: number)
 		player:SetAttribute("Aiming", false)
 	end
 	if player:GetAttribute("Downed") then
-		-- 기절: 남은 시간을 안내에 보여 주고, 시간이 지나면 더는 살릴 수 없음
+		-- 기절: 남은 시간을 안내에 보여 주고, 시간이 지나면 마지막으로 잔 곳에서 깨어남
 		local left = (player:GetAttribute("DownUntil") or 0) - workspace:GetServerTimeNow()
 		local prompt = root:FindFirstChild("CprPrompt") :: ProximityPrompt?
 		if left > 0 then
 			if prompt then
 				prompt.ObjectText = string.format("%s (%d초 남음)", player.DisplayName, math.ceil(left))
 			end
+		elseif GameConfig.Knockout.WakeAtBed then
+			if prompt then
+				prompt.Enabled = false
+			end
+			task.spawn(wakeAtBed, player)
 		elseif player:GetAttribute("DownUntil") > 0 then
 			player:SetAttribute("DownUntil", 0)
 			if prompt then
@@ -3036,6 +3168,7 @@ local function startRun()
 	FieldService.Reset()
 	FishingService.Clear()
 	fishedChests:ClearAllChildren()
+	legendChests:ClearAllChildren()
 	SledService.Clear()
 	resetStoves()
 	PropService.Reset()
@@ -3057,6 +3190,21 @@ local function endRun()
 	for _, player in Players:GetPlayers() do
 		local size, best, isRecord = RecordService.GetResult(player)
 		GameEvent:FireClient(player, "RunOver", { Nights = nights, Size = size, Best = best, IsRecord = isRecord })
+	end
+end
+
+-- 전원이 기절함: 살려 줄 사람이 없으므로 남은 시간을 줄여서 곧 각자 잔 곳에서 깨어나게 함
+local function shortenDowned(members: { Player })
+	local soon = workspace:GetServerTimeNow() + GameConfig.Knockout.WipeSeconds
+	local isNew = false
+	for _, player in members do
+		if (player:GetAttribute("DownUntil") or 0) > soon then
+			player:SetAttribute("DownUntil", soon)
+			isNew = true
+		end
+	end
+	if isNew then
+		notify(nil, "😵 모두 쓰러졌어요! 잠시 뒤 마지막으로 잔 곳에서 깨어나요.", "#FCA5A5")
 	end
 end
 
@@ -3089,6 +3237,7 @@ AnimalService.Start(onAnimalWarn, onAnimalAttack, function(animal)
 	makeCarcass(nil, animal) -- 늑대나 곰이 잡은 먹이도 사람이 가로챌 수 있음
 end)
 workspace:SetAttribute("ThrowRange", GameConfig.Throwing.Range) -- 겨누는 표시(ThrowAim)가 봄
+workspace:SetAttribute("WakeAtBed", GameConfig.Knockout.WakeAtBed) -- 기절한 동안의 안내(SurvivalHUD)가 봄
 workspace:SetAttribute("OpeningSeconds", GameConfig.Opening.MessageSeconds)
 workspace:SetAttribute("OpeningFade", GameConfig.Opening.FadeSeconds)
 WeatherService.Reset()
@@ -3156,14 +3305,20 @@ while true do
 		if phase == "Day" and not allDowned then
 			warnBeforeNight(phaseLength - (now - phaseStart))
 		end
-		if allDowned then
+		if allDowned and GameConfig.Knockout.WakeAtBed then
+			shortenDowned(members)
+			if RecordService.Close() then
+				notify(nil, string.format("🏆 이번 판의 랭킹 기록은 %d밤까지예요. 이제부터의 밤은 랭킹에 오르지 않아요.", nights), "#FDE68A")
+			end
+		end
+		if allDowned and not GameConfig.Knockout.WakeAtBed then
 			endRun()
 		elseif now - phaseStart >= phaseLength then
 			if phase == "Day" then
 				startNight()
 			else
 				nights += 1
-				RecordService.Survive(nights, members) -- 기록 저장
+				RecordService.Survive(nights, members) -- 기록 저장 (첫 전멸까지만)
 				startDay()
 				notify(nil, string.format("🌅 %d번째 밤을 버텼어요! 하지만 더 추워집니다.", nights), "#FDE68A")
 			end

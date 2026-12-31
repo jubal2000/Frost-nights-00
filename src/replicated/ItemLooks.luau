@@ -73,6 +73,14 @@ function ItemLooks.GetGearLook(role: string, tier: number): (Color3, Enum.Materi
 	return ItemLooks.TintGear(info.Color, tier), info.Material
 end
 
+-- 다른 아이템의 모델(Shape)을 색만 바꿔 쓰는 것. 모델을 다시 가져오지 않아도 되고, 그림은 따로 그림 (make_item_icons.py 가 이 표를 읽음)
+local RECOLORED: { [string]: { Shape: string, Colors: { [string]: Look } } } = {
+	YetiHide = { Shape = "Hide", Colors = { Fur = look(150, 186, 214, M.Fabric), FurLight = look(226, 240, 250, M.Fabric) } },
+	PolarBearHide = { Shape = "Hide", Colors = { Fur = look(214, 206, 188, M.Fabric), FurLight = look(250, 248, 240, M.Fabric) } },
+	RainbowWolfHide = { Shape = "Hide", Colors = { Fur = look(196, 96, 220, M.Fabric), FurLight = look(96, 220, 214, M.Fabric) } },
+	RedNoseHide = { Shape = "Hide", Colors = { Fur = look(150, 52, 44, M.Fabric), FurLight = look(222, 178, 132, M.Fabric) } },
+}
+
 -- 다른 아이템의 모델을 함께 쓰는 것
 local SAME: { [string]: string } = {
 	HotBeans = "BeanCan", HotHam = "HamCan", HotStew = "RetortStew",
@@ -96,12 +104,21 @@ function ItemLooks.GetShape(id: string, count: number?): string
 	if id == "Bullet" and (count or 1) > 1 then
 		return "BulletBox"
 	end
-	return SAME[id] or id
+	return if RECOLORED[id] then RECOLORED[id].Shape else SAME[id] or id
 end
 
--- 아이템 모델의 이름("모양_색") → 색과 재질
-function ItemLooks.GetLook(name: string): (Color3, Enum.Material)
+-- PNG 그림의 이름 (IconSheets 의 Icons). 색만 바꿔 쓰는 아이템은 모양이 같아도 그림이 따로 있음
+function ItemLooks.GetIcon(id: string, count: number?): string
+	return if RECOLORED[id] then id else ItemLooks.GetShape(id, count)
+end
+
+-- 아이템 모델의 이름("모양_색") → 색과 재질. id: 그 모델을 쓰는 아이템 (색만 바꿔 쓰는 아이템일 때 필요)
+function ItemLooks.GetLook(name: string, id: string?): (Color3, Enum.Material)
 	local shape, role = string.match(name, "^(%w+)_(%a+)$")
+	local recolored = if id and RECOLORED[id] then RECOLORED[id].Colors[role :: string] else nil
+	if recolored then
+		return recolored.Color, recolored.Material
+	end
 	local info = (if string.match(shape :: string, "^Granite") then GRANITE else COLORS)[role :: string]
 	return info.Color, info.Material
 end

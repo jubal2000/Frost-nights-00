@@ -23,6 +23,10 @@ return {
 	CrystalShard = 0, -- 수정 조각
 	WallLamp = 0, -- 벽 조명
 	Hide = 0, -- 가죽
+	YetiHide = 0, -- 예티 가죽
+	PolarBearHide = 0, -- 백곰 가죽
+	RainbowWolfHide = 0, -- 무지개 늑대 가죽
+	RedNoseHide = 0, -- 루돌프 가죽
 	Feather = 0, -- 깃털
 	Sinew = 0, -- 힘줄
 	DriedSinew = 0, -- 건조한 힘줄끈

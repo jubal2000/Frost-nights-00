@@ -388,6 +388,7 @@ while true do
 		local left = math.max(0, math.ceil((player:GetAttribute("DownUntil") or 0) - workspace:GetServerTimeNow()))
 		table.insert(status, if left > 0
 			then string.format("😵 기절 · 심폐소생술 기다리는 중 %d:%02d", left // 60, left % 60)
+			elseif workspace:GetAttribute("WakeAtBed") then "🛏️ 마지막으로 잔 곳에서 깨어나는 중"
 			else "🕯️ 이번 판이 끝날 때까지 깨어날 수 없음")
 	else
 		if resting ~= "" then

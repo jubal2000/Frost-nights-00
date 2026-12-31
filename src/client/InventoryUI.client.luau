@@ -11,7 +11,7 @@
 --   위쪽의 필터 탭을 누르면 그 종류의 아이템만 보임. 종류가 없는 것(부러진 화살, 가구)은 "전체"에서만
 --   가방 제목 옆의 "정돈" 버튼은 같은 아이템끼리 모으고 앞 칸부터 채움
 --   미끼는 메뉴의 "미끼 사용"으로 고름. 화려한 미끼는 가방 칸을 차지하지 않고 맨 아래의 "구매 아이템" 줄에 따로 나옴 (버리거나 옮길 수 없음)
---   낚시로 건진 상자(속성 VanishAt)는 칸 아래에 곧 사라진다는 경고와 남은 시간이 나옴
+--   낚시로 건진 상자와 전설의 상자(속성 VanishAt)는 칸 아래에 곧 사라진다는 경고와 남은 시간이 나옴
 --   가구를 연 채로 E 를 다시 누르면 모두 꺼내고 창을 닫음 (공용상자와 썰매는 물건을 두는 곳이라 꺼내지 않고 닫기만)
 --   가구 창은 멀어지거나 기절하거나 판이 끝나면 저절로 닫힘
 
@@ -573,6 +573,11 @@ local function updateVanish()
 	vanishWarning.Visible = vanishAt ~= nil
 	vanishTime.Visible = vanishAt ~= nil
 	if vanishAt then
+		-- 칸이 몇 줄이든 마지막 줄의 바로 아래에 (낚시 상자는 1줄, 전설의 상자는 3줄)
+		local rows = math.clamp(math.ceil(Inventory.GetCapacity(container :: Instance) / 4), 1, ROWS)
+		local bottom = 58 + gridLength(rows)
+		vanishWarning.Position = UDim2.fromOffset(0, bottom + 14)
+		vanishTime.Position = UDim2.fromOffset(0, bottom + 58)
 		local left = math.max(0, math.ceil(vanishAt - workspace:GetServerTimeNow()))
 		vanishTime.Text = string.format("⏳ %d:%02d", left // 60, left % 60)
 		vanishTime.TextColor3 = if left <= 30 then Color3.fromRGB(248, 113, 113) else Color3.new(1, 1, 1)
@@ -651,9 +656,15 @@ ButtonLock.OnChange(function()
 	queueRefresh("Lock")
 end)
 
+-- 뚜껑을 여닫을 모델. 전설의 상자는 내 몫(칸)과 눈에 보이는 상자가 따로 있음
+local function getDoors(model: Model): Instance
+	local link = model:FindFirstChild("Box")
+	return link and link:IsA("ObjectValue") and link.Value or model
+end
+
 local function hide()
 	if container then
-		container:SetAttribute("Opened", nil) -- 문은 ContainerDoors 가 닫음 (비어 있으면 열린 채로 둠)
+		getDoors(container):SetAttribute("Opened", nil) -- 문은 ContainerDoors 가 닫음 (비어 있으면 열린 채로 둠)
 	end
 	if containerConnection then
 		containerConnection:Disconnect()
@@ -694,7 +705,7 @@ local function show(opened: Model?, withEquipment: boolean)
 	fitScreen()
 	if opened then
 		containerConnection = opened.AttributeChanged:Connect(queueRefresh)
-		opened:SetAttribute("Opened", true) -- 내 화면에서만. 문·서랍·뚜껑은 ContainerDoors 가 엶
+		getDoors(opened):SetAttribute("Opened", true) -- 내 화면에서만. 문·서랍·뚜껑은 ContainerDoors 가 엶
 	end
 	refresh()
 	panel.Visible = true

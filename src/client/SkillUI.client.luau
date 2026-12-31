@@ -225,6 +225,9 @@ local function sortRecipes(skillId: string, level: number): { any }
 		if recipe.Skill ~= skillId then
 			continue
 		end
+		if recipe.LegendHide and Inventory.Count(player, recipe.LegendHide) <= 0 then
+			continue -- 특수 가죽 옷은 종류가 많아서 그 가죽을 가지고 있을 때만 보여 줌
+		end
 		local needed, missing = 0, 0
 		for _, entry in recipe.Cost do
 			needed += entry[2]
@@ -285,8 +288,8 @@ local function drawRecipes(skillId: string)
 	for _, entry in sortRecipes(skillId, level) do
 		local recipe = entry.Recipe
 		if level < recipe.Level then
-			if skillId == "Craft" then -- 옷은 종류가 많아서 만들 수 있는 등급만 보여 줌
-				addButton(addRow(recipe.Icon, recipe.Name, GRAY, "🔒 제작기술 레벨이 더 필요해요", getRecipeItem(recipe)), string.format("Lv.%d 필요", recipe.Level), false, function() end)
+			if skillId == "Craft" or recipe.LegendHide then -- 옷은 종류가 많아서 만들 수 있는 등급만 보여 줌. 특수 가죽 옷은 가죽이 있으면 보여 줌
+				addButton(addRow(recipe.Icon, recipe.Name, GRAY, if skillId == "Craft" then "🔒 제작기술 레벨이 더 필요해요" else "🔒 재봉기술 레벨이 더 필요해요", getRecipeItem(recipe)), string.format("Lv.%d 필요", recipe.Level), false, function() end)
 			end
 			continue
 		end

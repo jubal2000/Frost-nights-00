@@ -156,6 +156,24 @@ look('Coat90', T('Blouson', HIDE, 'Leather'), T('FurLapel FurHem', CREAM), T('Be
 look('OuterPants90', legs('Plain', HIDE, 'Leather'), LL('KneePad', HIDE_LIGHT), UL('SidePocket', '845230'), UL('SideFlap', HIDE_DARK), LL('LegHem', HIDE_DARK), belt(HIDE_DARK, 'C8A060'))
 HANDMADE = {'Gloves': 'A06A3E', 'Shoes': '7E4E2C'}  # 손발에 칠할 색
 
+# 전설의 동물의 특수 가죽 옷 (Id 의 끝 숫자는 ClothingCatalog 의 LEGENDS 순서. 이미 있는 모양만 써서 모델을 다시 가져오지 않아도 됨)
+#   바탕, 바탕의 그늘, 털, 가죽끈, 쇠붙이, 안에 입는 옷, 그 옷의 그늘, 장갑, 신발, 양말
+LEGENDS = {
+    'YetiHide': ('9CC0DC', '7BA3C4', 'F4FAFF', '3F5F80', 'D6E4EE', '7FA9CB', '5C86AA', '88B2D2', '5A83A8', 'D4E8F6'),
+    'PolarBearHide': ('E6DDC8', 'CDC1A6', 'FFFDF6', '6B5442', 'C8A060', 'CFC3A8', 'A99A7C', 'DCD1B8', '8A7058', 'F3EDDD'),
+    'RainbowWolfHide': ('A65AD0', '7E3FB0', '62DCD6', '3C3A8C', 'FFD24A', 'E0569A', 'B03A7C', '4E8CF0', '3C3A8C', 'FFB13C'),
+    'RedNoseHide': ('8E4A34', '6E3626', 'EBD2A4', '4A2A20', 'F0B83A', 'B02A2E', '861C24', 'A8583C', '4A2A20', 'D8383A'),
+}
+for i, (main, shade, fur, strap, metal, inner, inner2, *_) in enumerate(LEGENDS.values(), 1):
+    look('Hat6%d' % i, ushanka(main, fur, H('EarStrap', strap), H('Seam', shade), [raw('EarStrap_Head_Buckle', metal, 'Metal')]))
+    look('Face6%d' % i, H('Mask', main), H('MaskTrim MaskStrap', strap), H('MaskVent', shade))
+    look('Neck6%d' % i, T('KnitScarf', fur))
+    look('Coat6%d' % i, T('Blouson', main, 'Leather'), T('FurLapel FurHem', fur), T('Belt HandPockets Zip', strap), T('BeltBuckle ZipPull', metal, 'Metal'), arms('Plain', main, 'Leather'), LA('ArmStrap', strap), LA('FurCuff', fur))
+    look('Jumper6%d' % i, T('Blouson', shade), T('FurCollar FurHem', fur), arms('Plain', shade), LA('FurCuff', fur))
+    look('Shirt6%d' % i, shirt(inner, inner2, metal), pocket(inner, inner2))
+    look('OuterPants6%d' % i, legs('Plain', main, 'Leather'), LL('KneePad', fur), UL('SidePocket', shade), UL('SideFlap', strap), LL('LegHem', strap), belt(strap, metal))
+    look('Pants6%d' % i, legs('Plain', inner), LL('LegHem', inner2), UL('SidePocket', inner), UL('SideFlap', inner2))
+
 # 장갑·신발·양말은 모델 없이 손발의 색만 바꿈: [등급][종] 의 색
 PAINT = {
     'Gloves': (('8A5A50', '35B8A0', 'D8AC60'), ('C03A5C', '2AA0A2', '3C5486'), ('8E2743', '2C98A0', '8A5438'), ('C42E54', '27AE9E', '44568A'), ('C2163E', '1EC8E2', '3A4E82')),
@@ -168,10 +186,10 @@ BLOCKS = {'Main': (('B8414A', 'B83058', '8E2743', 'C42E54', 'C2163E'), ('38BC9E'
 
 def write(path):
     out = ['-- StarterPlayer -> StarterPlayerScripts -> ClothingLooks (ModuleScript)', '-- 로컬 파일: src/client/ClothingLooks.luau', '--',
-        '-- tools/make_gear_models.py 가 tools/clothing_designs.py 를 옮겨 적음. 직접 고치지 않음', '-- Looks[옷 Id]: 입힐 모양들 { 모델 이름, 색, 재질(없으면 매끈함) } / Paint[종류][등급][종]: 손발에 칠할 색 / Blocks[종][등급]: 모델이 없을 때의 네모 모양 색 / Handmade[종류]: 수제 가죽 옷이 손발에 칠할 색', '',
+        '-- tools/make_gear_models.py 가 tools/clothing_designs.py 를 옮겨 적음. 직접 고치지 않음', '-- Looks[옷 Id]: 입힐 모양들 { 모델 이름, 색, 재질(없으면 매끈함) } / Paint[종류][등급][종]: 손발에 칠할 색 / Blocks[종][등급]: 모델이 없을 때의 네모 모양 색 / Legend[특수 가죽]: 특수 가죽 옷이 손발에 칠할 색과, 모델이 없을 때의 바탕색(Main)과 포인트색(Accent) / Handmade[종류]: 수제 가죽 옷이 손발에 칠할 색', '',
         'local ClothingLooks = {}', '', 'ClothingLooks.Looks = {']
     for id in sorted(LOOKS): out.append('\t%s = { %s },' % (id, ', '.join('{ "%s", "%s"%s }' % (n, c, ', "%s"' % m if m else '') for n, c, m in LOOKS[id])))
     grid = lambda rows: '{ %s }' % ', '.join('{ %s }' % ', '.join('"%s"' % c for c in row) for row in rows)
     out += ['} :: { [string]: { { string } } }', '', 'ClothingLooks.Paint = {'] + ['\t%s = %s,' % (k, grid(v)) for k, v in PAINT.items()] + ['} :: { [string]: { { string } } }', '',
-        'ClothingLooks.Blocks = {'] + ['\t%s = %s,' % (k, grid(v)) for k, v in BLOCKS.items()] + ['}', '', 'ClothingLooks.Handmade = { %s } :: { [string]: string }' % ', '.join('%s = "%s"' % kv for kv in HANDMADE.items()), '', 'return ClothingLooks', '']
+        'ClothingLooks.Blocks = {'] + ['\t%s = %s,' % (k, grid(v)) for k, v in BLOCKS.items()] + ['}', '', 'ClothingLooks.Legend = {'] + ['\t%s = { Main = "%s", Accent = "%s", Gloves = "%s", Shoes = "%s", Socks = "%s" },' % (k, v[0], v[2], *v[7:]) for k, v in LEGENDS.items()] + ['} :: { [string]: { [string]: string } }', '', 'ClothingLooks.Handmade = { %s } :: { [string]: string }' % ', '.join('%s = "%s"' % kv for kv in HANDMADE.items()), '', 'return ClothingLooks', '']
     open(path, 'w', encoding='utf-8').write('\n'.join(out))

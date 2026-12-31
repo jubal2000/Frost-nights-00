@@ -42,8 +42,8 @@ function ItemModels.GetLook(shape: string): any
 	return if GearMeshes.Has(shape) then { Size = GearMeshes.GetSize(shape), Color = Color3.new(1, 1, 1), Material = M.SmoothPlastic } else nil
 end
 
--- shape 모델을 만들어 parent 에 넣음. base: 바닥 가운데. skip: 빼고 만들 색 이름. 돌려주는 값: 만들었는지 (모델이 없으면 false)
-function ItemModels.Build(shape: string, base: CFrame, parent: Instance, skip: string?): boolean
+-- shape 모델을 만들어 parent 에 넣음. base: 바닥 가운데. skip: 빼고 만들 색 이름. id: 색만 바꿔 쓰는 아이템 (ItemLooks 의 RECOLORED). 돌려주는 값: 만들었는지 (모델이 없으면 false)
+function ItemModels.Build(shape: string, base: CFrame, parent: Instance, skip: string?, id: string?): boolean
 	local gear, tier, low, high = getGear(shape)
 	if gear then
 		local lying = base * CFrame.new((low.Y + high.Y) / 2, -low.X, -(low.Z + high.Z) / 2) * CFrame.Angles(0, 0, math.pi / 2)
@@ -64,7 +64,7 @@ function ItemModels.Build(shape: string, base: CFrame, parent: Instance, skip: s
 		if skip and string.match(name, "_(%a+)$") == skip then
 			continue
 		end
-		local color, material = ItemLooks.GetLook(name)
+		local color, material = ItemLooks.GetLook(name, id)
 		if material == M.Granite or material == M.Slate or material == M.Wood then
 			color = ShapeKit.Vary(color, 0.05) -- 돌과 나무는 조금씩 다른 색으로
 		end

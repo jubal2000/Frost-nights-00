@@ -5,6 +5,7 @@
 --   인원: 그 판에 한 번이라도 함께한 사람 수. 도중에 나간 사람도 세므로 여럿이 버틴 판이 1인 기록이 되지 않음
 --     가장 큰 인원(Lobby.MaxMembers)을 넘으면 그 인원으로 치고, 오래 버틴 사람부터 팀에 적음
 --   아침이 올 때마다 저장하므로 서버가 갑자기 꺼져도 마지막 아침까지의 기록은 남음. 전보다 좋을 때만 바뀜
+--   첫 전멸(전원이 기절)까지의 밤만 저장함. 그 뒤에도 판은 이어지지만 새 판이 시작될 때까지 기록하지 않음 (Close)
 --   저장하는 곳
 --     팀 기록: 인원마다 OrderedDataStore 하나(Nights_4 등). 열쇠는 팀원의 UserId 를 이은 글자(예: "12_345"), 값은 버틴 밤 수
 --     내 기록: DataStore(Records). 플레이어 속성 Best_1 ~ Best_4 로도 알려 줌
@@ -32,6 +33,7 @@ local SUFFIX = if RunService:IsStudio() then "_Studio" else ""
 local RecordService = {}
 
 local survived: { [number]: number } = {} -- 이번 판에 함께한 사람의 UserId → 함께 맞은 아침 수
+local isClosed = false -- 이번 판에서 전멸한 적이 있어서 더 기록하지 않는지
 local isRecord: { [string]: boolean } = {} -- "UserId_인원" → 이번 판에서 자기 기록을 넘었는지
 local saving = 0 -- 저장 중인 일의 수
 local boards: { [string]: { any } }? = nil -- 마지막으로 읽은 랭킹
@@ -133,8 +135,18 @@ local function getTeam(): ({ number }, number)
 	return team, #team
 end
 
--- 아침이 옴: 버틴 밤 수를 저장
+-- 전멸함: 새 판이 시작될 때까지 더 기록하지 않음. 이번 판의 첫 전멸이면 true
+function RecordService.Close(): boolean
+	local isFirst = not isClosed
+	isClosed = true
+	return isFirst
+end
+
+-- 아침이 옴: 버틴 밤 수를 저장. 전멸한 뒤에는 저장하지 않음
 function RecordService.Survive(nights: number, players: { Player })
+	if isClosed then
+		return
+	end
 	RecordService.Join(players)
 	for _, player in players do
 		if survived[player.UserId] then
@@ -188,6 +200,7 @@ end
 function RecordService.Reset()
 	table.clear(survived)
 	table.clear(isRecord)
+	isClosed = false
 end
 
 -- 랭킹 보드 ---------------------------------------------------------------------

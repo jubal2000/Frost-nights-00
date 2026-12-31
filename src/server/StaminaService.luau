@@ -8,6 +8,7 @@
 --   움직이거나, 다른 일을 하거나, 다치거나, 불이 꺼지면 일어남. 움직이려 한 것은 클라이언트의 RestControl 이 알려 줌
 --   기력이 SlowBelow 아래로 내려가면 바닥날 때까지 이동 속도가 점점 느려짐 (GetSpeedScale 을 MainGameServer 가 속도에 곱함)
 --   플레이어 속성: Stamina(기력), StaminaSlow(지쳐서 느려진 정도 %, 아니면 0), Resting(쉬는 중이면 "Bed", "Chair", "Fire", 아니면 "")
+--   침대에 누우면 그 옆이 플레이어 속성 SleepSpot(CFrame)이 됨. 기절해서 살아나지 못하면 여기서 깨어남 (MainGameServer 의 wakeAtBed)
 --   배고픔 상태(속성 Starving)면 기력이 두 배로 줄고, 쉴 때는 절반만 참
 --   설정은 GameConfig.Stamina
 
@@ -30,6 +31,7 @@ type Rest = {
 	From: CFrame, -- 쉬기 전에 서 있던 자리. 일어나면 여기로 돌아감
 }
 local RECOVER_SCALE = { Bed = 1, Chair = Config.ChairScale, Fire = Config.FireScale } -- 침대에 견준 회복 속도
+local NEW_BED = 10 -- 전에 누운 곳에서 이만큼(스터드) 떨어졌으면 깨어날 곳이 바뀌었다고 알림
 local rests: { [Player]: Rest } = {}
 local lastSpots: { [Player]: Vector3 } = {} -- 지난 계산 때의 위치 (걸었는지 보려고)
 
@@ -127,6 +129,7 @@ function StaminaService.Reset(player: Player)
 	player:SetAttribute("Stamina", Config.Max)
 	player:SetAttribute("StaminaSlow", 0)
 	player:SetAttribute("Resting", "")
+	player:SetAttribute("SleepSpot", nil)
 end
 
 -- pose: 쉬는 동안 몸통이 있을 자리
@@ -138,6 +141,14 @@ local function start(player: Player, kind: string, source: Instance, root: BaseP
 	humanoid.PlatformStand = true -- 서 있는 동작을 멈춤
 	root.CFrame = pose
 	player:SetAttribute("Resting", kind)
+	if kind == "Bed" and GameConfig.Knockout.WakeAtBed then
+		local from = rests[player].From
+		local last = player:GetAttribute("SleepSpot") :: CFrame?
+		player:SetAttribute("SleepSpot", from)
+		if not last or (last.Position - from.Position).Magnitude > NEW_BED then
+			notify(player, "🛏️ 이제 쓰러지면 이 침대 옆에서 깨어나요.", "#86EFAC")
+		end
+	end
 	if kind == "Chair" then
 		source:SetAttribute("Sitter", player.UserId) -- 그네를 흔들 때 씀
 	end

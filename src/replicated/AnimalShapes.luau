@@ -1,10 +1,12 @@
 -- ReplicatedStorage -> AnimalShapes (ModuleScript)
 -- 로컬 파일: src/replicated/AnimalShapes.luau
 --
--- 동물 6종의 복셀(네모난 칸) 모양. 서버는 Height(발밑에서 몸통 가운데까지)만 쓰고, 그리는 것은 클라이언트의 AnimalView
+-- 동물 6종과 전설의 동물 4종의 복셀(네모난 칸) 모양. 서버는 Height(발밑에서 몸통 가운데까지)만 쓰고, 그리는 것은 클라이언트의 AnimalView
 --   좌표는 칸 단위: x 는 몸 가운데가 0, y 는 발밑이 0, z 는 앞쪽이 -. 칸 하나의 크기는 begin 의 첫 번째 값
 --   Swing 이 있는 파트는 Top 만큼 위를 축으로 앞뒤로 흔들리는 다리 (1 과 -1 은 서로 반대로 움직임)
 --   첫 번째 파트는 몸통이어야 함 (AnimalView 가 몸을 드는 축을 여기서 구함)
+--   Sit 이 있는 파트는 물에 앉을 때(State 가 Bathe) 앞으로 뻗는 다리. 그때 몸은 Sink 만큼 내려감
+--   Hue 가 있는 파트는 무지개색으로 천천히 바뀜. Material, Light: 재질과 빛 { Color, Range, Brightness } (생략하면 보통 재질이고 빛이 없음)
 --   Hop: 걸을 때 통통 튀는 높이, WarnPitch: 위협할 때 몸을 드는 각도 (음수면 앞으로 숙임)
 
 local BLACK = Color3.fromRGB(30, 28, 30)
@@ -40,10 +42,11 @@ local function pair(x0: number, x1: number, y0: number, y1: number, z0: number, 
 end
 
 -- 다리: top 은 흔들리는 축의 높이(칸), swing 은 왼쪽 다리가 움직이는 방향
-local function leg(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: Color3, top: number, swing: number)
+local function leg(x0: number, x1: number, y0: number, y1: number, z0: number, z1: number, color: Color3, top: number, swing: number, isSitting: boolean?)
 	for _, side in { -1, 1 } do
 		local info = if side < 0 then box(-x1, -x0, y0, y1, z0, z1, color) else box(x0, x1, y0, y1, z0, z1, color)
 		info.Swing = -side * swing
+		info.Sit = isSitting
 		info.Top = (top - (y0 + y1) / 2) * unit
 	end
 end
@@ -155,62 +158,112 @@ makeDeer(DEER, DEER, 3, false)
 begin("Reindeer", 0.36, 3.78, 0.12, 0)
 makeDeer(REINDEER, REINDEER_NECK, 7, true)
 
+-- 루돌프: 큰 순록에 빛나는 빨간 코
+begin("RedNose", 0.42, 4.41, 0.12, 0)
+makeDeer(Color3.fromRGB(146, 92, 58), Color3.fromRGB(240, 226, 200), 8, true)
+do
+	local nose = box(-1.7, 1.7, 19.4, 22, -16.6, -14, Color3.fromRGB(255, 48, 40))
+	nose.Material = Enum.Material.Neon
+	nose.Light = { Color = Color3.fromRGB(255, 70, 60), Range = 22, Brightness = 2 }
+end
+
 -- 늑대
 local WOLF, WOLF_DARK, WOLF_LIGHT = Color3.fromRGB(128, 134, 144), Color3.fromRGB(78, 82, 92), Color3.fromRGB(204, 208, 212)
 local AMBER = Color3.fromRGB(246, 196, 60)
+local function makeWolf()
+	fur(-3, 3, 6, 11, -7, 7, WOLF)
+	box(-2, 2, 11, 12, -7, 6, WOLF_DARK)
+	box(-2, 2, 5, 6, -5, 5, WOLF_LIGHT)
+	fur(-4, 4, 7, 13, -8, -4, WOLF_DARK) -- 어깨의 갈기
+	box(-2, 2, 6, 11, -9, -8, WOLF_LIGHT)
+	fur(-3, 3, 11, 16, -13, -8, WOLF)
+	pair(3, 4, 11, 14, -11, -9, WOLF_LIGHT)
+	box(-2, 2, 11, 13, -16, -13, WOLF_LIGHT)
+	box(-1, 1, 13, 14, -16, -13, WOLF_DARK)
+	box(-1, 1, 12, 14, -17, -16, BLACK)
+	pair(1, 2, 10, 11, -16, -15, WHITE) -- 송곳니
+	pair(2, 3.1, 14, 15, -13.1, -12, AMBER)
+	pair(2.5, 3.2, 14, 15, -13.2, -12.5, BLACK)
+	pair(1, 3, 16, 18, -10, -9, WOLF_DARK)
+	pair(2, 3, 18, 19, -10, -9, WOLF_DARK)
+	pair(1.5, 2.5, 16, 17.5, -10.1, -9.5, PINK)
+	box(-1, 1, 9, 11, 7, 9, WOLF_DARK)
+	box(-2, 2, 7, 11, 9, 13, WOLF_DARK)
+	box(-1, 1, 7, 9, 13, 15, WOLF_LIGHT)
+	leg(1, 3, 3, 7, -6, -3, WOLF, 7, 1)
+	leg(1, 3, 1, 3, -5, -3, WOLF_LIGHT, 7, 1)
+	leg(1, 3, 0, 1, -6, -3, WOLF_DARK, 7, 1)
+	leg(1, 3, 3, 7, 3, 6, WOLF, 7, -1)
+	leg(1, 3, 1, 3, 4, 6, WOLF_LIGHT, 7, -1)
+	leg(1, 3, 0, 1, 3, 6, WOLF_DARK, 7, -1)
+end
 begin("Wolf", 0.25, 2.25, 0.12, -9)
-fur(-3, 3, 6, 11, -7, 7, WOLF)
-box(-2, 2, 11, 12, -7, 6, WOLF_DARK)
-box(-2, 2, 5, 6, -5, 5, WOLF_LIGHT)
-fur(-4, 4, 7, 13, -8, -4, WOLF_DARK) -- 어깨의 갈기
-box(-2, 2, 6, 11, -9, -8, WOLF_LIGHT)
-fur(-3, 3, 11, 16, -13, -8, WOLF)
-pair(3, 4, 11, 14, -11, -9, WOLF_LIGHT)
-box(-2, 2, 11, 13, -16, -13, WOLF_LIGHT)
-box(-1, 1, 13, 14, -16, -13, WOLF_DARK)
-box(-1, 1, 12, 14, -17, -16, BLACK)
-pair(1, 2, 10, 11, -16, -15, WHITE) -- 송곳니
-pair(2, 3.1, 14, 15, -13.1, -12, AMBER)
-pair(2.5, 3.2, 14, 15, -13.2, -12.5, BLACK)
-pair(1, 3, 16, 18, -10, -9, WOLF_DARK)
-pair(2, 3, 18, 19, -10, -9, WOLF_DARK)
-pair(1.5, 2.5, 16, 17.5, -10.1, -9.5, PINK)
-box(-1, 1, 9, 11, 7, 9, WOLF_DARK)
-box(-2, 2, 7, 11, 9, 13, WOLF_DARK)
-box(-1, 1, 7, 9, 13, 15, WOLF_LIGHT)
-leg(1, 3, 3, 7, -6, -3, WOLF, 7, 1)
-leg(1, 3, 1, 3, -5, -3, WOLF_LIGHT, 7, 1)
-leg(1, 3, 0, 1, -6, -3, WOLF_DARK, 7, 1)
-leg(1, 3, 3, 7, 3, 6, WOLF, 7, -1)
-leg(1, 3, 1, 3, 4, 6, WOLF_LIGHT, 7, -1)
-leg(1, 3, 0, 1, 3, 6, WOLF_DARK, 7, -1)
+makeWolf()
+-- 무지개 늑대: 큰 늑대의 털을 머리에서 꼬리까지 무지개색으로. 눈, 코, 송곳니는 그대로
+begin("RainbowWolf", 0.42, 3.78, 0.12, -9)
+makeWolf()
+for _, info in parts do
+	if info.Color ~= BLACK and info.Color ~= WHITE and info.Color ~= PINK and info.Color ~= AMBER then
+		local _, _, value = info.Color:ToHSV()
+		info.Hue = info.Offset.Z / unit / 32 -- 몸길이(32칸)에 무지개 한 벌
+		info.Value = 0.6 + 0.4 * value
+		info.Color = Color3.fromHSV(info.Hue % 1, 0.6, info.Value)
+	end
+end
 
 -- 곰
-local BEAR, BEAR_DARK, BEAR_LIGHT = Color3.fromRGB(98, 68, 48), Color3.fromRGB(62, 43, 33), Color3.fromRGB(170, 132, 96)
+local function makeBear(BEAR: Color3, BEAR_DARK: Color3, BEAR_LIGHT: Color3)
+	fur(-4, 4, 4, 12, -7, 7, BEAR)
+	box(-3, 3, 12, 14, -6, -1, BEAR) -- 솟은 어깨
+	box(-3, 3, 12, 13, 1, 6, BEAR)
+	box(-3, 3, 3, 4, -5, 5, BEAR_DARK)
+	pair(4, 5, 5, 11, -6, -1, BEAR)
+	pair(4, 5, 5, 11, 2, 6, BEAR)
+	box(-3, 3, 7, 13, -9, -7, BEAR)
+	fur(-3, 3, 8, 14, -13, -9, BEAR)
+	pair(3, 4, 8, 11, -12, -9, BEAR)
+	box(-2, 2, 8, 11, -16, -13, BEAR_LIGHT)
+	box(-1, 1, 10, 11.1, -16.2, -15, BLACK)
+	box(-1.5, 1.5, 8.5, 9, -16.1, -15, BEAR_DARK) -- 입
+	pair(1, 2, 11.5, 12.5, -13.1, -12.5, BLACK)
+	pair(1, 1.5, 12, 12.5, -13.2, -12.5, WHITE)
+	pair(2, 4, 14, 16, -11, -10, BEAR)
+	pair(2.5, 3.5, 14, 15.5, -11.1, -10.5, BEAR_LIGHT)
+	box(-1, 1, 9, 11, 7, 8, BEAR_DARK)
+	leg(1, 4, 2, 6, -6, -3, BEAR, 6, 1)
+	leg(1, 4, 0, 2, -7, -3, BEAR_DARK, 6, 1)
+	leg(1.2, 1.7, 0, 0.6, -7.6, -7, WHITE, 6, 1) -- 발톱
+	leg(2.3, 2.8, 0, 0.6, -7.6, -7, WHITE, 6, 1)
+	leg(3.4, 3.9, 0, 0.6, -7.6, -7, WHITE, 6, 1)
+	leg(1, 4, 2, 6, 3, 6, BEAR, 6, -1)
+	leg(1, 4, 0, 2, 2, 6, BEAR_DARK, 6, -1)
+end
 begin("Bear", 0.4, 3.2, 0.15, 38)
-fur(-4, 4, 4, 12, -7, 7, BEAR)
-box(-3, 3, 12, 14, -6, -1, BEAR) -- 솟은 어깨
-box(-3, 3, 12, 13, 1, 6, BEAR)
-box(-3, 3, 3, 4, -5, 5, BEAR_DARK)
-pair(4, 5, 5, 11, -6, -1, BEAR)
-pair(4, 5, 5, 11, 2, 6, BEAR)
-box(-3, 3, 7, 13, -9, -7, BEAR)
-fur(-3, 3, 8, 14, -13, -9, BEAR)
-pair(3, 4, 8, 11, -12, -9, BEAR)
-box(-2, 2, 8, 11, -16, -13, BEAR_LIGHT)
-box(-1, 1, 10, 11.1, -16.2, -15, BLACK)
-box(-1.5, 1.5, 8.5, 9, -16.1, -15, BEAR_DARK) -- 입
-pair(1, 2, 11.5, 12.5, -13.1, -12.5, BLACK)
-pair(1, 1.5, 12, 12.5, -13.2, -12.5, WHITE)
-pair(2, 4, 14, 16, -11, -10, BEAR)
-pair(2.5, 3.5, 14, 15.5, -11.1, -10.5, BEAR_LIGHT)
-box(-1, 1, 9, 11, 7, 8, BEAR_DARK)
-leg(1, 4, 2, 6, -6, -3, BEAR, 6, 1)
-leg(1, 4, 0, 2, -7, -3, BEAR_DARK, 6, 1)
-leg(1.2, 1.7, 0, 0.6, -7.6, -7, WHITE, 6, 1) -- 발톱
-leg(2.3, 2.8, 0, 0.6, -7.6, -7, WHITE, 6, 1)
-leg(3.4, 3.9, 0, 0.6, -7.6, -7, WHITE, 6, 1)
-leg(1, 4, 2, 6, 3, 6, BEAR, 6, -1)
-leg(1, 4, 0, 2, 2, 6, BEAR_DARK, 6, -1)
+makeBear(Color3.fromRGB(98, 68, 48), Color3.fromRGB(62, 43, 33), Color3.fromRGB(170, 132, 96))
+begin("PolarBear", 0.75, 6, 0.2, 38) -- 거대 백곰
+makeBear(Color3.fromRGB(240, 238, 228), Color3.fromRGB(198, 196, 190), Color3.fromRGB(222, 212, 192))
+
+-- 거대 예티: 두 발로 걷고 팔이 긺. 온천에서는 다리를 뻗고 앉음
+local YETI, YETI_SHADE, YETI_SKIN = Color3.fromRGB(226, 236, 246), Color3.fromRGB(176, 200, 224), Color3.fromRGB(96, 122, 156)
+begin("Yeti", 0.8, 8, 0.25, -12)
+shapes.Yeti.Sink = 4
+fur(-5, 5, 6, 14, -3, 3, YETI)
+box(-4, 4, 5, 7, -2.6, 2.6, YETI_SHADE)
+box(-3, 3, 7, 12, -3.4, -3, YETI_SHADE) -- 배의 털
+pair(4, 7, 11, 15, -2.6, 2.6, YETI) -- 어깨
+fur(-3, 3, 14, 19, -4, 2, YETI)
+box(-2, 2, 19, 20, -3, 1, YETI) -- 솟은 정수리
+box(-2.2, 2.2, 14.6, 18, -4.4, -4, YETI_SKIN) -- 얼굴
+box(-2.6, 2.6, 17.4, 18.3, -4.9, -4, YETI_SHADE) -- 눈썹뼈
+pair(0.6, 1.6, 16.4, 17.3, -4.6, -4.3, Color3.fromRGB(120, 230, 255))
+pair(0.9, 1.3, 16.5, 17.1, -4.7, -4.5, BLACK)
+box(-0.7, 0.7, 15.7, 16.4, -4.8, -4.3, BLACK) -- 코
+box(-1.5, 1.5, 14.9, 15.4, -4.6, -4.3, BLACK) -- 입
+pair(0.8, 1.3, 15.2, 15.7, -4.7, -4.4, WHITE) -- 아래에서 솟은 이
+leg(5, 8, 5, 12, -2, 2, YETI, 13, 0.6) -- 팔
+leg(4.8, 8.2, 4, 6, -2.2, 2.2, YETI_SHADE, 13, 0.6)
+leg(5.1, 7.9, 2, 4, -2, 2, YETI_SKIN, 13, 0.6) -- 손
+leg(1, 4.5, 1.5, 7, -2, 2, YETI, 7, -1, true)
+leg(0.8, 4.7, 0, 1.5, -3.4, 2.2, YETI_SKIN, 7, -1, true) -- 발
 
 return shapes

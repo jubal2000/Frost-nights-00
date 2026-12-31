@@ -217,7 +217,7 @@ local function getAimDistance(eye: Vector3, direction: Vector3): (number?, Model
 			continue
 		end
 		local angle = math.acos(math.clamp(direction:Dot(offset.Unit), -1, 1))
-		if angle <= math.max(math.rad(3), math.atan(3 / distance)) and angle < bestAngle then
+		if angle <= math.max(math.rad(3), math.atan((model:GetAttribute("HitSize") or 3) / distance)) and angle < bestAngle then
 			local hit = workspace:Raycast(eye, offset, params)
 			if not hit or hit.Distance > distance - 6 then -- 앞이 나무나 언덕에 가리지 않았을 때
 				best, bestModel, bestAngle = distance, model, angle
@@ -499,7 +499,7 @@ if player.Character then
 end
 
 -- 동물추적: 가장 가까운 동물을 화살표로 가리킴. 레벨이 오를수록 정보가 더 나옴 (SkillCatalog 의 TrackInfo)
-local STATE_NAMES = { Idle = "쉬는 중", Walk = "걷는 중", Run = "달리는 중", Warn = "위협하는 중", Eat = "먹는 중" }
+local STATE_NAMES = { Idle = "쉬는 중", Walk = "걷는 중", Run = "달리는 중", Warn = "위협하는 중", Bathe = "온천욕 중", Eat = "먹는 중" }
 local TRACK_COLOR = Color3.fromRGB(253, 186, 116) -- 임무의 초록 화살표와 구분
 local trackArrow = require(script.Parent:WaitForChild("GuideArrow")).new("TrackArrow", TRACK_COLOR, 7)
 local trackPoint = Instance.new("Part") -- 동물이 있는 곳의 표식

@@ -145,6 +145,11 @@ local items: { any } = {
 	{ Id = "Sinew", Name = "힘줄", Weight = 0.2, Icon = "〰️", Stack = 10, DriesTo = "DriedSinew", IsWet = true }, -- 사슴과 순록에게서 얻음. 건조대에 걸어 말림 (DryingService)
 	{ Id = "DriedSinew", Name = "건조한 힘줄끈", Weight = 0.1, Icon = "🪢", Stack = 10 }, -- 활과 낚싯대의 재료
 	{ Id = "DriedHide", Name = "말린 가죽", Weight = 1, Icon = "🟤", Stack = 5 }, -- 수제 가죽 옷과 가죽 가방의 재료
+	-- 전설의 동물의 특수 가죽 (GameConfig.Legends). 모양은 가죽과 같고 색은 ItemLooks 의 RECOLORED
+	{ Id = "YetiHide", Name = "예티 가죽", Weight = 2, Icon = "❄️", Stack = 5 },
+	{ Id = "PolarBearHide", Name = "백곰 가죽", Weight = 2, Icon = "🐻‍❄️", Stack = 5 },
+	{ Id = "RainbowWolfHide", Name = "무지개 늑대 가죽", Weight = 1.5, Icon = "🌈", Stack = 5 },
+	{ Id = "RedNoseHide", Name = "루돌프 가죽", Weight = 1.5, Icon = "🦌", Stack = 5 },
 	{ Id = "Feather", Name = "깃털", Weight = 0.1, Icon = "🪶", Stack = 10 },
 	{ Id = "Match", Name = "성냥", Weight = 0.1, Icon = "🧨", Stack = 1, Durability = 8, Uses = "불 붙이기", UseText = "불 붙이기" },
 	{ Id = "Cloth", Name = "천", Weight = 0.3, Icon = "🧶", Stack = 5, UseText = "출혈 치료", Cures = "Bleeding" },

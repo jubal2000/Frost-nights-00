@@ -82,9 +82,13 @@ ClothingShapes.GetPad = getPad
 function ClothingShapes.Build(item: any, kind: string, chestPad: number): { Piece }
 	local pieces: { Piece } = {}
 	local tier: number, name: string = item.Tier, item.Name
-	local variant = if item.Quality then 3 else tonumber(string.sub(item.Id, -1)) or 1 -- 수제 옷은 튼튼형의 색
+	local variant = if item.Quality or item.LegendHide then 3 else tonumber(string.sub(item.Id, -1)) or 1 -- 수제 옷은 튼튼형의 색
 	local main = shade(COLORS[variant][tier], SHADES[kind] or 1)
 	local dark = ACCENTS[variant][tier]
+	local legend = ClothingLooks.Legend[item.LegendHide or ""]
+	if legend then -- 특수 가죽 옷은 가죽의 색
+		main, dark = Color3.fromHex(legend.Main), Color3.fromHex(legend.Accent)
+	end
 	local material = if has(name, "가죽") then LEATHER elseif variant == 2 then SMOOTH else FABRIC
 	local isFurry = tier >= 4 or has(name, "모피", "양털", "파카")
 
@@ -233,7 +237,7 @@ function ClothingShapes.GetPaint(item: any, kind: string): ({ string }?, Color3,
 		return nil, Color3.new(1, 1, 1), CLOTH
 	end
 	local variant = tonumber(string.sub(item.Id, -1)) or 1
-	return regions, Color3.fromHex(if item.Quality then ClothingLooks.Handmade[kind] else ClothingLooks.Paint[kind][item.Tier][variant]), if has(item.Name, "가죽") then LEATHER else CLOTH
+	return regions, Color3.fromHex(if item.LegendHide then ClothingLooks.Legend[item.LegendHide][kind] elseif item.Quality then ClothingLooks.Handmade[kind] else ClothingLooks.Paint[kind][item.Tier][variant]), if has(item.Name, "가죽") then LEATHER else CLOTH
 end
 
 -- ClothingLooks 에 적힌 재질의 이름

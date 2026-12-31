@@ -10,8 +10,10 @@
 --            사냥하거나 먹는 중에도 사람이 다가오면 위협이 먼저
 --   총소리: 넓은 범위의 동물이 모두(늑대와 곰도) 잠깐 반대쪽으로 달아남. 총에 맞은 늑대와 곰은 반격
 --   생기는 곳: 곰은 동굴 입구 근처, 늑대는 숲 근처(둘 다 시작 지점에서 먼 곳), 토끼는 마른풀밭 안, 초식동물은 늑대와 곰이 가까이 없는 곳(섬 안쪽에 많고 해변 근처에는 적게). 사슴과 토끼는 절반이 해변에 생김 (GameConfig.Animals.Spawn)
+--   전설의 동물(Kinds 의 Legend): 종류마다 한 마리. 거대 예티(온천 둘레에 살며 가끔 온천욕), 거대 백곰(해변), 무지개 늑대(숲, 혼자 다님), 루돌프(침엽수림, 달아남)
+--            잡히면 며칠 뒤 아침에 다시 생기고(GameConfig.Legends), 다른 동물의 사냥감이 되지 않음
 --   비행기 근처(PlaneRadius), 집 주변, 플레이어가 지은 바닥, 동굴 길, 얼음 위로는 오지 못함
--- 동물마다 Workspace.Animals 안의 Model: 보이지 않는 Root 파트, 속성 State(Idle/Walk/Run/Warn/Eat/Dead)
+-- 동물마다 Workspace.Animals 안의 Model: 보이지 않는 Root 파트, 속성 State(Idle/Walk/Run/Warn/Eat/Bathe/Dead)
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -29,6 +31,7 @@ local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
 local AnimalService = {}
 
 local Config = GameConfig.Animals
+local Legends = GameConfig.Legends
 local STEP = 0.2 -- 행동 계산 주기 (초)
 
 export type Animal = {
@@ -40,7 +43,7 @@ export type Animal = {
 	Root: Part,
 	HP: number,
 	Dead: boolean,
-	Mode: string, -- Calm(평소) / Flee(도망) / Warn(위협) / Attack(공격) / Hunt(사냥) / Eat(먹기) / Scared(총소리에 놀라 도망) / Leave(전투를 마치고 떠남)
+	Mode: string, -- Calm(평소) / Flee(도망) / Warn(위협) / Attack(공격) / Hunt(사냥) / Eat(먹기) / Scared(총소리에 놀라 도망) / Leave(전투를 마치고 떠남) / Bathe(온천욕)
 	ModeSince: number,
 	Goal: Vector3?, -- 가고 있는 곳
 	RestUntil: number, -- 이때까지 멈춰 있음
@@ -54,6 +57,7 @@ export type Animal = {
 	NextAttack: number,
 	Prey: any, -- 쫓거나 먹고 있는 초식동물 (Animal)
 	HungryAt: number, -- 이때부터 사냥에 나섬
+	BatheAt: number, -- 이때부터 온천에 들어가려 함 (예티)
 	Tracks: { BasePart },
 	NextTrack: number,
 	LastTrack: Vector3,
@@ -63,6 +67,7 @@ export type Animal = {
 }
 
 local animals: { Animal } = {}
+local legendWait: { [string]: number } = {} -- 잡힌 전설의 동물이 다시 생길 때까지 남은 아침의 수
 local onWarn: (Player, string) -> ()
 local onAttack: (Player, string, number, string) -> () -- 맞은 사람, 이름, 피해, 종류
 local onPreyKilled: (Animal) -> ()
@@ -92,6 +97,16 @@ local function getStandPoint(x: number, z: number): Vector3?
 		return nil
 	end
 	return Vector3.new(x, LandscapeBuilder.GetGround(x, z), z)
+end
+
+-- 온천 웅덩이와 그 물가의 위치. 다른 동물은 못 들어가지만 예티는 걸어 들어감. 온천이 아니면 nil
+local function getSpringPoint(x: number, z: number): Vector3?
+	for _, pool in LandscapeBuilder.SpringPools do
+		if Vector3.new(pool.X - x, 0, pool.Z - z).Magnitude < pool.Radius * 1.2 + 12 then -- LandscapeBuilder 가 막는 거리(+9)보다 조금 넓게
+			return Vector3.new(x, LandscapeBuilder.GetGround(x, z), z)
+		end
+	end
+	return nil
 end
 
 -- 위협하거나 공격할 수 있는 사람의 몸통
@@ -141,6 +156,7 @@ local function spawnAt(kind: string, position: Vector3): Animal
 	model:SetAttribute("HP", Config.Kinds[kind].HP) -- 추적 스킬의 정보 표시용
 	model:SetAttribute("MaxHP", Config.Kinds[kind].HP)
 	model:SetAttribute("NoticeRange", Config.Kinds[kind].Range * Config.Stealth.RangeScale) -- 겨누며 다가온 사람을 알아챌 수 있는 거리 (AnimalView 의 물음표)
+	model:SetAttribute("HitSize", Config.Kinds[kind].HitSize) -- 조준경의 판정 (Hunting)
 	local root = Instance.new("Part")
 	root.Name = "Root"
 	root.Size = Vector3.one
@@ -172,6 +188,7 @@ local function spawnAt(kind: string, position: Vector3): Animal
 		NextAttack = 0,
 		Prey = nil,
 		HungryAt = os.clock() + math.random(20, Config.Hunt.HungryAfter[1]),
+		BatheAt = os.clock() + math.random(Legends.BatheEvery[1], Legends.BatheEvery[2]) / 2,
 		Tracks = {},
 		NextTrack = 1,
 		LastTrack = position,
@@ -245,11 +262,13 @@ local function pickSpawnPoint(near: string?): Vector3
 		if #entrances > 0 then
 			return around(entrances[math.random(#entrances)], Config.Spawn.Cave)
 		end
-	elseif near == "Grass" then
-		local point = pickGrassPoint()
+	elseif near == "Grass" or near == "Conifer" then
+		local point = if near == "Grass" then pickGrassPoint() else pickConiferPoint()
 		if point then
 			return point
 		end
+	elseif near == "Spring" then
+		return around(Vector3.new(GameConfig.Springs.X, 0, GameConfig.Springs.Z), Legends.Spring)
 	elseif near == "Shore" then
 		local center, range = GameConfig.World.Center, Config.Spawn.Shore
 		for _ = 1, 40 do
@@ -287,7 +306,7 @@ local function isGoodSpawn(kind: string, point: Vector3, isShore: boolean, isExt
 		end
 	end
 	if config.Damage then -- 늑대와 곰은 시작 지점에서 먼 곳에만
-		return flat(WorldBuilder.GetStart().Position - point).Magnitude >= Config.Spawn.StartDistance
+		return flat(WorldBuilder.GetStart().Position - point).Magnitude >= (config.StartDistance or Config.Spawn.StartDistance)
 	end
 	-- 초식동물: 늑대와 곰이 가까이 없는 곳. 해변 근처는 후보의 일부만 받아들여서 섬 안쪽보다 드물게 생김
 	local inland, beach = LandscapeBuilder.GetInland(point.X, point.Z), Config.Spawn.Beach
@@ -352,6 +371,9 @@ local function pickKind(): string
 	local roll = math.random() * total
 	local picked = "Rabbit"
 	for id, kind in Config.Kinds do
+		if kind.Legend then
+			continue -- 따로 한 마리씩 생김 (Refill)
+		end
 		picked = id
 		roll -= kind.Weight
 		if roll <= 0 then
@@ -398,6 +420,7 @@ local function leaveTrack(animal: Animal)
 	animal.NextTrack = animal.NextTrack % Config.TrackCount + 1
 end
 
+local MAX_STRIDE = 6 -- 갈 수 있는 땅인지 확인하는 간격 (스터드)
 -- goal 쪽으로 한 걸음. 돌려주는 값: "Moving"(가는 중) / "Arrived"(도착) / "Blocked"(막힘)
 local function stepToward(animal: Animal, goal: Vector3, speed: number): string
 	local offset = flat(goal - animal.Position)
@@ -405,19 +428,27 @@ local function stepToward(animal: Animal, goal: Vector3, speed: number): string
 		return "Arrived"
 	end
 	local direction = offset.Unit
-	local target = animal.Position + direction * math.min(speed * STEP, offset.Magnitude)
-	local ground = getStandPoint(target.X, target.Z)
+	local config = Config.Kinds[animal.Kind]
+	local length = math.min(speed * STEP, offset.Magnitude)
+	local isInside = BuildService.GetFloorTop(animal.Position.X, animal.Position.Z) > -math.huge
+	-- 빠른 동물(루돌프)이 벽이나 물을 건너뛰지 않게 MAX_STRIDE 마다 나눠서 확인하고, 막히면 그 앞까지만 감
+	local count = math.max(1, math.ceil(length / MAX_STRIDE))
+	local ground: Vector3? = nil
+	for index = 1, count do
+		local target = animal.Position + direction * length * index / count
+		local spot = getStandPoint(target.X, target.Z) or (if config.Bathes then getSpringPoint(target.X, target.Z) else nil)
+		if not spot or (not isInside and BuildService.GetFloorTop(target.X, target.Z) > -math.huge) then
+			break -- 지은 집에는 들어가지 못함 (이미 들어와 있던 동물은 나갈 수 있음)
+		end
+		ground = spot
+	end
 	if not ground then
 		return "Blocked"
-	end
-	local isBuilt = BuildService.GetFloorTop(target.X, target.Z) > -math.huge
-	if isBuilt and BuildService.GetFloorTop(animal.Position.X, animal.Position.Z) == -math.huge then
-		return "Blocked" -- 지은 집에는 들어가지 못함 (이미 들어와 있던 동물은 나갈 수 있음)
 	end
 	animal.Position = ground
 	animal.Facing = direction
 	place(animal)
-	setState(animal, if speed > 9 then "Run" else "Walk")
+	setState(animal, if speed > math.max(9, config.WalkSpeed) then "Run" else "Walk")
 	if (ground - animal.LastTrack).Magnitude >= Config.TrackSpacing then
 		leaveTrack(animal)
 	end
@@ -427,6 +458,18 @@ end
 -- 평소: 조금 걷고, 잠깐 쉼
 -- 배회할 다음 자리. 토끼(NearPlane) 말고는 비행기 근처(WanderRadius)로 가지 않고, 쫓거나 도망치다 들어와 있으면 바깥으로 돌아감
 local function pickWanderGoal(animal: Animal): Vector3
+	if Config.Kinds[animal.Kind].Bathes then -- 예티: 온천에서 멀어졌으면 돌아감. 길이 막히면 방향을 점점 크게 바꿈
+		local home = flat(Vector3.new(GameConfig.Springs.X, 0, GameConfig.Springs.Z) - animal.Position)
+		if home.Magnitude > Legends.HomeRadius then
+			for try = 0, 8 do
+				local spread = try * 20
+				local goal = animal.Position + CFrame.Angles(0, math.rad(math.random(-spread, spread)), 0) * home.Unit * 40
+				if getStandPoint(goal.X, goal.Z) or getSpringPoint(goal.X, goal.Z) then
+					return goal
+				end
+			end
+		end
+	end
 	local goal = animal.Position + randomDirection() * math.random(15, 45)
 	if not Config.Kinds[animal.Kind].NearPlane and flat(goal).Magnitude < Config.WanderRadius then
 		local outward = flat(animal.Position) -- 비행기가 (0, 0)
@@ -465,10 +508,12 @@ local FLEE_SECONDS = 4 -- 한 번 달아나는 시간. 이만큼 지나도 위�
 local function flee(animal: Animal, threat: Vector3, now: number)
 	local away = flat(animal.Position - threat)
 	away = if away.Magnitude > 0.1 then away.Unit else randomDirection()
+	local config = Config.Kinds[animal.Kind]
+	local scale = config.FleeScale or 1
 	setMode(animal, "Flee", now)
-	animal.Goal = animal.Position + CFrame.Angles(0, math.rad(math.random(-30, 30)), 0) * away * 70
+	animal.Goal = animal.Position + CFrame.Angles(0, math.rad(math.random(-30, 30)), 0) * away * 70 * scale
 	animal.FledFrom = threat
-	animal.FleeUntil = now + (if isWounded(animal) then Config.WoundedFlee / Config.Kinds[animal.Kind].RunSpeed else FLEE_SECONDS)
+	animal.FleeUntil = now + (if isWounded(animal) then Config.WoundedFlee * scale / config.RunSpeed else FLEE_SECONDS)
 end
 
 -- 총이나 활을 겨누며 다가오는 사람을 알아챘는지 (Config.Stealth). 줄어든 거리 밖이면 모르고, 안에서는 정해진 시간마다 확률로 판정
@@ -625,6 +670,9 @@ end
 -- 쓰러뜨림: 옆으로 눕히고, 시간이 지나면 치움
 local function kill(animal: Animal)
 	animal.Dead = true
+	if Config.Kinds[animal.Kind].Legend then
+		legendWait[animal.Kind] = Legends.RespawnDays
+	end
 	setState(animal, "Dead")
 	-- 누운 몸이 땅에 닿는 높이로 (몸통 너비의 절반)
 	local lying = animal.Position + Vector3.new(0, AnimalShapes[animal.Kind].Parts[1].Size.X / 2, 0)
@@ -640,7 +688,7 @@ local function startHunt(animal: Animal, now: number)
 	local prey, nearestDistance = nil, Config.Hunt.Range
 	for _, other in animals do
 		local distance = (other.Position - animal.Position).Magnitude
-		if not other.Dead and not Config.Kinds[other.Kind].Damage and distance <= nearestDistance then
+		if not other.Dead and not Config.Kinds[other.Kind].Damage and not Config.Kinds[other.Kind].Legend and distance <= nearestDistance then
 			prey, nearestDistance = other, distance
 		end
 	end
@@ -710,8 +758,39 @@ local function updateHunt(animal: Animal, now: number)
 	end
 end
 
+-- 온천욕 (예티): 웅덩이로 걸어 들어가 앉아 있다가 일어남. 이동과 목욕을 하는 동안은 맞지 않는 한 사람을 건드리지 않음
+local function startBathe(animal: Animal, now: number)
+	local pools = LandscapeBuilder.SpringPools
+	local pool = pools[math.random(#pools)]
+	setMode(animal, "Bathe", now)
+	animal.Goal = Vector3.new(pool.X, 0, pool.Z) + randomDirection() * math.random() * pool.Radius * 0.35
+end
+
+local function updateBathe(animal: Animal, now: number)
+	local function finish(nextSeconds: number)
+		giveUp(animal, now, 0)
+		animal.BatheAt = now + nextSeconds
+	end
+	if animal.Goal then
+		local result = stepToward(animal, animal.Goal, Config.Kinds[animal.Kind].WalkSpeed)
+		if result == "Arrived" then
+			animal.Goal = nil
+			animal.RestUntil = now + math.random(Legends.BatheSeconds[1], Legends.BatheSeconds[2])
+			setState(animal, "Bathe")
+		elseif result == "Blocked" then
+			finish(20) -- 길이 막힘. 조금 돌아다니다가 다시
+		end
+	elseif now >= animal.RestUntil then
+		finish(math.random(Legends.BatheEvery[1], Legends.BatheEvery[2]))
+	end
+end
+
 local function updatePredator(animal: Animal, now: number)
 	local config = Config.Kinds[animal.Kind]
+	if animal.Mode == "Bathe" then
+		updateBathe(animal, now)
+		return
+	end
 	if isRelaxed(animal) then
 		local player = if now >= animal.CalmUntil then findPlayer(animal, config.Range) else nil
 		if player then
@@ -721,8 +800,10 @@ local function updatePredator(animal: Animal, now: number)
 		elseif animal.Mode ~= "Calm" then
 			updateHunt(animal, now)
 		else
-			if now >= animal.HungryAt then
+			if config.HuntDamage and now >= animal.HungryAt then
 				startHunt(animal, now)
+			elseif config.Bathes and now >= animal.BatheAt then
+				startBathe(animal, now)
 			end
 			if animal.Mode == "Calm" then
 				wander(animal, now)
@@ -824,7 +905,7 @@ end
 function AnimalService.Scare(position: Vector3, except: Animal?)
 	local now = os.clock()
 	for _, animal in animals do
-		if animal ~= except and not animal.Dead and (animal.Position - position).Magnitude <= Config.Gunshot.Range then
+		if animal ~= except and not animal.Dead and not Config.Kinds[animal.Kind].IsFearless and (animal.Position - position).Magnitude <= Config.Gunshot.Range then
 			setMode(animal, "Scared", now)
 			animal.Target = nil
 			animal.CalledUntil = 0
@@ -834,11 +915,30 @@ function AnimalService.Scare(position: Vector3, except: Animal?)
 	end
 end
 
+function AnimalService.IsAlive(kind: string): boolean
+	for _, animal in animals do
+		if animal.Kind == kind and not animal.Dead then
+			return true
+		end
+	end
+	return false
+end
+
 -- 모자란 수만큼 채움 (매일 아침). 초식동물이 피해서 생길 수 있게 늑대와 곰부터 자리를 정함
 function AnimalService.Refill()
+	-- 전설의 동물: 없는 종류를 한 마리씩. 잡힌 것은 RespawnDays 만큼 아침이 지난 뒤. 자리를 못 찾으면 다음 날 아침에 다시
+	for kind, config in Config.Kinds do
+		if not config.Legend or AnimalService.IsAlive(kind) then
+			continue
+		end
+		legendWait[kind] = (legendWait[kind] or 0) - 1
+		if legendWait[kind] <= 0 then
+			print(string.format("[AnimalService] %s %s", config.Name, if spawnGroup(kind) > 0 then "나타남" else "놓을 자리를 못 찾음"))
+		end
+	end
 	local missing = Config.Count
 	for _, animal in animals do
-		missing -= if animal.Dead or animal.Extra then 0 else 1
+		missing -= if animal.Dead or animal.Extra or Config.Kinds[animal.Kind].Legend then 0 else 1
 	end
 	local predators, preys = {}, {}
 	for _ = 1, missing do
@@ -869,6 +969,7 @@ end
 
 -- 새 판: 모두 치움 (다시 채우는 것은 Refill)
 function AnimalService.Clear()
+	table.clear(legendWait)
 	for index = #animals, 1, -1 do
 		removeAnimal(animals[index])
 	end
@@ -917,7 +1018,7 @@ function AnimalService.FindTarget(origin: Vector3, aim: Vector3, range: number):
 			continue
 		end
 		local angle = math.acos(math.clamp(direction:Dot(toAnimal.Unit), -1, 1))
-		local allowed = math.max(math.rad(3), math.atan(3 / distance)) -- 조금 빗나가게 겨눠도 인정
+		local allowed = math.max(math.rad(3), math.atan((Config.Kinds[animal.Kind].HitSize or 3) / distance)) -- 조금 빗나가게 겨눠도 인정
 		if angle <= allowed and angle < bestAngle then
 			best, bestAngle, bestDistance = animal, angle, distance
 		end
@@ -945,7 +1046,7 @@ function AnimalService.FindNear(from: CFrame, range: number): Animal?
 	local nearest, nearestScore = nil, math.huge
 	for _, animal in animals do
 		local offset = animal.Position - from.Position
-		local distance = flat(offset).Magnitude
+		local distance = math.max(0, flat(offset).Magnitude - (Config.Kinds[animal.Kind].Size or 0)) -- 몸이 큰 동물은 가운데에서 멀어도 닿음
 		local isAhead = distance < 2 or from.LookVector:Dot(flat(offset).Unit) > 0.2
 		local score = distance + (if isAhead then 0 else range)
 		if not animal.Dead and distance <= range and math.abs(offset.Y) < 10 and score < nearestScore then
@@ -957,6 +1058,20 @@ end
 
 function AnimalService.GetName(animal: Animal): string
 	return Config.Kinds[animal.Kind].Name
+end
+
+-- 전설의 동물의 상자를 놓을 땅: 쓰러진 몸에서 toward 쪽으로 조금 떨어진 곳. 온천 안이면 물 밖까지 나감
+function AnimalService.GetDropSpot(animal: Animal, toward: Vector3): Vector3
+	local way = flat(toward - animal.Position)
+	way = if way.Magnitude > 0.1 then way.Unit else animal.Facing
+	for step = 0, 20 do
+		local spot = animal.Position + way * (6 + (Config.Kinds[animal.Kind].Size or 0) + step * 3)
+		local ground = getStandPoint(spot.X, spot.Z)
+		if ground and BuildService.GetFloorTop(spot.X, spot.Z) == -math.huge then
+			return ground
+		end
+	end
+	return animal.Position
 end
 
 -- 맞거나 총알이 스쳤을 때: 도망형은 달아나고, 늑대와 곰은 바로 공격

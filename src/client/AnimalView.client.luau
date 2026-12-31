@@ -5,7 +5,7 @@
 --   여기서 몸을 만들어 Root 를 부드럽게 따라가게 하고, 걷기·달리기·위협·쓰러짐 동작을 매 프레임 계산
 --   맞으면(GameEvent "Effect" 의 Struck) 몸이 하얗게 번쩍이며 움찔함
 --   총이나 활을 겨누며 들킬 수 있는 거리(속성 NoticeRange) 안에 들어가면, 아직 들키지 않은 동물의 머리 위에 물음표가 나옴 (내 화면에만. 나무나 언덕에 가려진 동물에는 안 나옴)
---   State: Idle(서 있음) / Walk / Run / Warn(위협) / Eat(먹는 중) / Dead
+--   State: Idle(서 있음) / Walk / Run / Warn(위협) / Eat(먹는 중) / Bathe(온천에 앉음) / Dead
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -78,7 +78,12 @@ local function addAnimal(model: Instance)
 		part.CanTouch = false
 		part.Size = info.Size
 		part.Color = info.Color
-		part.Material = Enum.Material.SmoothPlastic
+		part.Material = info.Material or Enum.Material.SmoothPlastic
+		if info.Light then -- 루돌프의 코
+			local light = Instance.new("PointLight")
+			light.Color, light.Range, light.Brightness = info.Light.Color, info.Light.Range, info.Light.Brightness
+			light.Parent = part
+		end
 		part.TopSurface = Enum.SurfaceType.Smooth
 		part.BottomSurface = Enum.SurfaceType.Smooth
 		part.CFrame = root.CFrame * CFrame.new(info.Offset)
@@ -112,7 +117,7 @@ local function addAnimal(model: Instance)
 	views[model] = {
 		Root = root, Shape = shape, Body = body, Parts = parts, Warning = warning, Mark = label,
 		From = root.CFrame, To = root.CFrame, MovedAt = 0, -- 지금 옮겨 가는 구간
-		Phase = math.random() * 6, Swing = 0, Pitch = 0, Roll = 0,
+		Phase = math.random() * 6, Swing = 0, Pitch = 0, Roll = 0, Sit = 0,
 		SightAt = 0, IsInSight = false, -- 다음에 가려졌는지 확인할 시각과 마지막 결과
 		Jolt = 0, -- 맞은 충격 (1에서 0으로 줄어듦)
 	}
@@ -160,12 +165,14 @@ local function updateView(model: Model, view: any, dt: number, now: number, move
 	view.Pitch += (pitch - view.Pitch) * ease
 	view.Roll += ((if state == "Dead" then math.pi / 2 else 0) - view.Roll) * ease
 
+	view.Sit += ((if state == "Bathe" then 1 else 0) - view.Sit) * (1 - math.exp(-dt * 3)) -- 천천히 앉고 일어남
+
 	local hop = if gait then math.abs(math.sin(view.Phase)) * shape.Hop else 0
 	local shake = if state == "Warn" then math.sin(now * 38) * 0.04 else 0 -- 으르렁거리며 떨림
 	-- 몸을 들 때는 뒷발 쪽을 축으로 돌림
 	local pivot = CFrame.new(0, -shape.Height, shape.Parts[1].Size.Z * 0.4)
 	local rise = if view.Pitch > 0 then pivot * CFrame.Angles(view.Pitch, 0, 0) * pivot:Inverse() else CFrame.Angles(view.Pitch, 0, 0)
-	local base = getFrame(view, now) * CFrame.new(shake, hop, 0) * rise * CFrame.Angles(0, 0, view.Roll)
+	local base = getFrame(view, now) * CFrame.new(shake, hop - (shape.Sink or 0) * view.Sit, 0) * rise * CFrame.Angles(0, 0, view.Roll)
 
 	view.Jolt = math.max(0, view.Jolt - dt * 4)
 	base *= CFrame.Angles(0, 0, math.sin(now * 50) * 0.16 * view.Jolt)
@@ -175,7 +182,10 @@ local function updateView(model: Model, view: any, dt: number, now: number, move
 		local frame = base * CFrame.new(info.Offset)
 		if info.Swing then
 			local top = CFrame.new(0, info.Top, 0)
-			frame = frame * top * CFrame.Angles(swing * info.Swing, 0, 0) * top:Inverse()
+			frame = frame * top * CFrame.Angles(swing * info.Swing + (if info.Sit then math.rad(80) * view.Sit else 0), 0, 0) * top:Inverse()
+		end
+		if info.Hue then
+			view.Parts[index].Color = Color3.fromHSV((info.Hue + now * 0.08) % 1, 0.6, info.Value)
 		end
 		table.insert(movedParts, view.Parts[index])
 		table.insert(movedFrames, frame)

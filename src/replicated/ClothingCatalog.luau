@@ -12,6 +12,7 @@
 --   Salvage: 분해하면 나오는 재료. 이름에 가죽이나 모피가 들어가면 가죽, 나머지는 천
 --   Volume: 옷의 부피. 분해하면 나오는 재료의 개수이고, 재봉에 드는 천도 부피만큼 늘어남 (RecipeCatalog)
 -- 수제 가죽 옷 5종은 맨 아래의 HANDMADE. 만들 때마다 성능이 2~3등급 사이에서 무작위로 정해짐
+-- 전설의 동물의 특수 가죽으로 만드는 옷 44종(가죽 4 x 종류 11, 모두 3등급)은 LEGENDS
 -- 능력치가 게임에 주는 효과의 크기는 GameConfig.Clothing 에 있음
 
 local VARIANTS = {
@@ -149,6 +150,21 @@ local TYPES = {
 local HANDMADE = { Gloves = "수제 가죽 장갑", Hat = "수제 가죽 모자", Shoes = "수제 가죽 신발", OuterPants = "수제 가죽 바지", Coat = "수제 가죽 외투" }
 local HANDMADE_STEPS = 9
 
+-- 전설의 동물의 특수 가죽으로 만드는 3등급 옷. 가죽마다 모든 종류가 하나씩 있고 Id 는 종류 + 6 + 순서 (예: Coat61 = 예티 가죽 외투)
+--   제작으로만 얻음 (LegendHide 가 있는 옷은 뽑기에서 뺌). 보통의 3등급보다 좋고, 가죽마다 잘하는 능력치가 다름
+--   방한은 1.26 배를 넘지 않게 할 것 (4등급 튼튼형보다 따뜻해짐). 순서를 바꾸면 tools/clothing_designs.py 의 LEGENDS 도 맞출 것
+local LEGEND_TIER = 3
+local LEGENDS = {
+	{ Hide = "YetiHide", Name = "예티 가죽", Warmth = 1.2, Windproof = 1, Defense = 1, Durability = 1.25 }, -- 가장 따뜻함
+	{ Hide = "PolarBearHide", Name = "백곰 가죽", Warmth = 1.06, Windproof = 1, Defense = 1.45, Durability = 1.25 }, -- 가장 튼튼함
+	{ Hide = "RainbowWolfHide", Name = "무지개 늑대 가죽", Warmth = 1.06, Windproof = 1.4, Defense = 1, Durability = 1.25 }, -- 바람을 가장 잘 막음
+	{ Hide = "RedNoseHide", Name = "루돌프 가죽", Warmth = 1.1, Windproof = 1.15, Defense = 1.15, Durability = 1.6 }, -- 고루 좋고 가장 오래 감
+}
+local LEGEND_NAMES = {
+	Hat = "방한모", Face = "마스크", Neck = "목도리", Coat = "외투", Jumper = "점퍼", Shirt = "셔츠",
+	Gloves = "장갑", OuterPants = "덧바지", Pants = "바지", Socks = "양말", Shoes = "부츠",
+}
+
 local clothes = {}
 for _, kind in TYPES do
 	for tier, names in kind.Names do
@@ -193,6 +209,24 @@ for _, kind in TYPES do
 			Windproof = math.round(kind.Windproof * WINDPROOF_SCALE * quality * 10) / 10,
 			Defense = math.round(kind.Defense * DEFENSE_SCALE * quality * 10) / 10,
 			Durability = math.round(BASE_DURABILITY + DURABILITY_PER_TIER * quality),
+		})
+	end
+	for index, legend in LEGENDS do
+		table.insert(clothes, {
+			Id = kind.Id .. "6" .. index,
+			LegendHide = legend.Hide, -- 재료이자 색의 이름 (ClothingLooks.Legend)
+			Name = legend.Name .. " " .. LEGEND_NAMES[kind.Id],
+			Icon = kind.Icon,
+			Stack = 1,
+			Slots = kind.Slots,
+			Tier = LEGEND_TIER,
+			Volume = kind.Volume,
+			Salvage = { Id = "Cloth", Count = kind.Volume }, -- 특수 가죽은 돌려받지 못함
+			MainStat = "Warmth",
+			Warmth = math.max(MIN_WARMTH, math.round(kind.Warmth * WARMTH_PER_TIER[LEGEND_TIER] * legend.Warmth * 10) / 10),
+			Windproof = math.round(kind.Windproof * WINDPROOF_SCALE * LEGEND_TIER * legend.Windproof * 10) / 10,
+			Defense = math.round(kind.Defense * DEFENSE_SCALE * LEGEND_TIER * legend.Defense * 10) / 10,
+			Durability = math.round((BASE_DURABILITY + DURABILITY_PER_TIER * LEGEND_TIER) * legend.Durability),
 		})
 	end
 end

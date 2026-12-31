@@ -10,6 +10,7 @@
 --   IsAdvanced: 조리법을 읽어서 배워야 만들 수 있는 고급요리. 배우면 플레이어 속성 "Recipe_제작법Id" 가 true (스킬처럼 새 판에도 유지)
 --   IsSled: 가방에 들어가지 않고 앞 바닥에 놓이는 썰매. Prop: 가방 대신 앞 바닥에 놓이는 가구의 아이템 Id (PropService)
 --   Cost: { 재료 Id, 개수 }. 실패하면 재료의 절반(올림)만 잃음
+--   LegendHide: 전설의 동물의 특수 가죽으로 만드는 옷. 그 가죽을 가지고 있을 때만 목록에 보임 (SkillUI)
 -- 옷은 종류마다 5등급까지 자동으로 만듦: 1등급은 1레벨, 2등급은 3레벨, ... 5등급은 9레벨
 
 local ClothingCatalog = require(script.Parent:WaitForChild("ClothingCatalog"))
@@ -117,6 +118,16 @@ end
 
 -- 같은 종류·같은 등급의 옷 3종을 제작법 하나로 묶음
 for _, clothing in ClothingCatalog do
+	if clothing.LegendHide then -- 특수 가죽 옷: 하나마다 제작법이 따로 있고(예: SewCoat61), 가죽을 잃지 않게 항상 성공함
+		local recipe = {
+			Id = "Sew" .. clothing.Id, Name = clothing.Name, Icon = clothing.Icon, Skill = "Sew", Level = clothing.Tier * 2 - 1, Tier = clothing.Tier,
+			IsSure = true, LegendHide = clothing.LegendHide, Items = { clothing.Id }, Count = 1,
+			Cost = { { clothing.LegendHide, 1 }, { "Cloth", clothing.Volume + clothing.Tier } },
+		}
+		RecipeCatalog.ById[recipe.Id] = recipe
+		table.insert(RecipeCatalog.List, recipe)
+		continue
+	end
 	local id = "Sew" .. string.sub(clothing.Id, 1, -2) -- 예: Coat32 → SewCoat3
 	local recipe = RecipeCatalog.ById[id]
 	if not recipe then

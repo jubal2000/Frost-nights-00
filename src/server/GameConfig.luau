@@ -35,7 +35,7 @@ GameConfig.Time = {
 	DaySeconds = 600,          -- 낮 길이 (초)
 	NightSeconds = 180,        -- 밤 길이 (초)
 	NightWarnings = { 120, 30 }, -- 밤이 되기 이만큼 전에 불을 준비하라는 경고 알림 (초, 큰 수부터)
-	RestartDelay = 10,         -- 전원이 기절한 뒤 새 판까지 (초)
+	RestartDelay = 10,         -- 전원이 기절한 뒤 새 판까지 (초. Knockout.WakeAtBed 를 껐을 때만)
 }
 
 -- 날씨와 바람 (온도 단위: 도, 바람 단위: m/s)
@@ -145,6 +145,9 @@ GameConfig.Injuries = {
 	Chance = {                 -- 한 번 맞을 때의 확률 (0.3 = 30%)
 		Wolf = { Fracture = 0.05, Bleeding = 0.25, Infection = 0.12 },
 		Bear = { Fracture = 0.4, Bleeding = 0.4, Infection = 0.2 },
+		Yeti = { Fracture = 0.5, Bleeding = 0.2, Infection = 0.1 },
+		PolarBear = { Fracture = 0.45, Bleeding = 0.45, Infection = 0.2 },
+		RainbowWolf = { Fracture = 0.1, Bleeding = 0.4, Infection = 0.15 },
 	},
 	BleedingLoss = 0.5,        -- 출혈: 초당 줄어드는 HP
 	FractureSpeed = 0.55,      -- 골절: 이동 속도 배율
@@ -350,6 +353,7 @@ GameConfig.Animals = {
 	-- Weight: 생길 비중, Range: 도망형은 사람과 육식동물을 알아채고 달아나는 거리 (돌아다니기만 하는 육식동물은 절반) / 늑대와 곰은 위협하는 거리, Loot: { 최소, 최대 }
 	-- MinDistance: 비행기에서 이만큼은 떨어진 곳에 생김 (생략하면 위의 값), Near: 생기는 곳 ("Cave" 동굴, "Forest" 숲, "Grass" 맵 에디터로 놓은 마른풀밭. 생략하면 섬 전체. 해변 근처에는 적게)
 	-- ShoreChance: 위의 곳 대신 해변(Spawn.Shore)에 생길 확률
+	-- FleeScale: 달아나는 거리(위의 WoundedFlee 와, 다치지 않았을 때의 70)의 배율. 생략하면 1
 	-- Damage 가 있으면 사람을 공격함. Reach: 닿는 거리, AttackCooldown: 공격 간격 (초)
 	Kinds = {
 		Pheasant = { Name = "꿩", Weight = 24, MinDistance = 220, HP = 12, WalkSpeed = 4, RunSpeed = 17, Range = 84, TrackSize = 0.6, Loot = { Meat = { 1, 1 }, Feather = { 3, 6 } } },
@@ -365,7 +369,39 @@ GameConfig.Animals = {
 			Near = "Cave", MinDistance = 300, WarnDistance = 22, HuntSpeed = 27, HuntDamage = 70, ChaseSeconds = 30, Damage = 35, Reach = 6, AttackCooldown = 1,
 			Charge = { Overrun = 14, Rest = 2.5 }, -- 돌진할 때 사람을 지나쳐 가는 거리, 돌진 뒤 쉬는 시간 (초)
 		},
+		-- 전설의 동물 (Legend): 종류마다 섬에 한 마리뿐이고 Count 에 세지 않음. 잡으면 보상 상자가 떨어짐 (아래의 GameConfig.Legends)
+		--   Hide: 상자에 하나 들어가는 특수 가죽, Loot: 상자에 함께 들어가는 고기
+		--   Size: 몸이 커서 때릴 때 더 닿는 거리, HitSize: 쏘거나 던질 때 가운데에서 이만큼 벗어나도 맞은 것으로 봄 (보통 동물은 3), IsFearless: 총소리에 달아나지 않음
+		--   Bathes: 온천 둘레(Home)에 살며 가끔 온천에 들어감. StartDistance: Spawn.StartDistance 대신 쓰는 거리
+		Yeti = {
+			Name = "거대 예티", Legend = true, Weight = 0, HP = 900, WalkSpeed = 6, RunSpeed = 17, Range = 38, TrackSize = 3.2, Loot = { Meat = { 5, 7 } }, Hide = "YetiHide",
+			Near = "Spring", Bathes = true, IsFearless = true, StartDistance = 150, Size = 4, HitSize = 5, WarnDistance = 24, Damage = 40, Reach = 9, AttackCooldown = 2.2,
+		},
+		PolarBear = {
+			Name = "거대 백곰", Legend = true, Weight = 0, HP = 700, WalkSpeed = 5, RunSpeed = 28, Range = 42, TrackSize = 3.2, Loot = { Meat = { 6, 8 } }, Hide = "PolarBearHide",
+			Near = "Shore", IsFearless = true, Size = 5, HitSize = 5, WarnDistance = 28, HuntSpeed = 27, HuntDamage = 100, ChaseSeconds = 30, Damage = 45, Reach = 10, AttackCooldown = 1.2,
+			Charge = { Overrun = 18, Rest = 2.5 },
+		},
+		RainbowWolf = {
+			Name = "무지개 늑대", Legend = true, Weight = 0, HP = 380, WalkSpeed = 7, RunSpeed = 20, Range = 44, TrackSize = 1.9, Loot = { Meat = { 3, 4 } }, Hide = "RainbowWolfHide",
+			Near = "Forest", IsFearless = true, Size = 2, HitSize = 3.5, WarnDistance = 20, HuntSpeed = 26, HuntDamage = 40, ChaseSeconds = 30, Damage = 18, Reach = 6.5, AttackCooldown = 1.2,
+		},
+		RedNose = { -- 사람을 보면 달아남. 늑대와 곰은 노리지 않음
+			Name = "루돌프", Legend = true, Weight = 0, MinDistance = 220, HP = 240, WalkSpeed = 18, RunSpeed = 66, FleeScale = 3, Range = 115, TrackSize = 1.8, Loot = { Meat = { 4, 6 } }, Hide = "RedNoseHide",
+			Near = "Conifer", Size = 1,
+		},
 	},
+}
+
+-- 전설의 동물 (위의 Animals.Kinds 에서 Legend 인 것). 잡으면 보상 상자가 하나 떨어지고, 사람마다 자기 몫이 따로 들어 있어 각자 한 번씩 꺼냄
+GameConfig.Legends = {
+	RespawnDays = 7,           -- 잡힌 뒤 이만큼 아침이 지나면 다시 생김
+	Tier = 3,                  -- 상자에 하나씩 들어 있는 옷과 도구의 등급. 여기에 기본 요리 1개, 고기, 특수 가죽 1개가 더 들어 있음
+	VanishSeconds = 600,       -- 이 시간이 지나면 물건이 남아 있어도 상자가 사라짐 (초)
+	Spring = { 25, 85 },       -- 예티가 생기는 곳: 온천 가운데에서 떨어진 거리 { 최소, 최대 }
+	HomeRadius = 110,          -- 예티가 온천 가운데에서 이만큼 벗어나면 돌아감 (스터드)
+	BatheEvery = { 90, 180 },  -- 온천욕을 하고 나서 다시 하기까지 (초)
+	BatheSeconds = { 35, 60 }, -- 한 번 물에 앉아 있는 시간. 그동안은 맞지 않는 한 사람을 건드리지 않음
 }
 
 -- 제작, 재봉, 수선에 걸리는 시간 (초)
@@ -589,6 +625,10 @@ GameConfig.Knockout = {
 	Health = 20,               -- 깨어난 뒤 HP
 	MinWarmth = 40,            -- 깨어난 뒤 최소 체온 (Health.ColdBelow 보다 커야 바로 HP가 줄지 않음)
 	MinHunger = 20,            -- 깨어난 뒤 최소 포만감 (Health.HungryBelow 보다 커야 함)
+	-- 심폐소생술을 못 받거나 전원이 기절하면 마지막으로 누운 침대 옆(누운 적이 없으면 시작 지점)에서 깨어나고, 장착한 것 말고 가방에 든 것을 모두 잃음
+	WakeAtBed = true,          -- false 면 예전처럼 그 판에는 못 깨어나고, 전원이 기절하면 새 판
+	WipeSeconds = 5,           -- 전원이 기절하면 살려 줄 사람이 없으므로 이만큼만 기다림 (초)
+	Wake = { Health = 50, MinWarmth = 70, MinHunger = 50, MinStamina = 50 }, -- 그렇게 깨어났을 때의 HP 와, 체온·포만감·기력의 최소값
 }
 
 GameConfig.World = {
@@ -882,6 +922,7 @@ GameConfig.Containers = {
 		DogHouse = { Name = "개집", Capacity = 4 },
 		FishedChest = { Name = "건져 올린 상자", Capacity = 4 }, -- 낚시로 건짐 (Fishing.Chest). 다 꺼내거나 시간이 지나면 사라짐
 		FancyChest = { Name = "화려한 상자", Capacity = 4 }, -- 화려한 미끼로 건짐. 다 꺼내거나 시간이 지나면 사라짐
+		LegendChest = { Name = "전설의 상자", Capacity = 12, Scale = 1.6 }, -- 전설의 동물이 떨어뜨림 (Legends). 칸은 사람마다 따로 있음
 		Sled = { Name = "썰매", Capacity = 4, StackScale = 1 }, -- 제작으로 만듦. 아이템과 떼어 온 창문·가구를 실음 (가구는 한 칸에 하나)
 		DryingRack = { Name = "건조대", Capacity = 12 }, -- 제작으로 만듦 (4칸씩 3줄). 말릴 수 있는 것만, 한 칸에 하나씩 걸림. 칸을 바꾸면 ContainerBuilder 의 끈 자리도
 		SharedChest = { Name = "공용상자", Capacity = 20, StackScale = 10 }, -- 건축으로 만듦. 건축 재료와 떼어 온 창문·가구만 들어가고, StackScale: 한 칸에 가방의 몇 배까지 겹치는지 (나무토막 50, 돌 100, 창문과 가구 10)

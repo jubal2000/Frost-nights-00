@@ -13,7 +13,7 @@ local RejoinService = {}
 -- 적어 두는 플레이어 속성. 여기에 없는 것(체감온도, 쉬는 중인지 등)은 생존 계산 때 다시 정해짐
 local SAVED = {
 	HP = true, Warmth = true, Hunger = true, Starving = true, Stamina = true, Damp = true,
-	Downed = true, DownUntil = true,
+	Downed = true, DownUntil = true, SleepSpot = true,
 	Fracture = true, Bleeding = true, InfectedUntil = true, SevereWound = true, Parasite = true, FoodPoisonUntil = true,
 	Vitamin = true, ScurvyRisk = true, Scurvy = true,
 	Capacity = true, HeldSlot = true, BaitChoice = true, RawMeatWarned = true,

@@ -383,7 +383,7 @@ local function getMateNote(other: Player): string
 		return "HP " .. math.round(other:GetAttribute("HP") or 0)
 	end
 	local left = (other:GetAttribute("DownUntil") or 0) - workspace:GetServerTimeNow()
-	return if left > 0 then string.format("기절함! %d초 안에 interact 로 심폐소생술", left) else "기절함. 늦어서 이번 판에는 깨울 수 없음"
+	return if left > 0 then string.format("기절함! %d초 안에 interact 로 심폐소생술", left) else "기절함. 늦어서 심폐소생술은 못 하고, 곧 마지막으로 잔 곳에서 깨어남"
 end
 
 -- 가장 가까운 물과 얼음. 지형을 위에서 내려다보며 여러 방향과 거리를 살핌 (낚시할 수 있는 자리인지는 서버가 판단)

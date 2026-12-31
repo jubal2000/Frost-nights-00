@@ -67,7 +67,7 @@ local function findSheet(id: string, count: number): (string?, Vector2?)
 	local key = resolve(id)
 	local item = Inventory.Items[key]
 	key = if item and item.Look then item.Look else key -- 수제 옷은 성능이 달라도 그림이 같음
-	local place = IconSheets.Icons[ItemLooks.GetShape(key, count)] or IconSheets.Icons[key .. "11"] -- "11": 장갑, 양말, 신발의 빈칸
+	local place = IconSheets.Icons[ItemLooks.GetIcon(key, count)] or IconSheets.Icons[key .. "11"] -- "11": 장갑, 양말, 신발의 빈칸
 	local number = if place then IconSheets.Sheets[place[1]] else nil
 	if not place or not number or number == 0 then
 		return nil, nil
@@ -95,9 +95,9 @@ local function getView(shape: string): CFrame
 	return CFrame.Angles(math.rad(angles[1]), 0, 0) * CFrame.Angles(0, 0, math.rad(angles[2])) * CFrame.Angles(0, math.rad(angles[3]), 0)
 end
 
-local function addPieces(pieces: { Piece }, shape: string, tint: Color3?)
+local function addPieces(pieces: { Piece }, shape: string, tint: Color3?, id: string?)
 	for _, name in GearMeshes.GetNames(shape) do
-		local color, material = ItemLooks.GetLook(name)
+		local color, material = ItemLooks.GetLook(name, id)
 		local role = string.match(name, "_(%a+)$")
 		if tint and (role == "Main" or role == "Blanket") then
 			color = tint
@@ -151,7 +151,7 @@ local function getPieces(id: string, count: number): ({ Piece }, CFrame)
 	if kind == "Bed" then
 		addPieces(pieces, "Bed", Inventory.TierColors[if item then item.BedTier else 1])
 	else
-		addPieces(pieces, ItemLooks.GetShape(id, count))
+		addPieces(pieces, ItemLooks.GetShape(id, count), nil, id)
 	end
 	return pieces, getView("")
 end
@@ -307,24 +307,41 @@ local function draw(label: TextLabel)
 	end
 end
 
+-- 이미지를 불러옴. 번호(글자)만 넘기면 멀쩡한 이미지도 실패로 나올 수 있어서 ImageLabel 을 만들어 넘김.
+-- 실패하면 3D 모델로 보여 주면서 RETRY_SECONDS 뒤에 다시 해 봄
+local RETRY_SECONDS = { 3, 10, 30 }
 local function load(image: string)
 	states[image] = "Loading"
 	task.spawn(function()
-		local isLoaded = false
-		pcall(function()
-			ContentProvider:PreloadAsync({ image }, function(_, status)
-				isLoaded = status == Enum.AssetFetchStatus.Success
+		local sample = Instance.new("ImageLabel")
+		sample.Image = image
+		for try = 0, #RETRY_SECONDS do
+			if try > 0 then
+				task.wait(RETRY_SECONDS[try])
+			end
+			local result = "응답 없음"
+			local isOk, problem = pcall(function()
+				ContentProvider:PreloadAsync({ sample }, function(_, status)
+					result = status.Name
+				end)
 			end)
-		end)
-		states[image] = if isLoaded then "Ready" else "Failed"
-		if not isLoaded then
-			warn("[ItemIcon] 이미지를 불러오지 못해 3D 모델이나 이모지로 보여 줍니다: " .. image)
-		end
-		for label, info in shown do -- 기다리던 칸을 다시 그림
-			if info.Image == image then
-				draw(label)
+			if not isOk then
+				result = tostring(problem)
+			end
+			local isLoaded = result == "Success" or sample.IsLoaded
+			states[image] = if isLoaded then "Ready" else "Failed"
+			for label, info in shown do -- 기다리던 칸을 다시 그림
+				if info.Image == image then
+					draw(label)
+				end
+			end
+			if isLoaded then
+				break
+			elseif try == #RETRY_SECONDS then
+				warn("[ItemIcon] 이미지를 불러오지 못해 3D 모델이나 이모지로 보여 줍니다: " .. image .. " (" .. result .. ")")
 			end
 		end
+		sample:Destroy()
 	end)
 end
 
@@ -389,7 +406,7 @@ if RunService:IsStudio() then
 	end
 	known.Sled = true -- 제작 목록에만 나옴
 	for id, item in Inventory.Items do -- 아이템을 더하고 그림을 다시 만들지 않았을 때
-		if not IconSheets.Icons[ItemLooks.GetShape(item.Look or id)] then
+		if not IconSheets.Icons[ItemLooks.GetIcon(item.Look or id)] then
 			warn("[ItemIcon] PNG 그림이 없는 아이템입니다. python3 tools/make_item_icons.py 를 실행하세요: " .. id)
 		end
 	end
