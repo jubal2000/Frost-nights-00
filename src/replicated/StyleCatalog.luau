@@ -8,7 +8,7 @@
 --   플레이어 속성 Gender("M" 남, "F" 여): 얼굴과 기본 헤어가 달라짐. 꾸미기를 꺼도 그대로이고, 옷은 성별과 상관없이 입음
 --   플레이어 속성 StyleFace(눈의 모양과 눈동자 색), StyleMouth(입 모양), StyleHair(무료 헤어의 모양과 색, 예: "Bob3"): 고른 것의 Id, "" 는 기본. 꾸미기를 꺼도 그대로
 --   날개(W01~)와 오로라(A01~)는 한 가지만 든 세트(SlotId). 옷 세트와 따로 사고 따로 입으며, 옷 세트를 갈아입어도 그대로 남음
---   내 화면에만 있는 속성: TryStyle(미리 입어보는 세트. 서버에는 보내지 않음)
+--   내 화면에만 있는 속성(서버에는 보내지 않음): TryStyle(미리 입어보는 세트), StyleView(장비 창에서 보는 것. "Try" 는 미리보기 탭이고, 이때만 입어보는 옷이 보임), TryStyleOff(미리보기에서 끈 칸들 "Hat,Bag")
 
 local StyleMeshData = require(script.Parent:WaitForChild("StyleMeshData")) :: any
 
@@ -35,6 +35,12 @@ StyleCatalog.Sets = {
 	{ Id = "P06", Name = "하트 선글라스", Group = "Pink", Text = "하트 티셔츠, 청치마, 분홍 선글라스" },
 	{ Id = "P07", Name = "검은 장미", Group = "Pink", Text = "장미 다발 티셔츠와 사슬을 단 치마" },
 	{ Id = "P08", Name = "분홍 봄버", Group = "Pink", Text = "분홍 재킷과 나팔바지, 모자와 헤드폰" },
+	{ Id = "J01", Name = "반쪽 광대", Group = "Jester", Text = "두 뿔 두건과 얼굴을 가린 가면, 빨강과 검정이 갈린 나팔바지" },
+	{ Id = "J02", Name = "서커스 소녀", Group = "Jester", Text = "고깔모자와 주름 깃, 양쪽 무늬가 다른 스타킹" },
+	{ Id = "J03", Name = "하트 인형", Group = "Jester", Text = "하트를 단 작은 실크해트와 호박 치마, 긴 뒷자락" },
+	{ Id = "J04", Name = "세 뿔 광대", Group = "Jester", Text = "세 뿔 모자와 반쪽 가면, 마름모 풍선 바지와 코가 말린 신발" },
+	{ Id = "J05", Name = "서커스 소년", Group = "Jester", Text = "데이지를 꽂은 중산모와 빨간 코, 물방울 셔츠와 통 넓은 바지" },
+	{ Id = "J06", Name = "하트 신사", Group = "Jester", Text = "깃털 실크해트와 하트 외알 안경, 긴 뒷자락의 연미복" },
 	{ Id = "W01", Name = "하얀 깃털 날개", Group = "Extra", Text = "겹겹이 포개진 하얀 깃털. 천천히 퍼덕여요", SlotId = "Wings", IsFree = true },
 	{ Id = "W02", Name = "검은 깃털 날개", Group = "Extra", Text = "밤처럼 검은 깃털. 천천히 퍼덕여요", SlotId = "Wings" },
 	{ Id = "W03", Name = "보라 박쥐 날개", Group = "Extra", Text = "끝으로 갈수록 분홍빛이 도는 날개막", SlotId = "Wings" },
@@ -48,7 +54,7 @@ StyleCatalog.Sets = {
 	{ Id = "A05", Name = "금빛 별무리", Group = "Extra", Text = "반짝이며 떠오르는 금빛 별가루", SlotId = "Aura" },
 	{ Id = "A06", Name = "잉걸불", Group = "Extra", Text = "발밑에서 피어오르는 붉은 불티", SlotId = "Aura" },
 } :: { Set }
-StyleCatalog.Groups = { { Id = "All", Name = "전체" }, { Id = "Street", Name = "스트리트" }, { Id = "Pink", Name = "핑크" }, { Id = "Extra", Name = "날개·오로라" }, { Id = "Mine", Name = "내 옷" } }
+StyleCatalog.Groups = { { Id = "All", Name = "전체" }, { Id = "Street", Name = "스트리트" }, { Id = "Pink", Name = "핑크" }, { Id = "Jester", Name = "광대" }, { Id = "Extra", Name = "날개·오로라" }, { Id = "Mine", Name = "내 옷" } }
 
 -- 꾸미기 전용 칸. Replaces: 이 칸에 꾸미기 옷을 입거나 감추면 보이지 않는 일반 장비 칸
 export type Slot = { Id: string, Name: string, Icon: string, Replaces: { string } }
@@ -117,6 +123,10 @@ function StyleCatalog.Owns(player: Player, setId: string): boolean
 	return table.find(string.split(player:GetAttribute("StyleOwned") or "", ","), setId) ~= nil
 end
 
+function StyleCatalog.IsTryOff(player: Player, slotId: string): boolean -- 미리보기에서 끈 칸인지
+	return table.find(string.split(player:GetAttribute("TryStyleOff") or "", ","), slotId) ~= nil
+end
+
 -- 지금 보여 줄 꾸미기: 칸 Id → 세트 Id 또는 "Hide". 꺼 두었거나 비어 있는 칸은 없음
 function StyleCatalog.GetLook(player: Player): { [string]: string }
 	local look: { [string]: string } = {}
@@ -126,10 +136,17 @@ function StyleCatalog.GetLook(player: Player): { [string]: string }
 			look[slot.Id] = if id ~= "" then id else nil :: any
 		end
 	end
-	local try = player:GetAttribute("TryStyle") -- 미리 입어보는 세트는 지금 모습 위에 덧입힘
+	local try = if player:GetAttribute("StyleView") == "Try" then player:GetAttribute("TryStyle") else nil -- 미리보기 탭에서는 입어보는 세트를 지금 모습 위에 덧입힘
 	if try and StyleCatalog.ById[try] then
 		for _, slotId in StyleCatalog.GetSetSlots(try) do
-			look[slotId] = if StyleCatalog.Has(try, slotId) then try else "Hide"
+			if not StyleCatalog.IsTryOff(player, slotId) then -- 끈 칸은 원래 입은 것이 보임
+				look[slotId] = if StyleCatalog.Has(try, slotId) then try else "Hide"
+			end
+		end
+		for _, slot in StyleCatalog.Slots do -- 세트에 없는 칸(옷을 입어 볼 때의 날개와 오로라 등)은 끄면 원래 입은 것이 사라짐
+			if StyleCatalog.IsTryOff(player, slot.Id) and not table.find(StyleCatalog.GetSetSlots(try), slot.Id) then
+				look[slot.Id] = nil :: any
+			end
 		end
 	end
 	return look
@@ -204,7 +221,7 @@ function StyleCatalog.GetFreeHair(player: Player): (string, number) -- 고른 �
 end
 function StyleCatalog.MakeFreeHair(shape: string, color: number): Hair
 	local sheet = StyleCatalog.HairColors[color].Sheet
-	return { Models = { "StHair" .. shape .. "_Head_Low", "StHair" .. shape .. "Low_Head_Low" }, SetId = sheet, Color = Color3.fromHex(StyleMeshData.Hair[sheet]) }
+	return { Models = { "StHair" .. shape .. "_Head_Hair", "StHair" .. shape .. "Low_Head_Hair" }, SetId = sheet, Color = Color3.fromHex(StyleMeshData.Hair[sheet]) }
 end
 -- 헤어. setId: 꾸미기 칸에 고른 세트(없으면 고른 무료 헤어). Models 는 온전한 머리와 모자 아래로 보이는 부분(이름의 끝이 Low) 둘이고, IsHairShown 으로 하나만 골라 그림
 function StyleCatalog.IsHairShown(name: string, hasHat: boolean): boolean
@@ -230,6 +247,7 @@ end
 export type Skirt = { Low: number, X: number, Z: number }
 StyleCatalog.Skirts = {
 	StPleated = { Low = -0.98, X = 1.44, Z = 1.16 }, StDenimSkirt = { Low = -0.86, X = 1.36, Z = 1.1 }, StRuffle = { Low = -0.98, X = 1.36, Z = 1.08 },
+	StPeakSkirt = { Low = -0.49, X = 1.48, Z = 1.15 }, StPumpkinSkirt = { Low = -0.8, X = 1.3, Z = 1.0 }, -- 광대 세트 (tools/jester_shapes.py)
 } :: { [string]: Skirt }
 StyleCatalog.SkirtTop = 0.2 -- 모든 치마의 허리 높이
 StyleCatalog.SkirtLength = 0.8 -- 치마의 길이. 1 이면 모델 그대로이고, 0.8 이면 20% 짧음
@@ -251,13 +269,16 @@ function StyleCatalog.IsShortSleeve(setId: string?): boolean -- 아래팔이 보
 	return not hasModel(setId, "Top", "LowerArm") or hasModel(setId, "Top", "^StShirt_")
 end
 function StyleCatalog.IsCropped(setId: string?): boolean -- 허리가 드러나는 짧은 윗옷인지 (일반 바지의 허리 부분을 그려야 함)
-	return hasModel(setId, "Top", "Crop_") or hasModel(setId, "Top", "^StBomber_") or hasModel(setId, "Top", "^StCorset_")
+	return hasModel(setId, "Top", "Crop_") or hasModel(setId, "Top", "^StBomber_") or hasModel(setId, "Top", "^StCorset_") or hasModel(setId, "Top", "Bodice_")
 end
 function StyleCatalog.HidesHair(setId: string?): boolean -- 머리카락과 겹치는 모자인지 (고양이 귀는 그대로)
-	return hasModel(setId, "Hat", "^StCap_") or hasModel(setId, "Hat", "^StBeret_")
+	return hasModel(setId, "Hat", "^StCap_") or hasModel(setId, "Hat", "^StTrioCap_") or StyleCatalog.CoversHair(setId)
+end
+function StyleCatalog.CoversHair(setId: string?): boolean -- 머리카락이 하나도 안 보이게 다 감싸는 두건인지
+	return hasModel(setId, "Hat", "^StJesterHood_")
 end
 function StyleCatalog.CoversLegs(setId: string?): boolean -- 허벅지까지 다 덮는 스타킹인지
-	return hasModel(setId, "Legs", "^StTights_")
+	return hasModel(setId, "Legs", "Tights_")
 end
 -- 다리 옷이 긴 바지에 가려지는지. 꾸미기 아래옷이 없으면 입고 있는 일반 바지가 보임
 function StyleCatalog.IsLegsCovered(player: Player): boolean

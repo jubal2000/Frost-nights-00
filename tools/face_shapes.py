@@ -4,7 +4,8 @@
 #   헤어는 모양마다 둘: HairShag(정수리에서 끝까지 이어지는 온전한 머리)와 HairShagLow(모자 아래로 보이는 부분). 둘 중 하나만 그림 (StyleCatalog 의 IsHairShown)
 #   얼굴에 쓰는 일반 장비(고글, 마스크, 바라클라바)는 눈높이 EYE_Y 에 맞게 게임이 조금 내려서 그림 (ClothingView 의 FACE_FITS. 눈의 자리나 크기를 바꾸면 함께 맞출 것)
 import numpy as np
-RECT['hair'] = ('Low', 896, 512, 1024, 768); RECT['eyeM'] = RECT['eyeF'] = ('Low', 0, 0, 448, 448)
+RECT['hair'] = ('Hair', 0, 0, 1024, 960);  # 헤어는 세트마다 전용 장(1024)을 씀
+RECT['eyeM'] = RECT['eyeF'] = ('Low', 0, 0, 448, 448)
 def put_uv(part, verts, faces, uvs): GEO[CUR[0]][CUR[1]].append(('uv', part, np.array(verts, float), [tuple(f) for f in faces], np.array(uvs, float)))  # uvs: 꼭짓점마다의 자리 (왼쪽 위가 0, 0)
 
 # ==== 머리: 통통한 볼과 넓고 둥근 턱 ====
@@ -131,31 +132,53 @@ def paint_eye(face, w, h):  # 눈 한쪽의 그림 (직접 그림)
     return clip(img)
 
 # ==== 헤어 ====
-def paint_hair(root, tip, w, h):  # 가닥 하나의 그림. 가로: 가닥의 폭, 세로: 뿌리에서 끝까지
-    U, V = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h); r = np.random.RandomState(3); fine = np.interp(U[0] * 40, np.arange(42), r.uniform(-1, 1, 42)); wide = np.interp(U[0] * 11, np.arange(13), r.uniform(-1, 1, 13))
-    t = clip(V * 1.15 - 0.05)[..., None]; c = rgb(root) * (1 - t) + rgb(tip) * t; k = 0.90 + 0.10 * fine + 0.10 * wide - 0.30 * np.abs(U * 2 - 1) ** 3 - 0.16 * smooth(0.25, 0, V)
-    shine = np.exp(-((V - 0.36 - 0.05 * wide - 0.03 * fine) / 0.09) ** 2) * (1 - np.abs(U * 2 - 1) ** 2); c = c * k[..., None]; return clip(c + shine[..., None] * 0.16 * (0.35 + rgb(tip)))
+SPLIT = set()  # 오른쪽과 왼쪽의 색이 다를 수 있는 헤어. 가닥 그림 8개 가운데 앞의 4개는 왼쪽, 뒤의 4개는 오른쪽에만 씀
+COLUMNS = 8  # 머리 텍스처에 나란히 그린 가닥 그림의 수. 가닥마다 하나를 무작위로 골라 써서 같은 무늬가 되풀이되지 않게 함
+def line_noise(r, u, v, count, bend=0.0, rows=5):  # 세로로 긴 결. u, v: 자리(0~1), count: 가로의 결 수, bend: 결이 옆으로 휘는 정도, rows: 위아래로 달라지는 마디 수
+    shift = np.interp(v[:, 0] * 6, np.arange(8), r.uniform(-1, 1, 8))[:, None] * bend; x = clip(u + shift, 0, 0.9999) * count; g = r.uniform(-1, 1, (rows + 2, count + 2)); y = v * rows; i, j = x.astype(int), y.astype(int); fx, fy = x - i, y - j; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy)
+    return (g[j, i] * (1 - fx) + g[j, i + 1] * fx) * (1 - fy) + (g[j + 1, i] * (1 - fx) + g[j + 1, i + 1] * fx) * fy
+def paint_strand(root, tip, w, h, seed):  # 가닥 하나의 그림. 가로: 가닥의 폭, 세로: 뿌리에서 끝까지
+    r = np.random.RandomState(seed); U, V = np.meshgrid((np.arange(w) + 0.5) / w, (np.arange(h) + 0.5) / h); root, tip = rgb(root), rgb(tip); light = float(tip.mean())
+    clump = line_noise(r, U, V, 5, 0.05, 2); wide = line_noise(r, U, V, 13, 0.035, 3); fine = line_noise(r, U, V, 38, 0.02, 5); thin = line_noise(r, U, V, 90, 0.012, 7)
+    t = clip(V * 1.1 - 0.06 + 0.09 * wide + 0.05 * fine)[..., None]; c = root * (1 - t) + tip * t  # 결마다 뿌리의 색이 내려온 길이가 다름
+    warm = np.array([1.05, 1.0, 0.93]); c = c * warm ** (wide * 0.8 + fine * 0.5)[..., None]  # 결마다 색이 조금씩 다름
+    k = 1 + 0.10 * clump + 0.10 * wide + 0.12 * fine + 0.08 * thin; k -= 0.22 * smooth(0.30, 0.75, -wide - 0.35 * fine) + 0.12 * smooth(0.35, 0.8, -fine)  # 가닥 사이의 어두운 틈
+    k *= 1 - 0.24 * np.abs(U * 2 - 1) ** 3.5; k *= 1 - 0.14 * smooth(0.22, 0, V)
+    at = 0.35 + 0.050 * wide + 0.030 * fine + 0.018 * thin; size = 0.075 + 0.03 * clump; ring = np.exp(-((V - at) / size) ** 2) * smooth(-0.35, 0.55, fine + 0.5 * thin + 0.3 * wide)  # 윤기: 매끈한 띠가 아니라 결마다 끊기고 높이가 다름
+    low = 0.45 * np.exp(-((V - 0.72 - 0.06 * wide) / 0.09) ** 2) * smooth(0.0, 0.7, fine + 0.4 * thin); glow = (ring + low)[..., None]
+    return clip(c * k[..., None] + glow * (0.05 + 0.15 * light) * (0.45 + tip / max(light, 0.12) * 0.55))
+def paint_hair(root, tip, w, h, root2=None, tip2=None): return np.concatenate([paint_strand(root if i >= 4 or not root2 else root2, tip if i >= 4 or not tip2 else tip2, w // COLUMNS, h, 100 + i) for i in range(COLUMNS)], 1)  # root2, tip2: 왼쪽 절반의 색 (SPLIT 헤어만)
 def s_of(y): return 0.6 * np.arccos(clip(y / 0.53, 0, 1)) if y >= 0 else 0.942 - y  # 정수리에서 이 높이까지 머리를 따라 내려온 길이
 def scalp(a, s, lift):  # a: 앞이 0, 오른쪽이 + (라디안). lift: 머리에서 떨어진 거리
     f = np.minimum(s / 0.6, np.pi / 2); r = (0.592 + lift) * np.sin(f); return np.array([np.sin(a) * r, (0.53 + lift) * np.cos(f) - np.maximum(s - 0.942, 0), -np.cos(a) * r * 0.975])
-def lock(a0, s0, a1, s1, half, lift=0.07, flick=0.0, wave=0.0, thick=0.045, steps=13, sharp=4.0, sway=0.0, flare=0.0, tuck=False):  # 정수리에서 끝까지 한 번에 내려오는 가닥 하나
+def lock(a0, s0, a1, s1, half, lift=0.07, flick=0.0, wave=0.0, thick=0.045, steps=13, sharp=4.0, sway=0.0, flare=0.0, tuck=False, fine=2):  # 정수리에서 끝까지 한 번에 내려오는 가닥 하나
     # half: 폭의 절반(라디안)이라 정수리에서는 한 점에 모이고 내려올수록 넓어짐. lift: 머리에서 떨어진 거리, flick: 끝이 밖으로 뻗침(음수면 안으로 말림), sway: 끝이 옆으로 휨, flare: 내려갈수록 벌어짐
     T = np.linspace(0, 1, steps); T = T if s1 - s0 < 1.3 else 1 - (1 - T) ** 0.9; S_ = s0 + (s1 - s0) * T; low_ = np.maximum(S_ - 0.942, 0)
-    P = np.array([scalp(a0 + (a1 - a0) * min(1, t / 0.55) ** 0.8 + sway * t ** 2.5 + wave * 0.5 * np.sin(q * 6 + a0 * 3) * min(1, q), q, lift * ((0.55 + 0.45 * smooth(0.25, 0.9, t)) if tuck else 1) + flare * w + flick * t ** 3 + wave * np.sin(q * 6.5 + a0) * min(1, q)) for t, q, w in zip(T, S_, low_)])
-    width = np.maximum(0.592 * np.sin(np.minimum(S_ / 0.6, np.pi / 2)), 0.05) * half * (1 + 0.25 * low_); V_ = np.where(S_ < 0.55, 0.36 * S_ / 0.55, 0.36 + 0.64 * (S_ - 0.55) / max(0.1, s1 - 0.55)); strand(P, width, thick, sharp, along=V_)  # 윤기가 모든 가닥에서 같은 높이에 고리처럼 이어지게
-def strand(P, w, thick, sharp=2.2, center=(0, -0.05, 0), along=None):
-    n = len(P); T = np.linspace(0, 1, n); d = np.gradient(P, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9; V, F, UV = [], [], []; whole = along is not None; along = T if along is None else along; w = np.ones(n) * w
-    for i in range(n):
-        o = P[i] - np.array(center); o[1] = max(o[1], 0) * 1.2; o = o - d[i] * o.dot(d[i]); o /= np.linalg.norm(o) + 1e-9; side = np.cross(d[i], o); k = (1 if whole else min(1, (T[i] + 0.12) / 0.3) ** 0.5) * max(0.0, 1 - T[i] ** sharp) ** 0.65 + 0.03; h_ = thick * k ** 0.6 * (min(1, 0.35 + T[i] * 2.2) if whole else 1)
-        for x, h, u in ((-1, 0, 0), (-0.55, 0.75, 0.22), (0, 1, 0.5), (0.55, 0.75, 0.78), (1, 0, 1), (0, -0.45, 0.5)): V.append(P[i] + side * x * w[i] * k + o * h * h_); UV.append((0.03 + 0.94 * u, 0.02 + 0.96 * along[i]))
-    for i in range(n - 1): F += [(i * 6 + k, i * 6 + (k + 1) % 6, i * 6 + 6 + (k + 1) % 6, i * 6 + 6 + k) for k in range(6)]
-    F += [tuple(range(5, -1, -1)), tuple((n - 1) * 6 + k for k in range(6))]; f = F[1]; q = np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]]); mid = np.mean([V[k] for k in f], 0) - P[0]  # 면이 바깥을 보게
-    if q.dot(mid) < 0: F = [f[::-1] for f in F]
+    P = np.array([scalp(a0 + (a1 - a0) * min(1, t / 0.55) ** 0.8 + sway * t ** 2.5 + wave * 0.5 * np.sin(q * 6 + a0 * 3) * min(1, q), q, lift * ((0.55 + 0.45 * smooth(0.25, 0.9, t)) if tuck else 1) * (0.55 + 0.45 * smooth(0.0, 0.32, q)) + flare * w + flick * t ** 3 + wave * np.sin(q * 6.5 + a0) * min(1, q)) for t, q, w in zip(T, S_, low_)])
+    width = np.maximum(0.592 * np.sin(np.minimum(S_ / 0.6, np.pi / 2)), 0.05) * half * (1 + 0.25 * low_); V_ = np.where(S_ < 0.55, 0.36 * S_ / 0.55, 0.36 + 0.64 * (S_ - 0.55) / max(0.1, s1 - 0.55)); strand(P, width, thick, sharp, along=V_, fine=fine)  # 윤기가 모든 가닥에서 같은 높이에 고리처럼 이어지게
+HR = np.random.RandomState(1)  # 가닥의 잔 모양을 정하는 난수. 헤어마다 다시 시작함
+def strand(P, w, thick, sharp=2.2, center=(0, -0.05, 0), along=None, fine=2):  # 큰 가닥 하나와, 그 위에 같은 길을 따라 흐르는 가는 가닥 fine 개
+    P = np.asarray(P, float); n = len(P); T = np.linspace(0, 1, n); whole = along is not None; along = T if along is None else np.asarray(along); w = np.ones(n) * w; d = np.gradient(P, axis=0); d /= np.linalg.norm(d, axis=1, keepdims=True) + 1e-9; O = P - np.array(center); O[:, 1] = np.maximum(O[:, 1], 0) * 1.2; O = O - d * (O * d).sum(1, keepdims=True); O /= np.linalg.norm(O, axis=1, keepdims=True) + 1e-9; Z = np.cross(d, O)
+    ridge_strip(P, Z, O, T, w, thick, sharp, whole, along, 6)
+    for _ in range(fine):
+        x = HR.uniform(-0.72, 0.72); drift = HR.uniform(-0.22, 0.22); long = HR.uniform(0.86, 1.07); m = max(6, n - 4); q = np.linspace(0.02 if whole else 0.0, long, m); stray = HR.uniform() < 0.16  # 몇 가닥은 살짝 뜬 잔머리
+        def at(A):  # 길을 따라 다시 고름. 끝을 지나면 곧게 이어짐
+            B = np.stack([np.interp(q, T, A[:, k]) for k in range(A.shape[1])], 1); return B + np.maximum(q - 1, 0)[:, None] * (A[-1] - A[-2]) * (n - 1)
+        W = np.interp(q, T, w); z, o = at(Z), at(O); lift = thick * (0.62 * (1 - 0.6 * x * x) + 0.12) * np.minimum(1, 0.3 + q * 2.4) + (0.045 * q ** 2 if stray else 0.012 * q); k = np.interp(q, T, np.maximum(0.0, 1 - T ** sharp) ** 0.65)
+        path = at(P) + z * ((x * (0.35 + 0.65 * k) + drift * q ** 2) * W)[:, None] + o * lift[:, None]
+        ridge_strip(path, z, o, q / long, W * (0.13 if stray else HR.uniform(0.22, 0.36)), thick * (0.35 if stray else 0.6), min(sharp, 3.0), whole, np.clip(np.interp(q, T, along), 0, 1), 3)
+def ridge_strip(P, Z, O, T, w, thick, sharp, whole, along, top):  # 위쪽에 점 top 개로 골이 진 가닥. 아래는 평평하게 막음
+    X = np.linspace(-1, 1, top); X[1:-1] += HR.uniform(-0.10, 0.10, top - 2) * (6 / top if top > 3 else 1); H = (1 - np.abs(X) ** 2.2) * np.array([1.0] + [HR.uniform(0.62, 1.12) for _ in range(top - 2)] + [1.0]); H[0] = H[-1] = -0.10; col = HR.randint(COLUMNS); col = col % 4 + (4 if np.mean([p[0] for p in P]) > 0 else 0) if CUR[0] in SPLIT else col; flip = HR.uniform() < 0.5; V, F, UV = [], [], []
+    for i in range(len(P)):
+        k = (1 if whole else min(1, (T[i] + 0.12) / 0.3) ** 0.5) * max(0.0, 1 - T[i] ** sharp) ** 0.65 + 0.02; h_ = thick * k ** 0.6 * (min(1, 0.08 + T[i] * 3) if whole else 1)
+        for x, h in zip(X, H): u = (x + 1) / 2; V.append(P[i] + Z[i] * x * w[i] * k + O[i] * h * h_); UV.append(((col + 0.05 + 0.90 * (1 - u if flip else u)) / COLUMNS, 0.01 + 0.98 * along[i]))
+    F = [(i * top + k, i * top + (k + 1) % top, i * top + top + (k + 1) % top, i * top + top + k) for i in range(len(P) - 1) for k in range(top)]; f = F[top * (len(P) // 2)]; q = np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]])  # 면이 바깥을 보게
+    if q.dot(O[len(P) // 2]) < 0: F = [f[::-1] for f in F]
     put_uv('hair', V, F, UV)
 def cap(line, lift, top=0.0):  # 두피를 덮는 얇은 바탕. line(a): 머리카락이 시작되는 높이
     seg, rows = 48, 12; V, F, UV = [], [], []
     for j in range(rows + 1):
-        for i in range(seg + 1): a = -np.pi + 2 * np.pi * i / seg; s1 = s_of(line(a)); s = top + (s1 - top) * j / rows; p = scalp(a, max(s, 0.01), lift); hx, hz = head_size(np.array(p[1])); k = min(1.0, (float(hx) + lift) / 0.592) if p[1] < WIDEST else 1.0; V.append(p * np.array([k, 1, k])); UV.append((0.05 + 0.9 * abs((i / 6) % 2 - 1), 0.02 + 0.6 * j / rows))
+        for i in range(seg + 1): a = -np.pi + 2 * np.pi * i / seg; s1 = s_of(line(a)); s = top + (s1 - top) * j / rows; p = scalp(a, max(s, 0.01), lift); hx, hz = head_size(np.array(p[1])); k = min(1.0, (float(hx) + lift) / 0.592) if p[1] < WIDEST else 1.0; V.append(p * np.array([k, 1, k])); u = abs((i / 12) % 2 - 1); UV.append(((0.02 + 0.96 * u if CUR[0] not in SPLIT else (0.52 if a > 0 else 0.02) + 0.46 * u), 0.02 + 0.6 * j / rows))
     n = seg + 1; F = [(j * n + i, j * n + i + 1, (j + 1) * n + i + 1, (j + 1) * n + i) for j in range(rows) for i in range(seg)]; f = F[rows // 2 * seg]; q = np.cross(V[f[1]] - V[f[0]], V[f[2]] - V[f[0]]); F = F if q.dot(V[f[0]]) > 0 else [f[::-1] for f in F]; put_uv('hair', V, F, UV)
 def hairline(front, side, back):  # 앞, 귀 앞, 뒤의 높이
     return lambda a: float(np.interp(abs(a), (0, 0.75, 1.15, 1.45, 1.9, np.pi), (front, front - 0.06, side + 0.12, side, (side + back) / 2, back)))
@@ -163,16 +186,16 @@ deg = np.radians
 UNDER_HAT = 0.36  # 모자를 썼을 때 머리카락이 시작되는 높이
 def hair(name, seed, draw, line=(0.30, -0.16, -0.40)):  # 헤어 하나를 둘로 냄: 정수리부터 끝까지 한 덩어리인 것과, 모자 아래로 보이는 부분만 있는 것(Low). 둘은 함께 그리지 않음
     for suffix in ('', 'Low'):
-        geo('Hair' + name + suffix, 'Head'); draw(np.random.RandomState(seed), bool(suffix)); cap(hairline(*line), 0.022, 0.35 if suffix else 0.0)
+        geo('Hair' + name + suffix, 'Head'); HR.seed(seed); draw(np.random.RandomState(seed), bool(suffix)); cap(hairline(*line), 0.022)  # 바탕은 모자를 써도 정수리까지. 베레모처럼 들린 모자 아래로 두피가 보이지 않게
 def flow(r, hat, count, spread, end, over=1.30, lift=0.07, jitter=0.03, turn=0.0, sway=0.0, flick=0.0, rows=1, part=None, uneven=0.012, **kw):
     # 정수리에서 spread(도, 앞이 0) 쪽으로 나란히 흘러내리는 가닥들. 층을 나누지 않아 바가지를 얹은 것처럼 보이지 않음. end(각도): 끝의 높이, part: 가르마의 각도, rows: 2 면 안쪽에 조금 더 긴 한 겹을 더해 틈을 막음
     step = (spread[1] - spread[0]) / count
     for row in range(rows):
         for i in range(count + row):
-            g = spread[0] + step * (i + 0.5 - 0.5 * row); g = min(max(g, spread[0] + step * 0.3), spread[1] - step * 0.3); a = deg(g); y = end(g) + r.uniform(-jitter, jitter) - 0.05 * row; s0, a0 = 0.05, a + r.uniform(-turn, turn)
+            g = spread[0] + step * (i + 0.5 - 0.5 * row); g = min(max(g, spread[0] + step * 0.3), spread[1] - step * 0.3); g += step * HR.uniform(-0.12, 0.12); a = deg(g); y = end(g) + r.uniform(-jitter, jitter) - 0.05 * row; s0, a0 = 0.02, a + r.uniform(-turn, turn)
             if part is not None: a0, s0 = deg(part + (4 if g > part else -4)), 0.20
             if hat: s0, a0 = s_of(UNDER_HAT), a
-            pull = sway(g) if callable(sway) else r.uniform(-sway, sway); lock(a0, s0, a, s_of(y), deg(step) * 0.5 * over, (lift + (uneven if i % 2 else -uneven)) * (0.55 if hat else 1) - 0.03 * row, (flick * r.uniform(0.5, 1.4) if row == 0 else flick * 0.5), sway=pull, **kw)
+            pull = sway(g) if callable(sway) else r.uniform(-sway, sway); lock(a0, s0, a, s_of(y), deg(step) * 0.5 * over * HR.uniform(1.0, 1.25), (lift + (uneven if i % 2 else -uneven) + HR.uniform(-0.010, 0.010)) * (0.55 if hat else 1) - 0.03 * row, (flick * r.uniform(0.5, 1.4) if row == 0 else flick * 0.5), sway=pull + HR.uniform(-0.03, 0.03), fine=2 if row == 0 else 0, **kw)
 def parted(r, hat, count, spread, end, part, **kw):  # 가르마를 탄 앞머리. 가르마 옆의 틈으로 두피가 보이지 않게 얇은 한 겹을 밑에 깖
     flow(r, hat, count + 4, (spread[0] - 14, spread[1] + 14), lambda g: max(end(g), 0.0) + 0.06, over=1.5, lift=kw['lift'] - 0.028, jitter=0.01, sharp=4); flow(r, hat, count, spread, end, part=part, **kw)
 flat = lambda v: (lambda g: v)
@@ -205,7 +228,8 @@ HAIR_OF = {
     'P06': ('Twin', 'B08A52', 'F2DDA8'), 'P07': ('Pony', '3A1622', '8F3650'), 'P08': ('Bob', 'D983A5', 'FAD0DF'),
 }
 HAIR_ROLES = {'Skin': 'F2D3BC'}
+def give_hair(id, shape, root, tip, *left): SETS[id]['slots'] = {'Hair': ['Hair' + shape, 'Hair' + shape + 'Low'], **SETS[id]['slots']}; SETS[id]['Hair'] = {'hair': (root, tip, *left)}; SETS[id]['HairRoles'] = SETS[id]['LowRoles']  # left: 왼쪽 절반의 뿌리와 끝의 색 (SPLIT 헤어만)
 def add_hair():
-    for id, (shape, root, tip) in HAIR_OF.items(): SETS[id]['slots'] = {'Hair': ['Hair' + shape, 'Hair' + shape + 'Low'], **SETS[id]['slots']}; SETS[id]['Low']['hair'] = (root, tip)
+    for id, look in HAIR_OF.items(): give_hair(id, *look)
     SETS['Face'] = dict(slots=dict(M=['FaceM'], F=['FaceF'], Skin=['Head'], Blush=['Blush'], **{g: [g] for g in GEO if g[:5] == 'Mouth'}), Top={}, Low={}, TopRoles=ROLE, LowRoles={**ROLE, 'Black': '2B1B20', 'Dark': '8A6A60', 'Red': 'B98078', 'Trim': 'B48678', 'Lace': '6E3F3E', 'MetalDark': '7E2F3A', 'Pink': 'EE8C94', 'White': 'FFFFFF'})
 add_hair()

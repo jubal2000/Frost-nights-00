@@ -45,7 +45,7 @@ local function addText(className: string, position: UDim2, size: UDim2, textSize
 	return label
 end
 
--- 화려한 미끼 버튼(BaitShop) 바로 아래. 터치 기기는 화면이 낮아서 그 왼쪽 옆에
+-- 마켓 버튼(MarketUI) 바로 아래. 터치 기기는 화면이 낮아서 그 왼쪽 옆에
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local openButton = addText("TextButton", UDim2.new(1, -16, 0.5, 34), UDim2.fromOffset(100, 26), 12, "⚙️ 설정", gui)
 openButton.AnchorPoint = Vector2.new(1, 0)

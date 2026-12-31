@@ -24,7 +24,7 @@ type Pack = { File: string, Version: string, Mark: string, Data: { [string]: { V
 local PACKS: { [string]: Pack } = {
 	Gear = { File = "FrostGear", Version = "Mark_V15", Mark = "Mark_", Data = require(script.Parent:WaitForChild("GearMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_gear_models.py
 	Item = { File = "FrostItems", Version = "ItemMark_V17", Mark = "ItemMark_", Data = require(script.Parent:WaitForChild("ItemMeshData")) :: any, Library = nil, Axes = CFrame.new() }, -- tools/make_item_models.py
-	Style = { File = "FrostStyle", Version = "StyleMark_V13", Mark = "StyleMark_", Data = StyleMeshData.Meshes, Sheets = StyleMeshData.Sheets, Library = nil, Axes = CFrame.new() }, -- tools/make_style_models.py. Sheets: 텍스처를 들고 있는 네모
+	Style = { File = "FrostStyle", Version = "StyleMark_V22", Mark = "StyleMark_", Data = StyleMeshData.Meshes, Sheets = StyleMeshData.Sheets, Library = nil, Axes = CFrame.new() }, -- tools/make_style_models.py. Sheets: 텍스처를 들고 있는 네모
 }
 
 -- 가져온 모델에서 이름이 같은 MeshPart 를 모두 찾음. 하나라도 없으면(내려받는 중) nil
@@ -195,7 +195,8 @@ function GearMeshes.MakeStyle(name: string, setId: string, scale: Vector3): (Mes
 			length, top = StyleCatalog.ShortsLength, 0.62
 		end
 	end
-	local part, place = GearMeshes.Make(name, scale * Vector3.new(1, length, 1), Color3.new(1, 1, 1), if string.find(name, "_Head_", 1, true) then Enum.Material.SmoothPlastic else Enum.Material.Fabric) -- 매끈한 재질은 검은 옷이 가죽처럼 번쩍임
+	local isSkin = string.find(name, "_Head_", 1, true) and not string.find(name, "_Hair$") -- 머리카락도 매끈한 재질이면 플라스틱처럼 번들거림
+	local part, place = GearMeshes.Make(name, scale * Vector3.new(1, length, 1), Color3.new(1, 1, 1), if isSkin then Enum.Material.SmoothPlastic else Enum.Material.Fabric) -- 매끈한 재질은 검은 옷이 가죽처럼 번쩍임
 	place = CFrame.new(0, top * (1 - length) * scale.Y, 0) * place
 	local sheet = (PACKS.Style.Library :: any)[string.format("Sheet_%s_%s", setId, string.match(name, "_(%a+)$") :: string)] :: MeshPart
 	part.TextureContent = sheet.TextureContent

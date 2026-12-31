@@ -4,6 +4,7 @@
 -- 제작, 재봉, 수선, 요리. 레벨·재료·가방 자리·성공 여부를 모두 서버가 판단
 --   시간이 걸리고, 실패하면 도중에 끝남. 재료는 끝날 때 씀 (기절하거나 판이 끝나 멈추면 잃지 않음)
 --   만드는 동안 플레이어 속성: CraftName(만드는 것, 아니면 ""), CraftStartedAt(시작한 서버 시각), CraftSeconds(걸리는 시간), CraftBatch(여러 개를 이어서 만드는 중이면 true)
+--   몸으로 하는 동작은 플레이어 속성 WorkPose(동작의 이름, 아니면 "")와 WorkSpot(불을 피우는 자리). 그리는 것은 클라이언트의 WorkPose
 --   끝나면 GameEvent ("CraftEnd", { IsSuccess, Text(게이지에 보일 결과. 생략하면 완성!/실패), CloseBag(가방 창을 닫을지. 구급상자를 다 썼을 때) }). 게이지는 클라이언트의 CraftBar 가 그림
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -74,14 +75,27 @@ local function isReady(player: Player): boolean
 	return true
 end
 
+-- 다른 플레이어에게도 보이는 동작 (표시만). pose: "Kindle"(새 모닥불 피우기) / "Fire"(꺼진 불 다시 피우기) / "Craft" / "Sew" / "Cook" / "Roast" / "Heal"
+function CraftService.StartPose(player: Player, pose: string, spot: Vector3?)
+	player:SetAttribute("WorkSpot", spot)
+	player:SetAttribute("WorkPose", pose)
+end
+-- 그사이 다른 일을 시작했으면 그대로 둠
+function CraftService.StopPose(player: Player, pose: string)
+	if player.Parent and player:GetAttribute("WorkPose") == pose then
+		player:SetAttribute("WorkPose", "")
+	end
+end
+
 -- 만드는 시간 동안 기다림. 실패할 것이면 도중에 끝남. 돌려주는 값: 끝까지 갔는지 (중간에 멈췄으면 false)
-local function work(player: Player, name: string, seconds: number, success: boolean): boolean
+local function work(player: Player, name: string, seconds: number, success: boolean, pose: string, spot: Vector3?): boolean
 	local range = GameConfig.Crafting.FailAt
 	local length = if success then seconds else seconds * (range[1] + math.random() * (range[2] - range[1]))
 	busy[player] = true
 	player:SetAttribute("CraftSeconds", seconds)
 	player:SetAttribute("CraftStartedAt", workspace:GetServerTimeNow())
 	player:SetAttribute("CraftName", name)
+	CraftService.StartPose(player, pose, spot)
 	local endsAt = os.clock() + length
 	local isDone = true
 	while os.clock() < endsAt do
@@ -92,6 +106,7 @@ local function work(player: Player, name: string, seconds: number, success: bool
 		end
 	end
 	busy[player] = nil
+	CraftService.StopPose(player, pose)
 	lastCraft[player] = os.clock()
 	if player.Parent then
 		player:SetAttribute("CraftName", "")
@@ -106,9 +121,10 @@ local function finish(player: Player, isSuccess: boolean)
 end
 
 -- 만들기가 아닌 일(구급상자, 불 피우기)을 같은 게이지로 보여 주며 기다림. 다른 것을 만드는 중이거나 도중에 멈췄으면 false
+-- pose, spot: 보여 줄 동작(StartPose)
 -- willFail: 실패할 것이면 도중에 끝나고 true 를 돌려줌. 결과(CraftEnd)는 부르는 쪽이 알림
-function CraftService.Wait(player: Player, name: string, seconds: number, willFail: boolean?): boolean
-	return isReady(player) and work(player, name, seconds, not willFail)
+function CraftService.Wait(player: Player, name: string, seconds: number, willFail: boolean?, pose: string, spot: Vector3?): boolean
+	return isReady(player) and work(player, name, seconds, not willFail, pose, spot)
 end
 
 -- 불이 필요한 요리인데 불 옆이 아니면 true
@@ -163,7 +179,7 @@ local function craftOnce(player: Player, recipe: any, label: string, isQuiet: bo
 	local isCooking = recipe.Skill == "Cook"
 	local success = isCooking or recipe.IsSure or CraftService.IsSure(player, recipe.Id) or math.random() < SkillCatalog.GetCraftChance(level, recipe.Level)
 	local Crafting = GameConfig.Crafting
-	if not work(player, label, (Crafting.Seconds + Crafting.SecondsPerLevel * recipe.Level) * (recipe.TimeScale or 1), success) then
+	if not work(player, label, (Crafting.Seconds + Crafting.SecondsPerLevel * recipe.Level) * (recipe.TimeScale or 1), success, recipe.Skill) then
 		return nil
 	end
 	-- 만드는 사이에 재료를 쓰거나 가방이 찼을 수 있으므로 다시 확인
@@ -309,7 +325,7 @@ function CraftService.Repair(player: Player, place: any, key: any)
 	end
 	local level = SkillCatalog.GetLevel(player, "Sew")
 	local success = math.random() < SkillCatalog.GetCraftChance(level, 1)
-	if not work(player, "🧵 " .. item.Name .. " 수선", GameConfig.Crafting.RepairSeconds, success) then
+	if not work(player, "🧵 " .. item.Name .. " 수선", GameConfig.Crafting.RepairSeconds, success, "Sew") then
 		return
 	end
 	local nowId, nowDurability = readClothing(player, place, key)

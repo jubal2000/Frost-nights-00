@@ -6,7 +6,7 @@
 --   걷기 같은 기본 동작 위에 오른팔과 허리만 덮어씀. 다리는 그대로라서 걸으면서도 휘두를 수 있음
 --   총은 쏜 뒤에 왼손으로 노리쇠나 슬라이드를 당김 (장비의 Reload 동작)
 --   장비는 평소에 팔꿈치를 굽혀 몸 가까이에 들고(CARRY), 총이나 활을 겨누거나 쏘는 동안은 두 손으로 겨누는 자세가 됨 (계산은 AimPose)
---   겹치는 순서: 기본 동작 → 서 있을 때 곧게 편 다리(StandPose) → 들고 있는 팔 → 겨누는 자세 → 휘두르기와 장전
+--   겹치는 순서: 기본 동작 → 서 있을 때 곧게 편 다리(StandPose) → 들고 있는 팔 → 겨누는 자세 → 불 피우기와 제작(WorkPose) → 휘두르기와 장전
 --   내 동작은 클릭하자마자, 동료의 동작은 서버가 GameEvent "Effect" 로 알려 줄 때 시작
 
 local Debris = game:GetService("Debris")
@@ -20,6 +20,7 @@ local Inventory = require(ReplicatedStorage:WaitForChild("Inventory"))
 local SwingMotions = require(ReplicatedStorage:WaitForChild("SwingMotions"))
 local AimPose = require(script.Parent:WaitForChild("AimPose"))
 local StandPose = require(script.Parent:WaitForChild("StandPose"))
+local WorkPose = require(script.Parent:WaitForChild("WorkPose"))
 
 -- 움직이는 관절과 그 회전. 옛 몸(R6)에는 어깨만 있음
 local JOINTS = {
@@ -280,6 +281,12 @@ local function updateHolds(dt: number)
 				turns[object] = getTurnSoFar(object):Lerp(turn, weight)
 			end
 		end
+		local work, amount = WorkPose.Update(owner, character, isAiming or swings[character] ~= nil, dt)
+		if work and amount > 0 then
+			for object, turn in work do
+				turns[object] = getTurnSoFar(object):Lerp(turn, amount)
+			end
+		end
 	end
 	for character in holds do
 		if not character.Parent then
@@ -294,6 +301,7 @@ RunService.PreSimulation:Connect(function(dt)
 	StandPose.Update(dt) -- 서 있는 다리와 골반을 먼저 폄
 	table.clear(turns)
 	updateHolds(dt)
+	WorkPose.Clean()
 	for character, swing in swings do
 		local time = os.clock() - swing.StartedAt
 		if time >= swing.Motion.Length or not character.Parent then

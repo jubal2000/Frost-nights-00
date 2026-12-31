@@ -3,7 +3,7 @@
 --
 -- 오른쪽 아래에 한 줄로 놓인 버튼 묶음의 크기와 자리: 왼쪽부터 스킬, 장비, 건설, 제작, 가방
 --   버튼은 각 화면(SkillUI, EquipmentUI, InventoryUI)이 자기 것을 만들고, 모양과 자리만 여기서 맞춤
---   크기를 바꾸면 이 묶음을 피해 놓이는 것(GearBar, BuildUI, MapEditor, ItemGiver, BaitShop, MemberUI, SettingsUI, RankingUI)도 함께 움직임
+--   크기를 바꾸면 이 묶음을 피해 놓이는 것(GearBar, BuildUI, MapEditor, ItemGiver, MarketUI, MemberUI, SettingsUI, RankingUI)도 함께 움직임
 
 local UserInputService = game:GetService("UserInputService")
 

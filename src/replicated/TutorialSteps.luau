@@ -7,7 +7,7 @@
 --   Warning: 임무의 설명보다 먼저 나오는 경고 패널 (Head 제목, Text 큰 글씨, Hint 작은 글씨). 확인을 눌러야 넘어감
 --   Ending: 임무의 보상 뒤에 나오는 마침 패널 (Warning 과 같은 모양). 마지막 임무에만 있고, 마치는 순간 열린 창과 건축 모드도 닫음
 --   Shows: 이 임무를 마치면 화면에 나타나는 게이지와 버튼 (클라이언트의 MissionReveal). 그 전에는 감춰 두고, 임무를 하는 데 눌러야 하는 버튼은 그 단계에서 미리 보임
---     Craft 제작, Warmth 체온, Equip 장비, Weather 위쪽의 시간과 날씨, Skills 스킬, Hunger 포만감, GearBar 장비 칸, Stamina 기력, Build 건설, BaitShop 화려한 미끼, Members 멤버 관리
+--     Craft 제작, Warmth 체온, Equip 장비, Weather 위쪽의 시간과 날씨, Skills 스킬, Hunger 포만감, GearBar 장비 칸, Stamina 기력, Build 건설, Market 마켓, Members 멤버 관리
 --   Intro: 임무가 시작될 때 나오는 설명, Steps: 단계마다 할 일(Text, 왼쪽 임무 카드에 나옴)과 방법(Hint). Touch: 터치 기기에서 Hint 대신 보일 말
 --   Why: 이 일이 왜 필요한지, Terms: 처음 나오는 용어의 뜻 (방법과 함께 "설명 보기" 창에 나옴)
 --   Guide: 버튼 안내. 위에서부터 보고, 조건이 맞고 화면에 보이는 첫 번째 것을 강조하고 화살표로 가리킴
@@ -350,7 +350,7 @@ return {
 			Text = "늑대는 무리를 부르고, 곰은 아주 세게 돌진해요.",
 			Hint = "가까이 가면 으르렁거리며 위협하다가 10초 뒤에 공격해요. 그사이에 물러나세요.\n늑대는 숲 근처, 곰은 동굴 근처에 있어요. 다치면 출혈이나 골절, 상처 감염이 생길 수 있어요.\n위험할 때 총을 쏘면 동물이 놀라 잠깐 달아나요.",
 		},
-		Shows = { "Build", "BaitShop", "Members" },
+		Shows = { "Build", "Market", "Members" },
 		Todo = "나무토막을 모아 바닥을 하나 놓아 보고, 다시 부수세요.",
 		Intro = "밤이 지날수록 더 추워져요. 망치를 들고 나무토막과 돌로 집을 지을 수 있어요.\n바닥을 깔고 벽과 문, 지붕으로 사방을 막으면 바람이 들어오지 않아요. 지금은 바닥 하나로 연습해요.",
 		Steps = {

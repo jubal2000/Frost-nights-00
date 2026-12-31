@@ -531,6 +531,38 @@ local function getVisible(player: Player, style: { [string]: string }): { string
 	return ids
 end
 
+-- 꾸미기 창에서 머리·눈·입을 고르는 동안(속성 StylePick)에는 그것을 가리는 것을 그리지 않음. 내 화면의 내 캐릭터만이고, 입은 것은 그대로
+-- Style: 감출 꾸미기 칸(그 칸의 일반 장비도 함께), Gear: 더 감출 일반 장비의 종류
+local PICK_HIDES: { [string]: { Style: string, Gear: string? } } = {
+	Hair = { Style = "Hat" },
+	Eyes = { Style = "Face" }, -- 안경, 고글
+	Mouth = { Style = "Face", Gear = "Neck" }, -- 마스크와, 입까지 올라오는 넥워머·목도리
+}
+local function isBalaclava(id: string): boolean -- 머리카락까지 다 덮는 것
+	if string.match(id, "^%a+") == "Face" then
+		for _, model in ClothingShapes.GetModels(Inventory.Items[id], "Face") do
+			if string.match(model.Name, "^Balaclava") then
+				return true
+			end
+		end
+	end
+	return false
+end
+local function getPickView(part: string, style: { [string]: string }, player: Player): ({ string }, { [string]: string })
+	local hides = PICK_HIDES[part]
+	local shown = table.clone(style)
+	if hides then
+		shown[hides.Style] = "Hide"
+	end
+	local ids = {}
+	for _, id in getVisible(player, shown) do
+		if not (hides and string.match(id, "^%a+") == hides.Gear) and not (part == "Hair" and isBalaclava(id)) then
+			table.insert(ids, id)
+		end
+	end
+	return ids, shown
+end
+
 -- 지금 모습을 나타내는 글자. 옷이나 몸이 바뀌면 달라져서 다시 그림 (아바타의 몸과 액세서리는 나중에 도착하기도 함)
 local function getKey(character: Model, ids: { string }, style: { [string]: string }, gender: string): string
 	local count, total = 0, Vector3.zero
@@ -718,6 +750,7 @@ local function draw(player: Player, character: Model, ids: { string }, style: { 
 	end
 	if next(style) and drawStyle(character, style, folder, look, hidden, hasPants, hasLongSleeve) then
 		hasHat = true
+		coversHead = coversHead or StyleCatalog.CoversHair(style.Hat)
 	end
 	if isR15 and GearMeshes.IsReady() then
 		drawBody(character, folder, look)
@@ -751,6 +784,10 @@ local function update(player: Player)
 	end
 	local style = getStyle(player, character)
 	local ids = getVisible(player, style)
+	local part = if player == Players.LocalPlayer then player:GetAttribute("StylePick") else nil
+	if part then
+		ids, style = getPickView(part, style, player)
+	end
 	local key = getKey(character, ids, style, StyleCatalog.GetGender(player) .. StyleCatalog.GetPickedFace(player).Id .. StyleCatalog.GetPickedMouth(player).Id .. table.concat({ StyleCatalog.GetFreeHair(player) }, "") .. tostring(LowSpec.IsOn()))
 	if not look or look.Character ~= character or look.Key ~= key then
 		draw(player, character, ids, style, key)

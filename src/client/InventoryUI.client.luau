@@ -12,6 +12,7 @@
 --   가방 제목 옆의 "정돈" 버튼은 같은 아이템끼리 모으고 앞 칸부터 채움
 --   미끼는 메뉴의 "미끼 사용"으로 고름. 화려한 미끼는 가방 칸을 차지하지 않고 맨 아래의 "구매 아이템" 줄에 따로 나옴 (버리거나 옮길 수 없음)
 --   낚시로 건진 상자(속성 VanishAt)는 칸 아래에 곧 사라진다는 경고와 남은 시간이 나옴
+--   가구를 연 채로 E 를 다시 누르면 모두 꺼내고 창을 닫음 (공용상자와 썰매는 물건을 두는 곳이라 꺼내지 않고 닫기만)
 --   가구 창은 멀어지거나 기절하거나 판이 끝나면 저절로 닫힘
 
 local Players = game:GetService("Players")
@@ -134,9 +135,9 @@ local function addArea(width: number): Area
 end
 local boxArea = addArea(BOX_WIDTH)
 boxArea.Hint.Text = "누르면 가방으로 꺼내기"
-boxArea.Title.Size = UDim2.new(1, -94, 0, 30)
+boxArea.Title.Size = UDim2.new(1, -106, 0, 30)
 boxArea.Title.TextSize = 16
-local takeAllButton = addText("TextButton", UDim2.new(1, -94, 0, 2), UDim2.fromOffset(84, 28), 14, "모두 획득", boxArea.Frame)
+local takeAllButton = addText("TextButton", UDim2.new(1, -106, 0, 2), UDim2.fromOffset(96, 28), 13, "모두 획득", boxArea.Frame)
 takeAllButton.BackgroundTransparency = 0
 addCorner(takeAllButton, 8)
 takeAllButton.Activated:Connect(function()
@@ -665,6 +666,11 @@ local function hide()
 	updateTooltip()
 end
 
+-- 물건을 넣어 두고 쓰는 곳인지. E 를 다시 눌러도 모두 꺼내지 않음
+local function isStorage(model: Model): boolean
+	return model.Name == "SharedChest" or model.Name == "Sled"
+end
+
 -- opened: 함께 보여 줄 가구 (없으면 가방만). withEquipment: 장비 창 옆에 놓을지
 local function show(opened: Model?, withEquipment: boolean)
 	hide()
@@ -682,6 +688,7 @@ local function show(opened: Model?, withEquipment: boolean)
 		then "누르면 가구에 넣기 · 오른쪽 클릭: 메뉴"
 		elseif isTouch then "누르면 메뉴"
 		else "누르면 장착 · 오른쪽 클릭: 메뉴"
+	takeAllButton.Text = if isTouch or (opened and isStorage(opened)) then "모두 획득" else "모두 획득 (E)"
 	boxArea.Hint.Text = if opened and (opened.Name == "SharedChest" or opened.Name == "Sled") then "누르면 꺼내기 · 창문과 가구는 손에 듦" else "누르면 가방으로 꺼내기"
 	panel.Size = UDim2.fromOffset(bagX + BAG_WIDTH + MARGIN, AREA_HEIGHT + 28)
 	fitScreen()
@@ -704,6 +711,22 @@ local function open(opened: Model?)
 	player:SetAttribute("OpenWindow", "Inventory") -- 장비 창이 열려 있으면 닫히게
 end
 
+-- 가구를 연 채로 E 를 다시 누름: 모두 꺼내고 닫음
+-- 그 E 를 계속 누르고 있으면 "열기"가 또 되므로, 떼고 나서 잠깐까지는 같은 가구를 다시 열지 않음
+local SAME_PRESS = 0.3
+local lastTaken: Model? = nil
+local isHeld, releasedAt = false, 0
+local function takeAndClose()
+	local model = container
+	if model then
+		if not isStorage(model) then
+			PlayerAction:FireServer("TakeAll", model) -- 가방이 가득 차 남은 것은 서버가 알려 줌
+		end
+		lastTaken = model
+		close()
+	end
+end
+
 local function toggleBag()
 	if panel.Visible then
 		close()
@@ -716,6 +739,14 @@ closeButton.Activated:Connect(close)
 UserInputService.InputBegan:Connect(function(input, typing)
 	if not typing and input.KeyCode == Enum.KeyCode.B then
 		toggleBag()
+	elseif input.KeyCode == Enum.KeyCode.E and container and not UserInputService:GetFocusedTextBox() and not player:GetAttribute("ModalOpen") then
+		isHeld = true
+		takeAndClose()
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input.KeyCode == Enum.KeyCode.E and isHeld then
+		isHeld, releasedAt = false, os.clock()
 	end
 end)
 player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
@@ -728,7 +759,11 @@ player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 end)
 GameEvent.OnClientEvent:Connect(function(eventType, payload)
 	if eventType == "OpenContainer" and payload.Container then
-		open(payload.Container)
+		if payload.Container == container then
+			takeAndClose() -- 터치나 게임패드로 "열기"를 다시 누름
+		elseif payload.Container ~= lastTaken or not (isHeld or os.clock() - releasedAt < SAME_PRESS) then
+			open(payload.Container)
+		end
 	elseif eventType == "CraftEnd" and payload.CloseBag and panel.Visible and not container then
 		close() -- 구급상자를 다 씀. 그사이에 가구를 열었으면 그대로 둠
 	end

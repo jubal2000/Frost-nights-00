@@ -4,10 +4,11 @@
 -- 장비 창: C 키 또는 오른쪽 아래 "장비" 버튼으로 열고 닫음 (표시와 요청만. 장착 상태는 서버가 관리)
 --   입은 옷을 누르면 벗어서 가방에 넣고, 오른쪽 클릭하면 메뉴(EquipMenu: 해제·수리·바꾸기)가 나옴. 터치는 누르면 메뉴.
 --   마우스를 올리면 정보 패널이, 맨 아래에는 능력치 합계가 나옴
---   위의 탭으로 일반 장비와 꾸미기(유료 꾸미기 옷의 전용 칸, StyleTab)를 바꿔 봄. 꾸미기에서는 가방 대신 꾸미기 상점(StyleShop)이 오른쪽에 나옴
+--   위의 탭으로 일반 장비와 꾸미기(유료 꾸미기 옷의 전용 칸, StyleTab)를 바꿔 봄. 꾸미기에서는 가방 대신 마켓(MarketUI)이 오른쪽에 나옴
+--   미리보기 탭에는 마켓에서 입어 보는 옷이 실제로 입은 꾸미기와 따로 나옴. 캐릭터도 보고 있는 탭의 옷을 입음(속성 StyleView)
 --   열면 가방 창(InventoryUI)도 오른쪽에 함께 나옴
 --   장비 1·2·3 칸의 것은 숫자 키 1·2·3(권총집은 4)으로 손에 들고 내림. 든 칸은 이름 옆에 ✋
---   꾸미기 탭은 창이 더 높고 캐릭터가 더 크게 나옴. 머리·눈·입을 고르는 동안(속성 StylePick)에는 얼굴을 확대함
+--   꾸미기 탭은 창이 더 높고 캐릭터가 더 크게 나옴. 머리·눈·입을 고르는 동안(속성 StylePick)에는 얼굴을 확대하고, 가리는 모자·안경·마스크를 감춤(ClothingView 의 PICK_HIDES)
 --   가운데에 내 캐릭터, 양옆에 장착 칸 (왼쪽 9개, 오른쪽 9개). 권총 홀스터를 차면 캐릭터 아래에 권총집 칸이 나옴
 
 local Players = game:GetService("Players")
@@ -95,23 +96,31 @@ title.TextXAlignment = Enum.TextXAlignment.Left
 local closeButton = addText("TextButton", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), 20, "X", panel)
 GuideTarget.Set(closeButton, "CloseEquip")
 
--- 탭: 일반 장비 / 꾸미기. 어느 쪽인지는 속성 OpenWindow("Equipment" 또는 "Style")로 정해짐
+-- 탭: 일반 장비 / 꾸미기 / 미리보기. 어느 쪽인지는 속성 OpenWindow("Equipment" 또는 "Style")로 정해지고, "Style" 가운데 미리보기는 속성 StyleView 가 "Try"
 local TAB_ON, TAB_OFF = Color3.fromRGB(62, 92, 136), Color3.fromRGB(38, 48, 64)
 local tabs: { [string]: TextButton } = {}
-for index, info in { { "Equipment", "일반" }, { "Style", "👗 꾸미기 (V)" } } do
-	local tab = addText("TextButton", UDim2.fromOffset(76 + (index - 1) * 102, 10), UDim2.fromOffset(if index == 1 then 96 else 124, 32), 15, info[2], panel) :: TextButton
+for index, info in { { "Equipment", "일반" }, { "Style", "👗 꾸미기 (V)" }, { "Try", "👀 미리보기" } } do
+	local tab = addText("TextButton", UDim2.fromOffset(({ 76, 178, 308 })[index], 10), UDim2.fromOffset(if index == 1 then 96 else 124, 32), 15, info[2], panel) :: TextButton
 	tab.Name = info[1]
 	tab.BackgroundTransparency = 0
 	addCorner(tab, 8)
 	tab.Activated:Connect(function()
-		player:SetAttribute("OpenWindow", info[1])
+		player:SetAttribute("StyleView", if info[1] == "Try" then "Try" else "Worn")
+		player:SetAttribute("OpenWindow", if info[1] == "Equipment" then "Equipment" else "Style")
 	end)
 	tab.BackgroundColor3 = if index == 1 then TAB_ON else TAB_OFF
 	tabs[info[1]] = tab
 end
 ButtonLock.Add(tabs.Style, "OpenStyle") -- 임무 중에는 잠금
+ButtonLock.Add(tabs.Try, "OpenStyle")
+local tryBorder = Instance.new("UIStroke") -- 입어 보는 옷이 있으면 미리보기 탭에 분홍 테두리
+tryBorder.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+tryBorder.Color = Color3.fromRGB(244, 163, 196)
+tryBorder.Thickness = 2
+tryBorder.Enabled = false
+tryBorder.Parent = tabs.Try
 
--- 탭마다의 칸이 놓이는 곳 (둘 다 창 전체 크기)
+-- 탭마다의 칸이 놓이는 곳 (모두 창 전체 크기)
 local function addArea(name: string): Frame
 	local area = Instance.new("Frame")
 	area.Name = name
@@ -120,8 +129,9 @@ local function addArea(name: string): Frame
 	area.Parent = panel
 	return area
 end
-local normalArea, styleArea = addArea("Normal"), addArea("Style")
+local normalArea, styleArea, tryArea = addArea("Normal"), addArea("Style"), addArea("Try")
 styleArea.Visible = false
+tryArea.Visible = false
 
 -- 화면 왼쪽에 놓고 (가방 창은 오른쪽), 작은 화면에서는 함께 줄임
 local scale = Instance.new("UIScale")
@@ -268,6 +278,7 @@ for index, info in EquipmentSlots do
 end
 
 StyleTab.Build(styleArea)
+StyleTab.BuildTry(tryArea)
 
 -- 가운데: 내 캐릭터의 지금 모습. 뒤에는 고른 오로라의 빛 (입자는 ViewportFrame 에 나오지 않아서 그림으로)
 local backdrop = Instance.new("Frame")
@@ -291,7 +302,7 @@ local function refreshAura()
 		end
 	end
 end
-for _, name in { "Style_Aura", "StyleOn", "TryStyle" } do
+for _, name in { "Style_Aura", "StyleOn", "TryStyle", "TryStyleOff", "StyleView" } do
 	player:GetAttributeChangedSignal(name):Connect(refreshAura)
 end
 refreshAura()
@@ -306,6 +317,8 @@ local function fitViewport() -- 권총집 칸이 나오면 그만큼 짧아지�
 	viewport.Position = UDim2.fromOffset(position.X, position.Y)
 	viewport.Size = UDim2.fromOffset(shown.X, shown.Y)
 	backdrop.Position, backdrop.Size = viewport.Position, viewport.Size
+	viewport.Visible = not tryArea.Visible or player:GetAttribute("TryStyle") ~= nil -- 입어 보는 옷이 없으면 안내만
+	backdrop.Visible = viewport.Visible
 end
 player:GetAttributeChangedSignal("Equip_Waist1"):Connect(fitViewport)
 player:GetAttributeChangedSignal("Equip_Waist2"):Connect(fitViewport)
@@ -321,6 +334,7 @@ viewport.CurrentCamera = camera
 local preview: Model? = nil
 -- 카메라의 자리: 평소에는 온몸이 창에 꽉 차게, 머리·눈·입을 고르는 동안에는 얼굴 앞. 앞(-Z)에서 바라봄
 local FACE_DISTANCE = { Hair = 4.6, Eyes = 3.2, Mouth = 3.2 }
+local cameraTween: Tween? = nil
 local function aimCamera(isSmooth: boolean)
 	local spot = CFrame.lookAt(Vector3.new(0, -0.2, -7.6), Vector3.new(0, -0.6, 0))
 	local distance = FACE_DISTANCE[player:GetAttribute("StylePick") or ""]
@@ -329,8 +343,10 @@ local function aimCamera(isSmooth: boolean)
 		spot = CFrame.lookAt(head.Position - Vector3.new(0, 0, distance), head.Position)
 	end
 	if isSmooth then
-		TweenService:Create(camera, TweenInfo.new(0.25), { CFrame = spot }):Play()
-	else
+		local tween = TweenService:Create(camera, TweenInfo.new(0.25), { CFrame = spot })
+		cameraTween = tween
+		tween:Play()
+	elseif not (cameraTween and cameraTween.PlaybackState == Enum.PlaybackState.Playing) then -- 움직이는 도중에 옷이 다시 그려져도 끊기지 않게
 		camera.CFrame = spot
 	end
 end
@@ -395,13 +411,16 @@ end
 local function toggle()
 	player:SetAttribute("OpenWindow", if panel.Visible then "" else "Equipment")
 end
-player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
+local function refreshWindow()
 	local window = player:GetAttribute("OpenWindow")
+	local isTry = window == "Style" and player:GetAttribute("StyleView") == "Try"
 	panel.Visible = window == "Equipment" or window == "Style"
 	normalArea.Visible = window ~= "Style"
-	styleArea.Visible = window == "Style"
+	styleArea.Visible = window == "Style" and not isTry
+	tryArea.Visible = isTry
+	local shown = if isTry then "Try" elseif window == "Style" then "Style" else "Equipment"
 	for name, tab in tabs do
-		tab.BackgroundColor3 = if (name == "Style") == styleArea.Visible then TAB_ON else TAB_OFF
+		tab.BackgroundColor3 = if name == shown then TAB_ON else TAB_OFF
 	end
 	fitViewport()
 	EquipMenu.Close() -- 탭을 바꾸면 열어 둔 메뉴를 닫음
@@ -411,6 +430,12 @@ player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 		hoveredSlot = nil
 	end
 	updateTooltip()
+end
+player:GetAttributeChangedSignal("OpenWindow"):Connect(refreshWindow)
+player:GetAttributeChangedSignal("StyleView"):Connect(refreshWindow)
+player:GetAttributeChangedSignal("TryStyle"):Connect(function()
+	tryBorder.Enabled = player:GetAttribute("TryStyle") ~= nil
+	fitViewport()
 end)
 openButton.Activated:Connect(toggle)
 closeButton.Activated:Connect(toggle)
@@ -426,7 +451,7 @@ ProximityPromptService.PromptHidden:Connect(function(prompt)
 	sledPrompts[prompt] = nil
 end)
 local function toggleStyle()
-	if styleArea.Visible and panel.Visible then
+	if player:GetAttribute("OpenWindow") == "Style" then
 		player:SetAttribute("OpenWindow", "")
 	elseif not next(sledPrompts) and not ButtonLock.IsLocked("OpenStyle") then
 		player:SetAttribute("OpenWindow", "Style")

@@ -18,7 +18,7 @@ local TutorialSteps = require(ReplicatedStorage:WaitForChild("TutorialSteps"))
 local player = Players.LocalPlayer
 local ButtonLock = {}
 
--- name: GuideTarget 의 이름표 (OpenEquip, OpenCraft, OpenSkills, OpenBuild, OpenBaitShop, "Tab:Craft" ...)
+-- name: GuideTarget 의 이름표 (OpenEquip, OpenCraft, OpenSkills, OpenBuild, OpenMarket, "Tab:Craft" ...)
 function ButtonLock.IsLocked(name: string): boolean
 	local info = TutorialSteps[player:GetAttribute("TutorialMission") or 0]
 	if not info then

@@ -286,7 +286,6 @@ function EquipMenu.OpenStyle(slotId: string, cell: GuiObject)
 		if value then
 			button.Activated:Connect(function()
 				EquipMenu.Close()
-				player:SetAttribute("TryStyle", nil) -- 미리 입어보던 것을 끝내야 고른 옷이 보임
 				PlayerAction:FireServer("WearStyle", slotId, value)
 			end)
 		end
@@ -465,7 +464,6 @@ function EquipMenu.OpenHair(cell: GuiObject)
 		return if player:GetAttribute("StyleOn") and StyleCatalog.Has(id, "Hair") then id else nil
 	end
 	local function pickFree(shape: string, color: number)
-		player:SetAttribute("TryStyle", nil) -- 미리 입어보던 것을 끝내야 고른 헤어가 보임
 		PlayerAction:FireServer("StyleHair", shape .. color)
 	end
 	local shapes: { Choice }, colors: { Choice }, sets: { Choice } = {}, {}, {}
@@ -518,11 +516,10 @@ function EquipMenu.OpenHair(cell: GuiObject)
 				end,
 				OnPick = function()
 					if StyleCatalog.Owns(player, set.Id) then
-						player:SetAttribute("TryStyle", nil)
 						PlayerAction:FireServer("WearStyle", "Hair", set.Id)
 					elseif StylePreview.IsReady() then
 						EquipMenu.Close()
-						player:SetAttribute("TryStyle", set.Id)
+						StylePreview.TryOn(set.Id)
 					end
 				end,
 			})

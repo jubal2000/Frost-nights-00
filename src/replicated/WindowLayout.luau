@@ -3,7 +3,7 @@
 --
 -- 창을 놓는 자리: 장비 창(EquipmentUI)은 화면 왼쪽, 가방 창(InventoryUI)은 오른쪽 (클라이언트에서만 사용)
 -- 어떤 창이 열려 있는지는 내 플레이어 속성 "OpenWindow" 에 저장:
---   "Equipment" = 장비 + 가방, "Style" = 장비 창의 꾸미기 탭 + 꾸미기 상점, "Inventory" = 가방(또는 가구 + 가방), "" = 모두 닫힘
+--   "Equipment" = 장비 + 가방, "Style" = 장비 창의 꾸미기 탭 + 마켓, "Inventory" = 가방(또는 가구 + 가방), "" = 모두 닫힘
 
 local UserInputService = game:GetService("UserInputService")
 

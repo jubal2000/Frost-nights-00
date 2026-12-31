@@ -233,12 +233,14 @@ surf('belt', belt, 40, 5)
 # ==== 옷 위에 늘어뜨린 사슬과 키링 (입체) ====
 #   옷의 겉면을 실제 크기(스터드)로 재서 그 위에 얹으므로 주름이나 주머니에 파묻히지 않음. 옷과 따로인 모양이라 세트마다 골라 달 수 있음
 #   각도는 앞 가운데가 0도, 캐릭터의 오른쪽이 +. 높이 y 는 부위의 가운데에서 잰 스터드
+PLACE_Y = {'Head': 1.69, 'UpperTorso': 0.458, 'LowerTorso': -0.2}  # 서 있는 몸에서 부위의 가운데 높이 (StylePreview 의 PLACES 와 같게). 실제 크기로 만드는 옷(jester_shapes.py)이 씀
 SKIRT_CUT = 0.8  # StyleCatalog.SkirtLength 와 같게. 바꾸면 사슬도 치마에 맞게 다시 만들어야 함
 def cloth(region, owners, gender):  # 옷들의 겉면: (각도, 높이, 가운데에서의 거리)
     fit = body_shape.FITS[gender][region]; out = []; u, v = np.meshgrid(np.linspace(0, 1, 241), np.linspace(0, 1, 121))
     for g in owners:
         for kind, _, fn, *_rest in GEO[g][region]:
             if kind != 'surf': continue
+            if getattr(fn, 'real', False): q = np.stack(np.broadcast_arrays(*fn(u, v)), -1).astype(float).reshape(-1, 3) - (0, PLACE_Y.get(region, 0.0), 0); q = q * np.array(fit[:3]) / np.array(body_shape.FITS['F'][region][:3]); out.append(np.stack([np.degrees(np.arctan2(q[:, 2], q[:, 0])) + 90, q[:, 1], np.hypot(q[:, 0], q[:, 2])], -1)); continue  # 실제 크기로 만든 옷 (jester_shapes.py)
             q = np.stack(np.broadcast_arrays(*fn(u, v)), -1).astype(float).reshape(-1, 3); q = np.array(body_shape.warp(region, q, False, gender), float).reshape(-1, 3)
             if g in ('Pleated', 'DenimSkirt') and region == 'LowerTorso': q[:, 1] = 0.2 - (0.2 - q[:, 1]) * SKIRT_CUT
             q = q * np.array(fit[:3]); out.append(np.stack([np.degrees(np.arctan2(q[:, 2], q[:, 0])) + 90, q[:, 1], np.hypot(q[:, 0], q[:, 2])], -1))
@@ -253,12 +255,12 @@ def torus(center, t, side, long_, wide, wire, seg=12, around_=5):  # 길쭉한 �
         for j in range(around_): k, m = (i + 1) % seg, (j + 1) % around_; fs.append((i * around_ + j, k * around_ + j, k * around_ + m, i * around_ + m))
     return np.array(vs), fs
 def unit(v): return v / np.linalg.norm(v)
-def hanging(skin, a, z, sag, pitch=0.088, r=0.042, wire=0.0135):  # a(각도, 높이) 에서 z 까지 늘어진 사슬. 양 끝에는 허리띠에 거는 둥근 고리
+def hanging(skin, a, z, sag, pitch=0.088, r=0.042, wire=0.0135, seg=12, around_=5):  # a(각도, 높이) 에서 z 까지 늘어진 사슬. 양 끝에는 허리띠에 거는 둥근 고리
     t = np.linspace(0, 1, 81); deg = a[0] + (z[0] - a[0]) * t; y = a[1] + (z[1] - a[1]) * t - sag * 4 * t * (1 - t); far = np.array([np.linalg.norm(on_cloth(skin, d, h)[[0, 2]]) for d, h in zip(deg, y)])
     far = np.array([far[max(0, i - 4):i + 5].max() for i in range(81)]); far = np.array([far[max(0, i - 4):i + 5].mean() for i in range(81)]) + r * 0.55 + wire; q = np.radians(deg - 90); P = np.stack([far * np.cos(q), y, far * np.sin(q)], -1)
     run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))]); count = max(2, round(run[-1] / pitch)); at = lambda d: np.array([np.interp(d, run, P[:, k]) for k in range(3)]); step = run[-1] / count; out = []
     for i in range(count):
-        p, q_ = at(step * i), at(step * (i + 1)); m = (p + q_) / 2; d = unit(q_ - p); n = unit(np.array([m[0], 0, m[2]])); n = unit(n - d * n.dot(d)); w = np.cross(d, n); turn = math.radians(12 if i % 2 else 68); out.append(torus(m, d, w * math.cos(turn) + n * math.sin(turn), step * 0.5 + wire * 1.5, r, wire))
+        p, q_ = at(step * i), at(step * (i + 1)); m = (p + q_) / 2; d = unit(q_ - p); n = unit(np.array([m[0], 0, m[2]])); n = unit(n - d * n.dot(d)); w = np.cross(d, n); turn = math.radians(12 if i % 2 else 68); out.append(torus(m, d, w * math.cos(turn) + n * math.sin(turn), step * 0.5 + wire * 1.5, r, wire, seg, around_))
     for e in (P[0], P[-1]): n = unit(np.array([e[0], 0, e[2]])); up = np.array([0, 1.0, 0]); out.append(torus(e + up * 0.03, up, np.cross(up, n), 0.055, 0.055, 0.016, 14))
     return [('Metal', *o) for o in out]
 def ellipsoid(at, half, axes, seg=14, rows=9):

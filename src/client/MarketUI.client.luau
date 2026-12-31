@@ -1,13 +1,16 @@
--- StarterPlayer -> StarterPlayerScripts -> StyleShop (LocalScript)
--- 로컬 파일: src/client/StyleShop.client.luau
+-- StarterPlayer -> StarterPlayerScripts -> MarketUI (LocalScript)
+-- 로컬 파일: src/client/MarketUI.client.luau
 --
--- 꾸미기 상점과 옷장: 장비 창의 꾸미기 탭(속성 OpenWindow == "Style")을 열면 오른쪽에 나옴 (표시와 요청만. 판매와 입기는 서버의 StyleService)
+-- 마켓: Robux 로 사는 것을 모은 창. 화면 오른쪽의 "마켓" 버튼이나 장비 창의 꾸미기 탭(V)을 열면(속성 OpenWindow == "Style") 오른쪽에 나옴
+--   위의 탭으로 꾸미기(이 파일)와 아이템(BaitPage. 지금은 화려한 미끼)을 바꿔 봄. 열 때는 항상 꾸미기부터
+-- 꾸미기 탭은 상점과 옷장 (표시와 요청만. 판매와 입기는 서버의 StyleService)
 --   세트 카드를 누르면 내 캐릭터가 바로 그 옷을 입어 보고, 아래에 자세히 나옴. 산 세트는 한 벌 또는 한 가지씩 정말로 입을 수 있음
---   미리 입어보기는 내 화면에서만 보임(속성 TryStyle. 클라이언트가 바꾼 속성이라 서버와 다른 사람에게는 가지 않음). "그만 입어보기"를 누르거나 창을 닫으면 끝남
+--   입어 보는 옷은 장비 창의 미리보기 탭에 따로 나오고, 그 탭을 보는 동안 내 화면에서만 보임(속성 TryStyle, StyleView. 클라이언트가 바꾼 속성이라 서버와 다른 사람에게는 가지 않음). "그만 입어보기"를 누르거나 창을 닫으면 끝남
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
@@ -15,6 +18,10 @@ local PlayerAction = ReplicatedStorage:WaitForChild("PlayerAction")
 local StyleCatalog = require(ReplicatedStorage:WaitForChild("StyleCatalog"))
 local WindowLayout = require(ReplicatedStorage:WaitForChild("WindowLayout"))
 local StylePreview = require(script.Parent:WaitForChild("StylePreview"))
+local BaitPage = require(script.Parent:WaitForChild("BaitPage")) -- 아이템 탭 (화려한 미끼)
+local MenuButtons = require(script.Parent:WaitForChild("MenuButtons")) -- 오른쪽 아래 버튼 묶음의 크기와 자리
+local ButtonLock = require(script.Parent:WaitForChild("ButtonLock"))
+local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
 
 local BACKGROUND, CARD, CARD_ON = Color3.fromRGB(18, 24, 34), Color3.fromRGB(46, 56, 74), Color3.fromRGB(78, 70, 100)
 local GRAY, PINK, GOLD = Color3.fromRGB(165, 180, 200), Color3.fromRGB(244, 163, 196), Color3.fromRGB(253, 224, 71)
@@ -26,7 +33,7 @@ local CARD_WIDTH = (SIZE.X - 28 - 8 - GAP * (COLUMNS - 1)) // COLUMNS
 local CARD_HEIGHT = 158
 
 local gui = Instance.new("ScreenGui")
-gui.Name = "StyleShop"
+gui.Name = "MarketUI"
 gui.ResetOnSpawn = false
 gui.DisplayOrder = 5
 gui.Parent = player:WaitForChild("PlayerGui")
@@ -56,6 +63,35 @@ local function addButton(position: UDim2, size: UDim2, textSize: number, parent:
 	return button
 end
 
+-- 마켓 버튼: 화면 오른쪽에 항상 나옴 (가방 창이나 마켓이 그 자리를 덮는 동안만 숨김)
+local openButton = addButton(UDim2.new(1, -16, 0.5, 0), UDim2.fromOffset(100, 52), 15, gui)
+openButton.Name = "OpenMarket"
+openButton.Text = "🛒 마켓"
+openButton.AnchorPoint = Vector2.new(1, 0.5)
+if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then -- 휴대폰은 화면이 낮아서 가운데에 두면 오른쪽 아래 버튼 묶음과 겹침. 그 바로 위에 한 줄로
+	openButton.AnchorPoint = Vector2.new(1, 1)
+	openButton.Position = UDim2.new(1, -160, 1, MenuButtons.Top - 10)
+	openButton.Size = UDim2.fromOffset(150, 28)
+end
+openButton.BackgroundColor3 = BACKGROUND
+openButton.BackgroundTransparency = 0.3
+local openBorder = Instance.new("UIStroke")
+openBorder.Color = GOLD
+openBorder.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+openBorder.Parent = openButton
+ButtonLock.Add(openButton, "OpenMarket") -- 임무 중에는 누를 수 없음
+openButton.Activated:Connect(function()
+	player:SetAttribute("OpenWindow", "Style")
+end)
+local function refreshOpenButton()
+	local window = player:GetAttribute("OpenWindow")
+	local isCovered = window == "Inventory" or window == "Equipment" or window == "Style"
+	openButton.Visible = not isCovered and MissionReveal.IsShown("Market", "OpenMarket")
+end
+player:GetAttributeChangedSignal("OpenWindow"):Connect(refreshOpenButton)
+ButtonLock.OnChange(refreshOpenButton)
+refreshOpenButton()
+
 local panel = Instance.new("Frame")
 panel.Size = UDim2.fromOffset(SIZE.X, SIZE.Y)
 panel.BackgroundColor3 = BACKGROUND
@@ -72,12 +108,27 @@ local function fitScreen()
 end
 gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitScreen)
 fitScreen()
-local heading = addText("TextLabel", UDim2.fromOffset(18, 8), UDim2.fromOffset(240, 36), 20, "👗 꾸미기 상점", panel)
+local heading = addText("TextLabel", UDim2.fromOffset(18, 8), UDim2.fromOffset(100, 36), 20, "🛒 마켓", panel)
 heading.TextXAlignment = Enum.TextXAlignment.Left
 local closeButton = addText("TextButton", UDim2.new(1, -46, 0, 8), UDim2.fromOffset(36, 36), 20, "X", panel)
 closeButton.Activated:Connect(function()
 	player:SetAttribute("OpenWindow", "")
 end)
+
+-- 꾸미기와 아이템 탭. 탭마다 창을 다 덮는 투명한 판(page)이 하나씩 있고 고른 것만 보임
+local pages: { [string]: Frame } = {}
+for _, id in { "Style", "Bait" } do
+	local frame = Instance.new("Frame")
+	frame.Name = id
+	frame.Size = UDim2.fromScale(1, 1)
+	frame.BackgroundTransparency = 1
+	frame.Visible = id == "Style"
+	frame.Parent = panel
+	pages[id] = frame
+end
+closeButton.ZIndex = 2 -- 판보다 앞
+local stylePage = pages.Style
+BaitPage.Build(pages.Bait)
 
 local list = Instance.new("ScrollingFrame")
 list.Position = UDim2.fromOffset(14, 84)
@@ -88,13 +139,13 @@ list.ScrollBarThickness = 6
 list.CanvasSize = UDim2.new()
 list.AutomaticCanvasSize = Enum.AutomaticSize.Y
 list.ScrollingDirection = Enum.ScrollingDirection.Y
-list.Parent = panel
+list.Parent = stylePage
 local grid = Instance.new("UIGridLayout")
 grid.CellSize = UDim2.fromOffset(CARD_WIDTH, CARD_HEIGHT)
 grid.CellPadding = UDim2.fromOffset(GAP, GAP)
 grid.SortOrder = Enum.SortOrder.LayoutOrder
 grid.Parent = list
-local empty = addText("TextLabel", UDim2.fromOffset(14, 84), UDim2.new(1, -28, 0, 120), 15, "", panel)
+local empty = addText("TextLabel", UDim2.fromOffset(14, 84), UDim2.new(1, -28, 0, 120), 15, "", stylePage)
 empty.TextColor3 = GRAY
 empty.TextWrapped = true
 
@@ -125,9 +176,13 @@ local function isWearingAll(setId: string): boolean
 	return player:GetAttribute("StyleOn") == true
 end
 
+-- 고른 세트를 미리보기 탭에서 입어 보고 있는지
+local function isTryingOn(): boolean
+	return player:GetAttribute("TryStyle") == selected and player:GetAttribute("StyleView") == "Try"
+end
 -- 내 화면의 캐릭터에만 입혀 봄. 이미 입고 있는 세트이면 그대로 보여 줌
 local function tryOn(setId: string)
-	player:SetAttribute("TryStyle", if StylePreview.IsReady() and not isWearingAll(setId) then setId else nil)
+	StylePreview.TryOn(if StylePreview.IsReady() and not isWearingAll(setId) then setId else nil)
 end
 
 -- 세트 카드
@@ -163,7 +218,7 @@ end
 
 -- 화면에 보이는 카드만 그림 (한 벌에 삼각형이 2만 개쯤이라 한꺼번에 그리지 않음)
 local function drawVisible()
-	if not panel.Visible or not StylePreview.IsReady() then
+	if not panel.Visible or not stylePage.Visible or not StylePreview.IsReady() then
 		return
 	end
 	local top, bottom = list.AbsolutePosition.Y, list.AbsolutePosition.Y + list.AbsoluteSize.Y
@@ -181,11 +236,35 @@ grid:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 	task.defer(drawVisible)
 end)
 
+-- 마켓의 탭
+local pageButtons: { [string]: TextButton } = {}
+local function showPage(id: string)
+	for name, frame in pages do
+		frame.Visible = name == id
+		pageButtons[name].BackgroundColor3 = if name == id then BUTTON else DISABLED
+	end
+	if id == "Bait" then
+		PlayerAction:FireServer("BaitShop") -- 확률표와 살 수 있는지는 열 때마다 서버에서 받음
+	else
+		task.defer(drawVisible)
+	end
+end
+for index, info in { { Id = "Style", Name = "👗 꾸미기" }, { Id = "Bait", Name = "✨ 아이템" } } do
+	local button = addButton(UDim2.fromOffset(130 + (index - 1) * 122, 11), UDim2.fromOffset(116, 30), 14, panel)
+	button.Name = "Market" .. info.Id
+	button.Text = info.Name
+	button.ZIndex = 2
+	pageButtons[info.Id] = button
+	button.Activated:Connect(function()
+		showPage(info.Id)
+	end)
+end
+
 -- 묶음 탭
 local groupButtons: { [string]: TextButton } = {}
 local tabWidth = (SIZE.X - 28 - 6 * (#StyleCatalog.Groups - 1)) // #StyleCatalog.Groups
 for index, info in StyleCatalog.Groups do
-	local button = addButton(UDim2.fromOffset(14 + (index - 1) * (tabWidth + 6), 48), UDim2.fromOffset(tabWidth, 28), 13, panel)
+	local button = addButton(UDim2.fromOffset(14 + (index - 1) * (tabWidth + 6), 48), UDim2.fromOffset(tabWidth, 28), 13, stylePage)
 	button.Text = info.Name
 	groupButtons[info.Id] = button
 	button.Activated:Connect(function()
@@ -201,7 +280,7 @@ local detail = Instance.new("Frame")
 detail.Position = UDim2.new(0, 14, 1, -DETAIL)
 detail.Size = UDim2.new(1, -28, 0, DETAIL - 12)
 detail.BackgroundColor3 = Color3.fromRGB(30, 38, 52)
-detail.Parent = panel
+detail.Parent = stylePage
 addCorner(detail, 10)
 local nameLabel = addText("TextLabel", UDim2.fromOffset(12, 6), UDim2.new(1, -24, 0, 22), 16, "", detail)
 nameLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -248,7 +327,7 @@ local function refreshPieces(isOwned: boolean)
 				addText("TextLabel", UDim2.new(0, 0, 1, -15), UDim2.new(1, 0, 0, 14), 11, slot.Name, button)
 				button.Activated:Connect(function()
 					if StyleCatalog.Owns(player, setId) then
-						player:SetAttribute("TryStyle", nil)
+						StylePreview.TryOn(nil)
 						local isWorn = player:GetAttribute("Style_" .. slot.Id) == setId
 						PlayerAction:FireServer("WearStyle", slot.Id, if isWorn then "" else setId)
 					end
@@ -286,7 +365,7 @@ function refresh()
 	end
 	local set = StyleCatalog.ById[selected]
 	local isOwned = StyleCatalog.Owns(player, selected)
-	local isTrying = player:GetAttribute("TryStyle") == selected
+	local isTrying = isTryingOn()
 	nameLabel.Text = set.Name
 	for _, label in waitingLabels do
 		label.Visible = not StylePreview.IsReady()
@@ -314,15 +393,15 @@ function refresh()
 end
 
 tryButton.Activated:Connect(function()
-	if player:GetAttribute("TryStyle") == selected then
-		player:SetAttribute("TryStyle", nil)
+	if isTryingOn() then
+		StylePreview.TryOn(nil)
 	else
 		tryOn(selected)
 	end
 end)
 mainButton.Activated:Connect(function()
 	if StyleCatalog.Owns(player, selected) then
-		player:SetAttribute("TryStyle", nil)
+		StylePreview.TryOn(nil)
 		PlayerAction:FireServer("WearStyleSet", selected)
 	elseif offers[selected] and offers[selected].CanBuy then
 		PlayerAction:FireServer("BuyStyle", selected)
@@ -330,12 +409,17 @@ mainButton.Activated:Connect(function()
 end)
 
 player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
-	local isOpen = player:GetAttribute("OpenWindow") == "Style"
+	local window = player:GetAttribute("OpenWindow")
+	local isOpen = window == "Style"
+	if not isOpen and window ~= "Equipment" then -- 장비 창을 닫으면 미리 입어보기도 끝남 (일반 탭을 보는 동안은 그대로 둠)
+		StylePreview.TryOn(nil)
+	end
 	if isOpen == panel.Visible then
 		return
 	end
 	panel.Visible = isOpen
 	if isOpen then
+		showPage("Style")
 		PlayerAction:FireServer("StyleShop") -- 가격은 열 때마다 서버에서 받음
 		refresh()
 		task.defer(drawVisible)
@@ -352,7 +436,6 @@ player:GetAttributeChangedSignal("OpenWindow"):Connect(function()
 			end
 		end)
 	else
-		player:SetAttribute("TryStyle", nil)
 		for _, card in cards do -- 닫아 둔 동안은 그림을 지워 메모리를 아낌
 			card.IsDrawn = false
 			StylePreview.Set(card.Picture, nil)
@@ -363,17 +446,19 @@ player:GetAttributeChangedSignal("TryStyle"):Connect(function()
 	local try = player:GetAttribute("TryStyle")
 	if try and try ~= selected and StyleCatalog.ById[try] then -- 머리 고르기에서 없는 세트의 헤어를 눌렀을 때: 그 세트를 고른 것으로 보여 줌
 		selected = try
+		showPage("Style")
 	end
 	refresh()
 end)
 player:GetAttributeChangedSignal("StyleOwned"):Connect(function()
 	local try = player:GetAttribute("TryStyle")
 	if try and StyleCatalog.Owns(player, try) then
-		player:SetAttribute("TryStyle", nil) -- 샀으면 진짜로 입은 모습으로
+		StylePreview.TryOn(nil) -- 샀으면 진짜로 입은 모습으로
 	end
 	refresh()
 end)
 player:GetAttributeChangedSignal("StyleOn"):Connect(refresh)
+player:GetAttributeChangedSignal("StyleView"):Connect(refresh)
 for _, name in { "Gender", "StyleFace", "StyleMouth" } do -- 고른 성별의 체형과 얼굴로 다시 그림
 	player:GetAttributeChangedSignal(name):Connect(function()
 		shownPieces = ""

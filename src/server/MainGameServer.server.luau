@@ -1810,7 +1810,7 @@ local function heal(player: Player, slot: number, item: any)
 	if (player:GetAttribute("CraftName") or "") == "" then -- 다른 것을 만드는 중이면 아래에서 거절됨
 		setUsing(player, slot, true)
 	end
-	local isDone = CraftService.Wait(player, item.Icon .. " " .. item.Name .. " 사용", GameConfig.FirstAid.Seconds)
+	local isDone = CraftService.Wait(player, item.Icon .. " " .. item.Name .. " 사용", GameConfig.FirstAid.Seconds, false, "Heal")
 	setUsing(player, slot, false)
 	if not isDone then
 		return
@@ -1933,7 +1933,11 @@ local function cook(player: Player, picks: { Pick })
 		isHeating = isHeating and Inventory.Items[pick.Id].IsHeated == true
 	end
 	notify(player, string.format("🔥 음식을 " .. (if isHeating then "데우고" else "굽고") .. " 있어요. %d초 동안 불 옆에 있어 주세요!", GameConfig.Cooking.Seconds), "#FDBA74")
+	if (player:GetAttribute("CraftName") or "") == "" then
+		CraftService.StartPose(player, "Roast")
+	end
 	task.wait(GameConfig.Cooking.Seconds)
+	CraftService.StopPose(player, "Roast")
 	cooking[player] = nil
 	for _, pick in picks do
 		setUsing(player, pick.Slot, false)
@@ -2343,14 +2347,15 @@ function useSkill(player: Player, id: any, burnt: any)
 		if burnt then
 			CampBuilder.Keep(burnt, config.IgniteSeconds + 1)
 		end
-		if not CraftService.Wait(player, "🔥 불 피우기", config.IgniteSeconds, not isLucky) then
+		local firePlace = if burnt then burnt.Position else spot :: Vector3
+		GameEvent:FireClient(player, "Face", { Position = firePlace }) -- 불 쪽을 바라보고 피움
+		if not CraftService.Wait(player, "🔥 불 피우기", config.IgniteSeconds, not isLucky, if spot and not stovePart then "Kindle" else "Fire", firePlace) then
 			return -- 다른 것을 만드는 중이거나, 기절하거나 판이 끝남
 		end
 		-- 기다리는 사이에 바뀌었을 수 있으므로 다시 확인
 		root = getBody(player)
-		local place = if burnt then burnt.Position else spot :: Vector3
 		wood = getWood()
-		local problem = if not root or (root.Position - place).Magnitude > GameConfig.Inventory.UseDistance then "🔥 불 피울 자리에서 멀어져서 멈췄어요."
+		local problem = if not root or (root.Position - firePlace).Magnitude > GameConfig.Inventory.UseDistance then "🔥 불 피울 자리에서 멀어져서 멈췄어요."
 			elseif (burnt and burnt.Lit) or (stove and stoveSeconds[stove] > 0) then "🔥 그사이에 다른 사람이 불을 붙였어요!"
 			elseif burnt and CampBuilder.GetFire(burnt.Model) ~= burnt then "🔥 꺼진 모닥불이 사라졌어요."
 			elseif stove and HouseBuilder.GetStove(stove) ~= stovePart then "🔥 난로가 사라졌어요."
@@ -2628,7 +2633,7 @@ local function resetPlayer(player: Player)
 		TutorialService.Begin(player)
 	end
 	-- 첫날에 시작하는 사람에게는 추락 장면을 보여 줌 (숫자가 오르면 클라이언트의 OpeningUI 가 시작)
-	if GameConfig.Opening.Enabled and nights == 0 then
+	if GameConfig.Opening.Enabled and (GameConfig.Opening.ShowInStudio or not RunService:IsStudio()) and nights == 0 then
 		player:SetAttribute("OpeningNumber", (player:GetAttribute("OpeningNumber") or 0) + 1)
 	end
 end

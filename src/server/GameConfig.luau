@@ -386,14 +386,14 @@ GameConfig.Building = {
 	RemoveHits = 2,            -- 철거하는 데 필요한 망치질 횟수
 	RemoveHitSeconds = 0.7,    -- 망치질 한 번에 걸리는 시간 (초)
 	MaxPieces = 600,           -- 서버 전체에 지을 수 있는 부품 수
-	SecondsPerWood = 40,       -- 벽난로: 나무토막 하나로 타는 시간 (초)
-	MaxSeconds = 240,          -- 벽난로에 채울 수 있는 최대 시간 (초)
+	SecondsPerWood = 80,       -- 벽난로: 나무토막 하나로 타는 시간 (초)
+	MaxSeconds = 480,          -- 벽난로에 채울 수 있는 최대 시간 (초)
 	FireRadius = 10,           -- 사방이 막히지 않은 곳에서 벽난로의 열기가 닿는 거리 (불이 줄면 좁아짐, Camp.HeatShrink). 막힌 방에서는 방 전체가 따뜻함
 }
 
 -- 스킬로 만드는 것 (레벨별 효과는 ReplicatedStorage 의 SkillCatalog)
 GameConfig.Camp = {
-	Fire = { Wood = 2, Seconds = 120, SecondsPerWood = 60, MaxSeconds = 240, Radius = 11, HeatGain = 4, Cooldown = 3, IgniteSeconds = 5, -- 작은 모닥불. 실패하면 나무토막을 하나만 잃음. IgniteSeconds: 피우는 데 걸리는 시간 (실패하면 Crafting.FailAt 의 자리에서 멈춤)
+	Fire = { Wood = 2, Seconds = 240, SecondsPerWood = 120, MaxSeconds = 480, Radius = 11, HeatGain = 4, Cooldown = 3, IgniteSeconds = 5, -- 작은 모닥불. 실패하면 나무토막을 하나만 잃음. IgniteSeconds: 피우는 데 걸리는 시간 (실패하면 Crafting.FailAt 의 자리에서 멈춤)
 		-- 꺼진 모닥불: Seconds 동안 검게 탄 채로 남고, Range 안에서 불피우기를 쓰면 새로 만들지 않고 그 불을 다시 피움. Bonus: 이때 더해지는 성공률 (0.2 = 20%)
 		Burnt = { Seconds = 120, Range = 8, Bonus = 0.2 }, -- 120초 = 게임 속 두 시간
 	},
@@ -569,6 +569,7 @@ GameConfig.Styles = {
 	Passes = {
 		S01 = 0, S02 = 0, S03 = 0, S04 = 0, S05 = 0, S06 = 0, S07 = 0, S08 = 0, S09 = 0, S10 = 0, -- 스트리트
 		P01 = 0, P02 = 0, P03 = 0, P04 = 0, P05 = 0, P06 = 0, P07 = 0, P08 = 0, -- 핑크
+		J01 = 0, J02 = 0, J03 = 0, J04 = 0, J05 = 0, J06 = 0, -- 광대 (J04~J06 은 남자용 디자인. 누구나 입을 수 있음)
 		W02 = 0, W03 = 0, W04 = 0, W05 = 0, W06 = 0, -- 날개 (W01 은 누구에게나 무료. StyleCatalog 의 IsFree)
 		A02 = 0, A03 = 0, A04 = 0, A05 = 0, A06 = 0, -- 오로라 (A01 은 누구에게나 무료)
 	} :: { [string]: number },
@@ -734,8 +735,8 @@ GameConfig.Houses = {
 	WarmthBonus = 5,           -- 부서진 집은 불을 안 피워도 안쪽이 바깥보다 이만큼 따뜻함 (도)
 	WholeWarmthBonus = 10,     -- 부서지지 않은 온전한 집은 이만큼
 	StoveHeatGain = 3,         -- 불 켜진 난로가 초당 올려 주는 체온
-	StoveSecondsPerWood = 30,  -- 나무토막 하나로 타는 시간 (초). 처음에는 모두 꺼져 있음
-	StoveMaxSeconds = 120,     -- 난로에 채울 수 있는 최대 시간 (초)
+	StoveSecondsPerWood = 60,  -- 나무토막 하나로 타는 시간 (초). 처음에는 모두 꺼져 있음
+	StoveMaxSeconds = 240,     -- 난로에 채울 수 있는 최대 시간 (초)
 	StoveIgnite = { Wood = 1, Bonus = 0.2 }, -- 꺼진 난로는 불피우기 스킬로 피움. Wood: 필요한 나무토막(미리 넣어 둔 것은 뺌), Bonus: 더해지는 성공률 (0.2 = 20%). 걸리는 시간은 모닥불과 같음 (Camp.Fire.IgniteSeconds)
 }
 
@@ -786,7 +787,8 @@ GameConfig.Sled = {
 
 -- 판을 시작할 때의 추락 장면 (클라이언트의 OpeningUI). 각자의 화면에만 거센 눈보라가 보이고 실제 날씨는 바뀌지 않음
 GameConfig.Opening = {
-	Enabled = true,            -- false 면 바로 시작 (여러 번 테스트할 때)
+	Enabled = true,            -- false 면 실제 게임에서도 추락 장면 없이 바로 시작
+	ShowInStudio = false,      -- Studio 의 Play 에서도 보여 줄지. false 면 테스트할 때는 안내 없이 바로 시작 (실제 게임에는 영향 없음)
 	MessageSeconds = 10,       -- 다른 UI 를 감추고 안내를 보여 주는 시간
 	FadeSeconds = 12,          -- 그 뒤 눈보라가 서서히 약해지는 시간
 }

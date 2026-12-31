@@ -2,8 +2,9 @@
 -- 로컬 파일: src/client/StyleTab.luau
 --
 -- 장비 창(EquipmentUI)의 꾸미기 탭: 꾸미기 전용 칸 11개와 켜고 끄는 버튼, 남녀 선택, 캐릭터 위쪽의 머리·눈·입 칸 (표시와 요청만. 판단은 서버의 StyleService)
---   입은 칸을 누르면 벗고, 빈칸을 누르면 그 자리의 일반 장비를 감추거나 다시 보임. 사는 것은 오른쪽의 StyleShop
+--   입은 칸을 누르면 벗고, 빈칸을 누르면 그 자리의 일반 장비를 감추거나 다시 보임. 사는 것은 오른쪽의 마켓(MarketUI)
 --   오른쪽 클릭하면 산 옷 가운데 그 칸에 입을 것을 고르는 목록(EquipMenu.OpenStyle)이 나옴. 터치는 누르면 목록
+--   미리보기 탭(BuildTry): 마켓에서 입어 보는 옷을 같은 모양의 칸으로 따로 보여 줌
 --   머리·눈·입 칸은 누르면 고르는 목록이 나옴 (EquipMenu 의 OpenHair·OpenFace·OpenMouth)
 
 local Players = game:GetService("Players")
@@ -58,9 +59,71 @@ local function addCorner(instance: Instance)
 	corner.Parent = instance
 end
 
+-- 꾸미기 칸 하나의 모양. index: 몇 번째 칸인지. 돌려주는 함수에 세트의 Id("" 는 빈칸, "Hide" 는 일반 장비 감춤)를 주면 그 옷을 그림. isOff: 미리보기에서 끈 옷이라 흐리게
+-- 꾸미기 탭과 미리보기 탭이 함께 사용
+local RIGHT = StyleTab.PanelSize.X - SIDE - 32 -- 오른쪽 칸들이 시작되는 곳(왼쪽 여백을 뺀 거리)
+local function addSlot(area: Frame, info: StyleCatalog.Slot, index: number): (TextButton, UIStroke, (id: string, isForced: boolean?, isOff: boolean?) -> ())
+	local onRight = index > LEFT_COUNT
+	local place = if onRight then index - LEFT_COUNT - 1 else index - 1
+	local slot = addText("TextButton", UDim2.fromOffset(16 + place % COLUMNS * (SLOT + GAP) + (if onRight then RIGHT else 0), HEAD_TOP + place // COLUMNS * (SLOT + GAP)), UDim2.fromOffset(SLOT, SLOT), 12, "", area)
+	slot.Name = info.Id
+	addCorner(slot)
+	local border = Instance.new("UIStroke")
+	border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	border.Parent = slot
+	local icon = addText("TextLabel", UDim2.fromOffset(0, 12), UDim2.new(1, 0, 0, 44), 28, info.Icon, slot)
+	local picture = Instance.new("ViewportFrame")
+	picture.Position = UDim2.fromOffset(2, 12)
+	picture.Size = UDim2.new(1, -4, 1, -14)
+	picture.BackgroundTransparency = 1
+	picture.Parent = slot
+	local title = addText("TextLabel", UDim2.fromOffset(0, 2), UDim2.new(1, 0, 0, 13), 11, info.Name, slot)
+	title.ZIndex = 2
+	title.TextStrokeTransparency = 0.5
+	-- 긴 바지에 가려진 다리 옷은 흐리게 하고 알려 줌 (입었는데 왜 안 보이는지)
+	local covered = addText("TextLabel", UDim2.new(0, 2, 1, -18), UDim2.new(1, -4, 0, 15), 10, "바지에 가려짐", slot)
+	covered.ZIndex = 3
+	covered.BackgroundTransparency = 0.25
+	covered.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
+	covered.Visible = false
+	addCorner(covered)
+	local shown: string? = nil
+	local function draw(id: string, isForced: boolean?, isOff: boolean?)
+		local isWorn = id ~= "" and id ~= "Hide"
+		local shadow = info.Id == "Wings" and not isWorn -- 빈 날개 칸은 날개 모델의 검은 그림자
+		if shown ~= id or isForced then
+			shown = id
+			StylePreview.Set(picture, if isWorn then id elseif shadow then "W01" else nil, info.Id)
+			if info.Id == "Aura" and not isWorn then
+				AuraView.Draw(picture, "A01", true)
+			end
+			picture.ImageColor3 = if shadow then Color3.new(0, 0, 0) else Color3.new(1, 1, 1)
+		end
+		covered.Visible = isOff or (info.Id == "Legs" and isWorn and StyleCatalog.IsLegsCovered(player))
+		covered.Text = if isOff then "꺼짐" else "바지에 가려짐"
+		picture.ImageTransparency = if isOff then 0.75 elseif covered.Visible then 0.6 elseif shadow then 0.45 else 0
+		local isHidden = id == "Hide" and #info.Replaces > 0
+		icon.Visible = not isWorn and info.Id ~= "Aura" and not (info.Id == "Wings" and StylePreview.IsReady())
+		icon.TextColor3 = if isHidden then Color3.new(1, 1, 1) else Color3.new(0, 0, 0) -- 검은색이면 그림자 모양
+		icon.TextTransparency = if isHidden then 0.3 else 0.45
+		ItemIcon.Set(icon, if isHidden then "" else EMPTY_ICONS[info.Id] or "", if isHidden then "🚫" else info.Icon) -- 빈칸은 일반 탭과 같은 검은 그림자
+		slot.BackgroundColor3 = if isWorn and not isOff then WORN_COLOR else Inventory.EmptySlotColor
+		slot.BackgroundTransparency = if isWorn then 0 else Inventory.EmptySlotTransparency
+		border.Color = if isWorn then PINK else GRAY
+		border.Thickness = if isWorn then 2.5 else 1
+	end
+	return slot, border, draw
+end
+-- 칸 아래의 설명
+local function addHint(area: Frame, x: number, text: string)
+	local hint = addText("TextLabel", UDim2.fromOffset(x, HEAD_TOP + 3 * (SLOT + GAP) + 4), UDim2.fromOffset(SIDE, 110), 12, text, area)
+	hint.TextColor3 = Color3.fromRGB(165, 180, 200)
+	hint.TextWrapped = true
+	hint.TextYAlignment = Enum.TextYAlignment.Top
+end
+
 -- area: 칸을 놓을 곳
 function StyleTab.Build(area: Frame)
-	local top, right = HEAD_TOP, StyleTab.PanelSize.X - SIDE - 32 -- 첫 줄의 높이, 오른쪽 칸들이 시작되는 곳(왼쪽 여백을 뺀 거리)
 	local refreshes: { () -> () } = {}
 	local wasReady = StylePreview.IsReady()
 	local places: { StyleCatalog.Slot } = {}
@@ -70,57 +133,9 @@ function StyleTab.Build(area: Frame)
 		end
 	end
 	for index, info in places do
-		local onRight = index > LEFT_COUNT
-		local place = if onRight then index - LEFT_COUNT - 1 else index - 1
-		local slot = addText("TextButton", UDim2.fromOffset(16 + place % COLUMNS * (SLOT + GAP) + (if onRight then right else 0), top + place // COLUMNS * (SLOT + GAP)), UDim2.fromOffset(SLOT, SLOT), 12, "", area)
-		slot.Name = info.Id
-		addCorner(slot)
-		local border = Instance.new("UIStroke")
-		border.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		border.Parent = slot
-		local icon = addText("TextLabel", UDim2.fromOffset(0, 12), UDim2.new(1, 0, 0, 44), 28, info.Icon, slot)
-		local picture = Instance.new("ViewportFrame")
-		picture.Position = UDim2.fromOffset(2, 12)
-		picture.Size = UDim2.new(1, -4, 1, -14)
-		picture.BackgroundTransparency = 1
-		picture.Parent = slot
-		local title = addText("TextLabel", UDim2.fromOffset(0, 2), UDim2.new(1, 0, 0, 13), 11, info.Name, slot)
-		title.ZIndex = 2
-		title.TextStrokeTransparency = 0.5
-		-- 긴 바지에 가려진 다리 옷은 흐리게 하고 알려 줌 (입었는데 왜 안 보이는지)
-		local covered = addText("TextLabel", UDim2.new(0, 2, 1, -18), UDim2.new(1, -4, 0, 15), 10, "바지에 가려짐", slot)
-		covered.ZIndex = 3
-		covered.BackgroundTransparency = 0.25
-		covered.BackgroundColor3 = Color3.fromRGB(10, 14, 22)
-		covered.Visible = false
-		addCorner(covered)
-		local shown: string? = nil
+		local slot, _, draw = addSlot(area, info, index)
 		local function refresh()
-			local id = player:GetAttribute("Style_" .. info.Id) or ""
-			local isWorn = id ~= "" and id ~= "Hide"
-			if shown ~= id then
-				shown = id
-				local shadow = info.Id == "Wings" and not isWorn -- 빈 날개 칸은 날개 모델의 검은 그림자
-				StylePreview.Set(picture, if isWorn then id elseif shadow then "W01" else nil, info.Id)
-				if info.Id == "Aura" and not isWorn then
-					AuraView.Draw(picture, "A01", true)
-				end
-				picture.ImageColor3 = if shadow then Color3.new(0, 0, 0) else Color3.new(1, 1, 1)
-				picture.ImageTransparency = if shadow then 0.45 else 0
-			end
-			covered.Visible = info.Id == "Legs" and isWorn and StyleCatalog.IsLegsCovered(player)
-			if info.Id == "Legs" then
-				picture.ImageTransparency = if covered.Visible then 0.6 else 0
-			end
-			local isHidden = id == "Hide" and #info.Replaces > 0
-			icon.Visible = not isWorn and info.Id ~= "Aura" and not (info.Id == "Wings" and StylePreview.IsReady())
-			icon.TextColor3 = if isHidden then Color3.new(1, 1, 1) else Color3.new(0, 0, 0) -- 검은색이면 그림자 모양
-			icon.TextTransparency = if isHidden then 0.3 else 0.45
-			ItemIcon.Set(icon, if isHidden then "" else EMPTY_ICONS[info.Id], if isHidden then "🚫" else info.Icon) -- 빈칸은 일반 탭과 같은 검은 그림자
-			slot.BackgroundColor3 = if isWorn then WORN_COLOR else Inventory.EmptySlotColor
-			slot.BackgroundTransparency = if isWorn then 0 else Inventory.EmptySlotTransparency
-			border.Color = if isWorn then PINK else GRAY
-			border.Thickness = if isWorn then 2.5 else 1
+			draw(player:GetAttribute("Style_" .. info.Id) or "")
 		end
 		local function openMenu()
 			EquipMenu.OpenStyle(info.Id, slot)
@@ -133,16 +148,14 @@ function StyleTab.Build(area: Frame)
 			end
 			local id = player:GetAttribute("Style_" .. info.Id) or ""
 			if #info.Replaces > 0 or (id ~= "" and id ~= "Hide") then
-				player:SetAttribute("TryStyle", nil) -- 상점에서 미리 입어보던 것을 끝내야 바뀐 옷이 보임
 				PlayerAction:FireServer("WearStyle", info.Id, if id == "" then "Hide" else "")
 			end -- 가방·다리·날개·오로라는 감출 일반 장비가 없음
 		end)
-		for _, name in if info.Id == "Legs" then { "Style_Legs", "Style_Bottom", "StyleOn", "TryStyle", "Equip_OuterPants", "Equip_Pants" } else { "Style_" .. info.Id } do
+		for _, name in if info.Id == "Legs" then { "Style_Legs", "Style_Bottom", "StyleOn", "StyleView", "Equip_OuterPants", "Equip_Pants" } else { "Style_" .. info.Id } do
 			player:GetAttributeChangedSignal(name):Connect(refresh)
 		end
 		table.insert(refreshes, function()
-			shown = nil
-			refresh()
+			draw(player:GetAttribute("Style_" .. info.Id) or "", true)
 		end)
 		refresh()
 	end
@@ -201,15 +214,9 @@ function StyleTab.Build(area: Frame)
 	end
 
 	-- 칸 아래의 설명: 왼쪽은 꾸미기의 뜻, 오른쪽은 누르는 방법 (터치는 누르면 목록이 나오므로 없음)
-	local function addHint(x: number, text: string)
-		local hint = addText("TextLabel", UDim2.fromOffset(x, top + 3 * (SLOT + GAP) + 4), UDim2.fromOffset(SIDE, 110), 12, text, area)
-		hint.TextColor3 = Color3.fromRGB(165, 180, 200)
-		hint.TextWrapped = true
-		hint.TextYAlignment = Enum.TextYAlignment.Top
-	end
-	addHint(16, "겉모습만 바뀌고\n방한과 방어력은\n일반 장비 그대로예요.")
+	addHint(area, 16, "겉모습만 바뀌고\n방한과 방어력은\n일반 장비 그대로예요.")
 	if not isTouch then
-		addHint(16 + right, "오른쪽 클릭:\n내 옷에서 고르기\n입은 칸 클릭: 벗기\n빈칸 클릭:\n일반 장비 감추기 🚫")
+		addHint(area, 16 + RIGHT, "오른쪽 클릭:\n내 옷에서 고르기\n입은 칸 클릭: 벗기\n빈칸 클릭:\n일반 장비 감추기 🚫")
 	end
 
 	local onButton = addText("TextButton", UDim2.new(0, 16, 1, -44), UDim2.fromOffset(180, 34), 14, "", area)
@@ -221,7 +228,6 @@ function StyleTab.Build(area: Frame)
 		onButton.BackgroundColor3 = if isOn then ON_COLOR else BUTTON_COLOR
 	end
 	onButton.Activated:Connect(function()
-		player:SetAttribute("TryStyle", nil)
 		PlayerAction:FireServer("StyleOn", player:GetAttribute("StyleOn") ~= true)
 	end)
 	player:GetAttributeChangedSignal("StyleOn"):Connect(refreshOn)
@@ -231,7 +237,6 @@ function StyleTab.Build(area: Frame)
 	clearButton.BackgroundColor3 = BUTTON_COLOR
 	addCorner(clearButton)
 	clearButton.Activated:Connect(function()
-		player:SetAttribute("TryStyle", nil)
 		PlayerAction:FireServer("ClearStyle")
 	end)
 
@@ -256,24 +261,6 @@ function StyleTab.Build(area: Frame)
 		end
 	end)
 
-	-- 미리보기 중 알림: 상점에서 미리 입어보는 동안(속성 TryStyle) 창 바로 아래 가운데에 나옴
-	local tryNotice = addText("TextLabel", UDim2.new(0.5, 0, 1, 10), UDim2.fromOffset(300, 36), 16, "👀 미리보기 중 · 나에게만 보여요", area)
-	tryNotice.Name = "TryNotice"
-	tryNotice.AnchorPoint = Vector2.new(0.5, 0)
-	tryNotice.BackgroundTransparency = 0.1
-	tryNotice.BackgroundColor3 = WORN_COLOR
-	addCorner(tryNotice)
-	local tryBorder = Instance.new("UIStroke")
-	tryBorder.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-	tryBorder.Color = PINK
-	tryBorder.Thickness = 2
-	tryBorder.Parent = tryNotice
-	local function refreshTry()
-		tryNotice.Visible = player:GetAttribute("TryStyle") ~= nil
-	end
-	player:GetAttributeChangedSignal("TryStyle"):Connect(refreshTry)
-	refreshTry()
-
 	-- 모델이 늦게 도착하면 그때 그림을 다시 그림
 	area:GetPropertyChangedSignal("Visible"):Connect(function()
 		if area.Visible and not wasReady and StylePreview.IsReady() then
@@ -283,6 +270,117 @@ function StyleTab.Build(area: Frame)
 			end
 		end
 	end)
+end
+
+-- 미리보기 탭: 마켓에서 입어 보는 세트(속성 TryStyle)를 실제로 입은 꾸미기와 따로 보여 줌
+--   칸을 누르면 그 옷만 끄고 켬(속성 TryStyleOff). 입어 보는 옷을 끄면 그 자리에 원래 입은 것이 보임. 내 화면에서만 바뀌고 실제로 입은 것은 그대로
+--   입어 보는 옷은 분홍 테두리, 원래 입고 있어서 그대로 보이는 것(날개 등)은 회색 테두리
+function StyleTab.BuildTry(area: Frame)
+	local center = Instance.new("Frame") -- 입어 보는 옷이 있을 때만 보이는 것
+	center.Size = UDim2.fromScale(1, 1)
+	center.BackgroundTransparency = 1
+	center.Parent = area
+	local name = addText("TextLabel", UDim2.fromOffset(StyleTab.PreviewPosition.X, HEAD_TOP), UDim2.fromOffset(StyleTab.PreviewSize.X, 26), 18, "", center)
+	name.TextScaled = true
+	local limit = Instance.new("UITextSizeConstraint")
+	limit.MaxTextSize = 18
+	limit.Parent = name
+	local text = addText("TextLabel", UDim2.fromOffset(StyleTab.PreviewPosition.X, HEAD_TOP + 26), UDim2.fromOffset(StyleTab.PreviewSize.X, 34), 12, "", center)
+	text.TextColor3 = Color3.fromRGB(165, 180, 200)
+	text.TextWrapped = true
+	addHint(center, 16, "칸을 누르면 하나씩\n끄고 켤 수 있어요.\n분홍: 입어 보는 옷\n회색: 원래 입은 것")
+	addHint(center, 16 + RIGHT, "받거나 사는 것은\n오른쪽 마켓에서\n할 수 있어요.")
+
+	-- 헤어까지 12칸이라 양쪽에 6칸씩
+	local draws: { (try: string, isForced: boolean) -> () } = {}
+	for index, info in StyleCatalog.Slots do
+		local slot, border, draw = addSlot(center, info, index)
+		slot.Activated:Connect(function()
+			local off = {}
+			for _, other in StyleCatalog.Slots do -- 이 칸만 뒤집음
+				if StyleCatalog.IsTryOff(player, other.Id) ~= (other.Id == info.Id) then
+					table.insert(off, other.Id)
+				end
+			end
+			player:SetAttribute("TryStyleOff", table.concat(off, ","))
+		end)
+		table.insert(draws, function(try, isForced)
+			local isInSet = table.find(StyleCatalog.GetSetSlots(try), info.Id) ~= nil
+			local isPiece = isInSet and StyleCatalog.Has(try, info.Id)
+			local isOff = StyleCatalog.IsTryOff(player, info.Id)
+			local worn = if player:GetAttribute("StyleOn") then player:GetAttribute("Style_" .. info.Id) or "" else ""
+			local isWorn = worn ~= "" and worn ~= "Hide"
+			if isPiece then
+				draw(try, isForced, isOff)
+			elseif isInSet then -- 세트에 없는 옷의 칸: 켜면 일반 장비까지 감추고(🚫), 끄면 원래 입은 것
+				draw(if isOff then worn else "Hide", isForced)
+			else
+				draw(worn, isForced, isOff and isWorn)
+			end
+			if not isPiece or isOff then
+				border.Color, border.Thickness = GRAY, 1
+			end
+			slot.Interactable = isPiece or isWorn or (isInSet and #info.Replaces > 0) -- 꺼도 달라질 것이 없는 빈칸은 누를 수 없음
+		end)
+	end
+
+	local stopButton = addText("TextButton", UDim2.new(0.5, -90, 1, -44), UDim2.fromOffset(180, 34), 14, "그만 입어보기", center)
+	stopButton.BackgroundTransparency = 0
+	stopButton.BackgroundColor3 = BUTTON_COLOR
+	addCorner(stopButton)
+	stopButton.Activated:Connect(function()
+		StylePreview.TryOn(nil)
+	end)
+
+	-- 미리보기 중 알림: 창 바로 아래 가운데
+	local notice = addText("TextLabel", UDim2.new(0.5, 0, 1, 10), UDim2.fromOffset(300, 36), 16, "👀 미리보기 중 · 나에게만 보여요", center)
+	notice.Name = "TryNotice"
+	notice.AnchorPoint = Vector2.new(0.5, 0)
+	notice.BackgroundTransparency = 0.1
+	notice.BackgroundColor3 = WORN_COLOR
+	addCorner(notice)
+	local noticeBorder = Instance.new("UIStroke")
+	noticeBorder.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	noticeBorder.Color = PINK
+	noticeBorder.Thickness = 2
+	noticeBorder.Parent = notice
+
+	local empty = addText("TextLabel", UDim2.new(0, 40, 0, 0), UDim2.new(1, -80, 1, 0), 16, "아직 입어 보는 옷이 없어요.\n오른쪽 마켓에서 옷을 누르면 여기에 나와요.", area)
+	empty.TextColor3 = Color3.fromRGB(165, 180, 200)
+	empty.TextWrapped = true
+
+	-- 보고 있을 때만 그림. 한꺼번에 여러 속성이 바뀌어도 한 번만
+	local isWaiting = false
+	local drawnFace = "" -- 성별과 얼굴이 바뀌었을 때만 같은 옷도 다시 그림
+	local function refresh()
+		if isWaiting then
+			return
+		end
+		isWaiting = true
+		task.defer(function()
+			isWaiting = false
+			local try = player:GetAttribute("TryStyle")
+			local set = StyleCatalog.ById[try or ""]
+			center.Visible = set ~= nil
+			empty.Visible = set == nil
+			if not area.Visible or not set then
+				return
+			end
+			name.Text = set.Name
+			text.Text = set.Text
+			local face = StyleCatalog.GetGender(player) .. StyleCatalog.GetPickedFace(player).Id .. StyleCatalog.GetPickedMouth(player).Id .. tostring(StylePreview.IsReady())
+			local isForced = face ~= drawnFace
+			drawnFace = face
+			for _, draw in draws do
+				draw(try, isForced)
+			end
+		end)
+	end
+	area:GetPropertyChangedSignal("Visible"):Connect(refresh)
+	for _, attribute in { "TryStyle", "TryStyleOff", "Gender", "StyleFace", "StyleMouth", "Style_Wings", "Style_Aura", "StyleOn" } do -- 날개와 오로라는 옷을 입어 보는 동안에도 입은 것이 보임
+		player:GetAttributeChangedSignal(attribute):Connect(refresh)
+	end
+	refresh()
 end
 
 return StyleTab

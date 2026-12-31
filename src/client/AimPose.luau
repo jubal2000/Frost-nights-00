@@ -8,6 +8,7 @@
 --   활: 허리에서 화살을 꺼냄(REACH) → 시위에 걸음(NOCK) → 활을 들어 올리며 얼굴 앞까지 당김(DRAW). 쏘면 시위를 놓고 처음부터 다시
 --   화살을 다 걸었는지(IsNocked)는 Hunting 이 보고, 그때부터 조준 표시가 나오고 쏠 수 있음
 --   화살과 당겨진 시위는 내 화면에만 만들어 붙임. 팔꿈치가 없는 옛 몸(R6)은 자세 없이 화살을 거는 시간만 잼
+--   불 피우기와 제작의 두 손 자세(GetHands)도 같은 계산을 씀 (WorkPose 가 부름)
 -- 좌표: 무기 기준은 손이 (0, 0, 0), 위 +Y, 앞 -Z. 몸 기준은 두 어깨의 가운데가 (0, 0, 0)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -438,6 +439,65 @@ function AimPose.Update(character: Model, tool: Tool?, isAiming: boolean, isRais
 		showArrow(state, tool, handle, if isAiming and time >= REACH then weapon:PointToObjectSpace(target) else nil, isAiming and time >= NOCK)
 	end
 	return turns, smooth(state.Weight)
+end
+
+-- 두 손으로 하는 일(불 피우기, 제작)의 자세. 언제 어디로 손을 움직일지는 WorkPose 가 정함
+-- Right·Left: 두 손목의 자리 (두 어깨의 가운데에서, 표준 몸 기준), RightBend·LeftBend: 손을 위로 꺾는 각도, Lean·Nod: 허리와 고개를 숙이는 각도, IsKneeling: 두 무릎을 꿇음
+export type Hands = { Right: Vector3, Left: Vector3, RightBend: number, LeftBend: number, Lean: number, Nod: number, Twist: number, IsKneeling: boolean }
+local KNEEL = math.rad(14) -- 무릎을 꿇을 때 허벅지가 앞으로 나온 각도. 크면 치마를 뚫고 나옴 (ClothingView 의 STEP_ANGLE 보다 작게)
+local TOES = math.rad(-75) -- 꿇었을 때 발끝을 뒤로 편 각도
+local WORK_RIGHT, WORK_LEFT = V(0.7, -1, 0.2), V(-0.7, -1, 0.2) -- 팔꿈치가 향하는 쪽
+
+-- 돌려주는 값: 관절마다의 값. 옛 몸(R6)이나 덜 불러온 캐릭터는 nil
+function AimPose.GetHands(character: Model, hands: Hands): { [any]: CFrame }?
+	local rig = getRig(character, getState(character))
+	local root, humanoid = character:FindFirstChild("HumanoidRootPart"), character:FindFirstChildOfClass("Humanoid")
+	if not rig or not root or not root:IsA("BasePart") or not humanoid then
+		return nil
+	end
+	local turns: { [any]: CFrame } = {}
+	local rootFirst, rootSecond = getEnds(rig.Root)
+	local lower = rootFirst * rootSecond:Inverse() -- 골반을 바로 세운 자리
+	if hands.IsKneeling then
+		local legs: { [string]: any } = {}
+		for _, object in character:GetDescendants() do
+			if (object:IsA("Motor6D") or object:IsA("AnimationConstraint")) and (string.match(object.Name, "Hip$") or string.match(object.Name, "Knee$") or string.match(object.Name, "Ankle$")) then
+				legs[object.Name] = object
+			end
+		end
+		local shin = character:FindFirstChild("LeftLowerLeg")
+		if legs.LeftHip and legs.LeftKnee and shin and shin:IsA("BasePart") then
+			-- 정강이가 바닥에 눕도록 골반을 내림
+			local hipFirst, hipSecond = getEnds(legs.LeftHip)
+			local thigh = math.abs(getEnds(legs.LeftKnee).Position.Y - hipSecond.Position.Y)
+			local ground = -(root.Size.Y / 2 + humanoid.HipHeight)
+			local drop = (lower * hipFirst).Position.Y - ground - thigh * math.cos(KNEEL) - shin.Size.Z / 2
+			lower = CFrame.new(0, -math.max(0, drop), 0) * lower
+			turns[rig.Root] = rootFirst:Inverse() * lower * rootSecond
+			for name, joint in legs do
+				local angle = if string.match(name, "Hip$") then KNEEL elseif string.match(name, "Knee$") then -KNEEL - math.pi / 2 else TOES
+				local frame = getEnds(joint).Rotation
+				turns[joint] = frame:Inverse() * CFrame.Angles(angle, 0, 0) * frame
+			end
+		end
+	end
+
+	local waistFirst, waistSecond = getEnds(rig.Waist)
+	local torso = CFrame.new((lower * waistFirst).Position) * CFrame.Angles(0, math.rad(hands.Twist), 0) * CFrame.Angles(-math.rad(hands.Lean), 0, 0) * CFrame.new(-waistSecond.Position)
+	turns[rig.Waist] = getTransform(rig.Waist, lower, torso)
+	turns[rig.Neck] = getTransform(rig.Neck, torso, CFrame.Angles(-math.rad(hands.Nod), 0, 0))
+	local right, left = getLimb(rig, "Right"), getLimb(rig, "Left")
+	local rightShoulder, leftShoulder = (torso * (getEnds(right.Shoulder))).Position, (torso * (getEnds(left.Shoulder))).Position
+	local middle, size = (rightShoulder + leftShoulder) / 2, getLength(right) / ARM_LENGTH
+	local function place(limb: Limb, shoulder: Vector3, wrist: Vector3, pole: Vector3, bend: number)
+		local upperTurn, lowerTurn = reach(limb, shoulder, middle + wrist * size, pole)
+		turns[limb.Shoulder] = getTransform(limb.Shoulder, torso, upperTurn)
+		turns[limb.Elbow] = getTransform(limb.Elbow, upperTurn, lowerTurn)
+		turns[limb.Wrist] = getTransform(limb.Wrist, lowerTurn, lowerTurn * CFrame.Angles(math.rad(bend), 0, 0))
+	end
+	place(right, rightShoulder, hands.Right, WORK_RIGHT, hands.RightBend)
+	place(left, leftShoulder, hands.Left, WORK_LEFT, hands.LeftBend)
+	return turns
 end
 
 return AimPose

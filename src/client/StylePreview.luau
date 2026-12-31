@@ -38,6 +38,16 @@ function StylePreview.IsReady(): boolean
 	return GearMeshes.IsReady("Style")
 end
 
+-- 미리 입어보기를 시작하고 장비 창의 미리보기 탭을 보여 줌. nil 이면 끝내고 꾸미기 탭으로 (내 화면에서만)
+function StylePreview.TryOn(setId: string?)
+	local player = Players.LocalPlayer
+	if player:GetAttribute("TryStyle") ~= setId then
+		player:SetAttribute("TryStyleOff", nil) -- 다른 세트는 모두 켠 채로 시작
+	end
+	player:SetAttribute("TryStyle", setId)
+	player:SetAttribute("StyleView", if setId then "Try" else "Worn")
+end
+
 -- frame 안의 그림을 이 세트로 바꿈. slotId 를 적으면 그 칸의 옷만, 생략하면 한 벌. setId 가 nil 이면 지움
 function StylePreview.Set(frame: ViewportFrame, setId: string?, slotId: string?)
 	frame:ClearAllChildren()
@@ -58,6 +68,9 @@ function StylePreview.Set(frame: ViewportFrame, setId: string?, slotId: string?)
 	for _, slot in StyleCatalog.Slots do
 		for _, name in if slotId == nil or slotId == slot.Id then StyleCatalog.GetModels(setId, slot.Id) else {} do
 			if slot.Id == "Hair" and not StyleCatalog.IsHairShown(name, slotId == nil and StyleCatalog.HidesHair(if StyleCatalog.Has(setId, "Hat") then setId else nil)) then
+				continue
+			end
+			if slot.Id == "Hair" and slotId == nil and StyleCatalog.CoversHair(setId) then -- 두건 안에 다 들어감
 				continue
 			end
 			local region = string.match(name, "_(%a+)_") :: string

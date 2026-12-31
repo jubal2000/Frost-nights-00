@@ -128,7 +128,7 @@ MENUS = {
     "부수는 중 · 취소 버튼을 누르면 멈춰요": "Removing · Tap Cancel to stop", "부수는 중 · 오른쪽 클릭: 취소": "Removing · Right-click: cancel",
     "짓는 중 · 취소 버튼을 누르면 멈춰요": "Building · Tap Cancel to stop", "짓는 중 · 오른쪽 클릭: 취소": "Building · Right-click: cancel",
     # 가방
-    "모두 획득": "Take All", "정돈": "Sort", "최대": "Max", "그만": "Stop", "나누기": "Split", "몇 개를 떼어 낼까요?": "How many to split off?", "누르면 가방으로 꺼내기": "Click to take", "누르면 메뉴": "Click for menu",
+    "모두 획득": "Take All", "모두 획득 (E)": "Take All (E)", "정돈": "Sort", "최대": "Max", "그만": "Stop", "나누기": "Split", "몇 개를 떼어 낼까요?": "How many to split off?", "누르면 가방으로 꺼내기": "Click to take", "누르면 메뉴": "Click for menu",
     "누르면 넣기 (나무토막, 돌, 화강암만) · 오른쪽 클릭: 메뉴": "Click to store (wood, stone & granite only) · Right-click: menu",
     "누르면 건조대에 걸기 (힘줄·고기·생선·가죽) · 오른쪽 클릭: 메뉴": "Click to hang (sinew, meat, fish, hide) · Right-click: menu", "못쓰게됨": "Spoiled", "🤢 못쓰게됨 · 버리기만 가능": "🤢 Spoiled · Can only be discarded", "🎲 성능은 2~3등급 사이에서 무작위": "🎲 Random quality between tier 2 and 3", "⚡ 기력 5초당 -1": "⚡ Stamina -1 every 5s", "건조대에 걸어 말려야 쓸 수 있음": "Must be dried on a drying rack",
     "누르면 썰매에 싣기 · 오른쪽 클릭: 메뉴": "Click to load the sled · Right-click: menu",
@@ -244,17 +244,20 @@ MENUS = {
     '🖱️ <font color="#FDE047">오른쪽 클릭: 발사</font>   ·   왼쪽 버튼 놓기: 조준 해제': '🖱️ <font color="#FDE047">Right-click: fire</font>   ·   Release left button: stop aiming',
 }
 # 가방의 오른쪽 클릭 메뉴 (앞에 빈칸 두 개)
-# 꾸미기 탭과 상점 (StyleTab, StyleShop, StyleCatalog)
+# 꾸미기 탭과 상점 (StyleTab, MarketUI, StyleCatalog)
 STYLES = {
-    "일반": "Normal", "👗 꾸미기 (V)": "👗 Style (V)", "👗 꾸미기 상점": "👗 Style Shop",
+    "일반": "Normal", "👗 꾸미기 (V)": "👗 Style (V)", "🛒 마켓": "🛒 Market", "👗 꾸미기": "👗 Style", "✨ 아이템": "✨ Items",
     "꾸미기 보이기: 켜짐": "Show style: On", "꾸미기 보이기: 꺼짐": "Show style: Off", "모두 벗기": "Take All Off",
     "겉모습만 바뀌고\n방한과 방어력은\n일반 장비 그대로예요.": "Looks only.\nWarmth and defense\nstay with your gear.",
     "오른쪽 클릭:\n내 옷에서 고르기\n입은 칸 클릭: 벗기\n빈칸 클릭:\n일반 장비 감추기 🚫": "Right-click:\npick from my outfits\nClick worn: take off\nClick empty:\nhide regular gear 🚫",
     "  이 칸에 입을 옷이 아직 없어요": "  You own nothing for this slot yet", "  👕 벗기": "  👕 Take Off", "  👁️ 일반 장비 보이기": "  👁️ Show Normal Gear", "  🚫 일반 장비 감추기": "  🚫 Hide Normal Gear",
     "보유 중": "Owned", "무료": "Free", "준비 중": "Coming Soon", "아직 산 옷이 없어요.": "You don't own any outfits yet.",
     "옷의 모델을 아직 불러오지 못했어요.": "The outfit models haven't loaded yet.", "그만 입어보기": "Stop Trying On", "미리 입어보기": "Try On", "👀 미리보기 중 · 나에게만 보여요": "👀 Previewing · Only you can see this",
+    "👀 미리보기": "👀 Preview", "칸을 누르면 하나씩\n끄고 켤 수 있어요.\n분홍: 입어 보는 옷\n회색: 원래 입은 것": "Tap a slot to turn\nit off or on.\nPink: trying on\nGray: already worn",
+    "받거나 사는 것은\n오른쪽 마켓에서\n할 수 있어요.": "Get or buy it\nin the Market\non the right.",
+    "아직 입어 보는 옷이 없어요.\n오른쪽 마켓에서 옷을 누르면 여기에 나와요.": "You're not trying anything on yet.\nPick an outfit in the Market on the right to see it here.",
     "입고 있어요": "Wearing", "한 벌 입기": "Wear Full Set", "무료로 받기": "Get Free",
-    "전체": "All", "스트리트": "Street", "핑크": "Pink", "내 옷": "Mine",
+    "전체": "All", "스트리트": "Street", "핑크": "Pink", "광대": "Jester", "내 옷": "Mine",
     "모자": "Hat", "헤어": "Hair", "👦 남": "👦 Male", "👧 여": "👧 Female", "안경": "Glasses", "목": "Neck", "윗옷": "Top", "팔": "Arms", "가방": "Bag", "아래옷": "Bottom", "다리": "Legs", "신발": "Shoes",
     "✨ 반짝이는 눈": "✨ Sparkling Eyes", "👁️ 진한 눈": "👁️ Bold Eyes", "👗 내 세트의 얼굴": "👗 Faces from My Sets",
     "보라": "Purple", "파랑": "Blue", "하늘": "Sky", "청록": "Teal", "초록": "Green", "호박": "Amber", "갈색": "Brown", "빨강": "Red", "분홍": "Pink", "회색": "Gray",
@@ -293,6 +296,12 @@ STYLES = {
     "레이스 자락": "Lace Train", "검은 카디건과 뒤로 길게 끌리는 레이스": "Black cardigan with a long lace train",
     "하트 선글라스": "Heart Shades", "하트 티셔츠, 청치마, 분홍 선글라스": "Heart tee, denim skirt, pink sunglasses",
     "검은 장미": "Black Rose", "장미 다발 티셔츠와 사슬을 단 치마": "Rose bouquet tee and a skirt with chains",
+    "반쪽 광대": "Split Jester", "두 뿔 두건과 얼굴을 가린 가면, 빨강과 검정이 갈린 나팔바지": "Horned hood, full mask, split flared pants",
+    "서커스 소녀": "Circus Girl", "고깔모자와 주름 깃, 양쪽 무늬가 다른 스타킹": "Party hat, ruff collar, mismatched tights",
+    "하트 인형": "Heart Doll", "하트를 단 작은 실크해트와 호박 치마, 긴 뒷자락": "Little heart top hat, balloon skirt, long tails",
+    "세 뿔 광대": "Three-Horn Jester", "세 뿔 모자와 반쪽 가면, 마름모 풍선 바지와 코가 말린 신발": "Three-horned cap, half mask, diamond balloon pants, curled shoes",
+    "서커스 소년": "Circus Boy", "데이지를 꽂은 중산모와 빨간 코, 물방울 셔츠와 통 넓은 바지": "Daisy bowler hat, red nose, dotted shirt, baggy pants",
+    "하트 신사": "Heart Gentleman", "깃털 실크해트와 하트 외알 안경, 긴 뒷자락의 연미복": "Feathered top hat, heart monocle, long tailcoat",
     "분홍 봄버": "Pink Bomber", "분홍 재킷과 나팔바지, 모자와 헤드폰": "Pink jacket, flared pants, cap, headphones",
 }
 
@@ -673,7 +682,7 @@ for key in sorted(set(re.findall(r'= "(\w)"', shortcuts)) | {"1", "2", "3"}):
 for source, english in STYLES.items():
     if source not in table:
         add(source, english)
-for name in re.findall(r'\{ Id = "[SP]\d\d", Name = "([^"]+)"', read("replicated/StyleCatalog.luau")):  # 머리 고르기에서 아직 없는 세트의 헤어
+for name in re.findall(r'\{ Id = "[SPJ]\d\d", Name = "([^"]+)"', read("replicated/StyleCatalog.luau")):  # 머리 고르기에서 아직 없는 세트의 헤어
     add("🔒 " + name, "🔒 " + STYLES[name])
 for name in re.findall(r'\b(?:Name|Text) = "([^"]+)"', read("replicated/StyleCatalog.luau")):
     if name not in STYLES:

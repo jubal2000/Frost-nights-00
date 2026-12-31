@@ -48,7 +48,7 @@ local function addText(className: string, position: UDim2, size: UDim2, textSize
 	return label
 end
 
--- 화려한 미끼 버튼(BaitShop) 바로 위
+-- 마켓 버튼(MarketUI) 바로 위
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local openButton = addText("TextButton", UDim2.new(1, -16, 0.5, -34), UDim2.fromOffset(116, 26), 12, "👥 멤버 관리 (P)", gui)
 openButton.AnchorPoint = Vector2.new(1, 1)
