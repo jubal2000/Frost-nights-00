@@ -17,7 +17,8 @@ local GameEvent = ReplicatedStorage:WaitForChild("GameEvent")
 local folder = workspace:WaitForChild("Animals")
 
 local MOVE_SECONDS = 0.22 -- 서버가 위치를 바꾸는 간격(0.2초)보다 조금 길게 잡아 끊기지 않게 함
-local VIEW_DISTANCE = 450 -- 이보다 먼 동물은 움직임을 계산하지 않음
+local VIEW_DISTANCE = 450 -- 이보다 먼 동물은 FAR_SECONDS 마다 한 번씩만 움직임을 계산함 (멀리서 클릭할 수 있게 자리는 맞춰 둠)
+local FAR_SECONDS = 0.25
 local GAITS = { -- 다리를 흔드는 빠르기와 각도
 	Walk = { Speed = 8, Angle = math.rad(24) },
 	Run = { Speed = 17, Angle = math.rad(44) },
@@ -118,6 +119,7 @@ local function addAnimal(model: Instance)
 		Root = root, Shape = shape, Body = body, Parts = parts, Warning = warning, Mark = label,
 		From = root.CFrame, To = root.CFrame, MovedAt = 0, -- 지금 옮겨 가는 구간
 		Phase = math.random() * 6, Swing = 0, Pitch = 0, Roll = 0, Sit = 0,
+		FarAt = 0, -- 멀리 있을 때 다음에 움직임을 계산할 시각
 		SightAt = 0, IsInSight = false, -- 다음에 가려졌는지 확인할 시각과 마지막 결과
 		Jolt = 0, -- 맞은 충격 (1에서 0으로 줄어듦)
 	}
@@ -234,6 +236,9 @@ RunService.RenderStepped:Connect(function(dt)
 			removeAnimal(model) -- 멀어져서 내려받기가 풀린 동물
 		elseif (view.Root.Position - camera.CFrame.Position).Magnitude < VIEW_DISTANCE then
 			updateView(model, view, dt, now, movedParts, movedFrames)
+		elseif now >= view.FarAt then
+			view.FarAt = now + FAR_SECONDS * (0.8 + math.random() * 0.4) -- 한 프레임에 몰리지 않게
+			updateView(model, view, FAR_SECONDS, now, movedParts, movedFrames)
 		end
 	end
 	if #movedParts > 0 then

@@ -10,8 +10,8 @@
 --            사냥하거나 먹는 중에도 사람이 다가오면 위협이 먼저
 --   총소리: 넓은 범위의 동물이 모두(늑대와 곰도) 잠깐 반대쪽으로 달아남. 총에 맞은 늑대와 곰은 반격
 --   생기는 곳: 곰은 동굴 입구 근처, 늑대는 숲 근처(둘 다 시작 지점에서 먼 곳), 토끼는 마른풀밭 안, 초식동물은 늑대와 곰이 가까이 없는 곳(섬 안쪽에 많고 해변 근처에는 적게). 사슴과 토끼는 절반이 해변에 생김 (GameConfig.Animals.Spawn)
---   전설의 동물(Kinds 의 Legend): 종류마다 한 마리. 거대 예티(온천 둘레에 살며 가끔 온천욕), 거대 백곰(해변), 무지개 늑대(숲, 혼자 다님), 루돌프(침엽수림, 달아남)
---            잡히면 며칠 뒤 아침에 다시 생기고(GameConfig.Legends), 다른 동물의 사냥감이 되지 않음
+--   전설의 동물(Kinds 의 Legend): 종류마다 한 마리. 거대 예티(온천 둘레에 살며 가끔 온천욕), 거대 백곰, 무지개 늑대(혼자 다님), 루돌프(달아남). 예티 말고는 사람들과 다른 전설의 동물에게서 먼 무작위 자리에 생김
+--            잡히면 며칠 뒤 아침에 더 강해져서 다시 생기고(GameConfig.Legends), 다른 동물의 사냥감이 되지 않음
 --   비행기 근처(PlaneRadius), 집 주변, 플레이어가 지은 바닥, 동굴 길, 얼음 위로는 오지 못함
 -- 동물마다 Workspace.Animals 안의 Model: 보이지 않는 Root 파트, 속성 State(Idle/Walk/Run/Warn/Eat/Bathe/Dead)
 
@@ -42,6 +42,9 @@ export type Animal = {
 	Model: Model,
 	Root: Part,
 	HP: number,
+	MaxHP: number,
+	Defense: number, -- 방어력. 1마다 사람에게 받는 피해를 1% 막음
+	Power: number, -- 공격력의 배수. 전설의 동물은 잡혔다가 다시 생길 때마다 커짐 (Legends.GrowthPerKill)
 	Dead: boolean,
 	Mode: string, -- Calm(평소) / Flee(도망) / Warn(위협) / Attack(공격) / Hunt(사냥) / Eat(먹기) / Scared(총소리에 놀라 도망) / Leave(전투를 마치고 떠남) / Bathe(온천욕)
 	ModeSince: number,
@@ -68,6 +71,7 @@ export type Animal = {
 
 local animals: { Animal } = {}
 local legendWait: { [string]: number } = {} -- 잡힌 전설의 동물이 다시 생길 때까지 남은 아침의 수
+local legendKills: { [string]: number } = {} -- 이번 판에 전설의 동물이 종류마다 잡힌 횟수. 많을수록 강하게 다시 생김
 local onWarn: (Player, string) -> ()
 local onAttack: (Player, string, number, string) -> () -- 맞은 사람, 이름, 피해, 종류
 local onPreyKilled: (Animal) -> ()
@@ -148,13 +152,21 @@ end
 -- 만들기 / 없애기 ----------------------------------------------------------
 local function spawnAt(kind: string, position: Vector3): Animal
 	local height = AnimalShapes[kind].Height
+	local power = 1 + (legendKills[kind] or 0) * Legends.GrowthPerKill -- 보통 동물은 항상 1
+	local maxHP = math.round(Config.Kinds[kind].HP * power)
+	local defense = math.min(Legends.DefenseMax, math.round((Config.Kinds[kind].Defense or 0) * power))
 	local model = Instance.new("Model")
 	model.ModelStreamingMode = Enum.ModelStreamingMode.Atomic -- 스트리밍: 부품이 따로 나타나지 않고 통째로
 	model.Name = kind
 	model:SetAttribute("State", "Idle")
 	model:SetAttribute("DisplayName", Config.Kinds[kind].Name)
-	model:SetAttribute("HP", Config.Kinds[kind].HP) -- 추적 스킬의 정보 표시용
-	model:SetAttribute("MaxHP", Config.Kinds[kind].HP)
+	model:SetAttribute("HP", maxHP) -- 추적 스킬의 정보 표시용
+	model:SetAttribute("MaxHP", maxHP)
+	model:SetAttribute("Defense", defense)
+	model:SetAttribute("Speed", Config.Kinds[kind].RunSpeed) -- 여기부터는 동물을 클릭했을 때의 정보 (AnimalSelect)
+	model:SetAttribute("IsAggressive", Config.Kinds[kind].Damage ~= nil) -- 선공: 가까이 온 사람을 먼저 위협하고 공격함
+	model:SetAttribute("Attack", math.round((Config.Kinds[kind].Damage or 0) * power))
+	model:SetAttribute("Legend", Config.Kinds[kind].Legend)
 	model:SetAttribute("NoticeRange", Config.Kinds[kind].Range * Config.Stealth.RangeScale) -- 겨누며 다가온 사람을 알아챌 수 있는 거리 (AnimalView 의 물음표)
 	model:SetAttribute("HitSize", Config.Kinds[kind].HitSize) -- 조준경의 판정 (Hunting)
 	local root = Instance.new("Part")
@@ -174,7 +186,10 @@ local function spawnAt(kind: string, position: Vector3): Animal
 		Height = height,
 		Model = model,
 		Root = root,
-		HP = Config.Kinds[kind].HP,
+		HP = maxHP,
+		MaxHP = maxHP,
+		Defense = defense,
+		Power = power,
 		Dead = false,
 		Mode = "Calm",
 		ModeSince = 0,
@@ -292,6 +307,22 @@ local function pickSpawnPoint(near: string?): Vector3
 	return Vector3.new(island.Center.X, 0, island.Center.Z) + randomDirection() * math.sqrt(math.random()) * island.Coast.Distance
 end
 
+-- 예티 말고 전설의 동물이 생길 자리: 모든 사람(기절한 사람도)과 다른 전설의 동물, 예티가 사는 온천에서 모두 먼 곳인지
+local function isFarFromAll(point: Vector3): boolean
+	for _, player in Players:GetPlayers() do
+		local character = player.Character
+		if character and flat(character:GetPivot().Position - point).Magnitude < Legends.PlayerDistance then
+			return false
+		end
+	end
+	for _, other in animals do
+		if not other.Dead and Config.Kinds[other.Kind].Legend and flat(other.Position - point).Magnitude < Legends.LegendDistance then
+			return false
+		end
+	end
+	return flat(Vector3.new(GameConfig.Springs.X, 0, GameConfig.Springs.Z) - point).Magnitude >= Legends.LegendDistance
+end
+
 -- isShore: 해변에 생길 차례인지. 해변이라서 드물게 하는 규칙을 쓰지 않음
 -- isExtra: 정해진 곳(마른풀밭, 침엽수림)에 더 생기는 동물인지. 해변에서 가까운지는 따지지 않음
 local function isGoodSpawn(kind: string, point: Vector3, isShore: boolean, isExtra: boolean?): boolean
@@ -305,7 +336,10 @@ local function isGoodSpawn(kind: string, point: Vector3, isShore: boolean, isExt
 			return false
 		end
 	end
-	if config.Damage then -- 늑대와 곰은 시작 지점에서 먼 곳에만
+	if config.Legend and not config.Bathes and not isFarFromAll(point) then
+		return false
+	end
+	if config.Damage or config.Legend then -- 늑대와 곰, 전설의 동물은 시작 지점에서 먼 곳에만
 		return flat(WorldBuilder.GetStart().Position - point).Magnitude >= (config.StartDistance or Config.Spawn.StartDistance)
 	end
 	-- 초식동물: 늑대와 곰이 가까이 없는 곳. 해변 근처는 후보의 일부만 받아들여서 섬 안쪽보다 드물게 생김
@@ -329,7 +363,7 @@ end
 local function spawnGroup(kind: string): number
 	local config = Config.Kinds[kind]
 	local isShore = math.random() < (config.ShoreChance or 0)
-	for _ = 1, 60 do
+	for _ = 1, if config.Legend then 300 else 60 do -- 전설의 동물은 조건이 까다로워서 더 많이 찾아봄
 		local point = pickSpawnPoint(if isShore then "Shore" else config.Near)
 		if isGoodSpawn(kind, point, isShore) then
 			local count = if config.Pack then math.random(config.Pack[1], config.Pack[2]) else 1
@@ -501,7 +535,7 @@ end
 
 -- 다쳐서 더 멀리 달아나는 초식동물인지. 임무용으로 생긴 온순한 동물은 다시 쫓을 수 있게 뺌
 local function isWounded(animal: Animal): boolean
-	return animal.HP < Config.Kinds[animal.Kind].HP and not animal.AlertRange
+	return animal.HP < animal.MaxHP and not animal.AlertRange
 end
 
 local FLEE_SECONDS = 4 -- 한 번 달아나는 시간. 이만큼 지나도 위협이 가까우면 방향을 새로 정함
@@ -663,7 +697,7 @@ local function tryHit(animal: Animal, root: BasePart, now: number): boolean
 		return false -- 지은 벽 너머의 사람은 물지 못함
 	end
 	animal.NextAttack = now + config.AttackCooldown
-	onAttack(animal.Target :: Player, config.Name, config.Damage, animal.Kind)
+	onAttack(animal.Target :: Player, config.Name, math.round(config.Damage * animal.Power), animal.Kind)
 	return true
 end
 
@@ -672,6 +706,7 @@ local function kill(animal: Animal)
 	animal.Dead = true
 	if Config.Kinds[animal.Kind].Legend then
 		legendWait[animal.Kind] = Legends.RespawnDays
+		legendKills[animal.Kind] = (legendKills[animal.Kind] or 0) + 1
 	end
 	setState(animal, "Dead")
 	-- 누운 몸이 땅에 닿는 높이로 (몸통 너비의 절반)
@@ -749,7 +784,7 @@ local function updateHunt(animal: Animal, now: number)
 	end
 	if distance <= config.Reach and now >= animal.NextAttack then
 		animal.NextAttack = now + config.AttackCooldown
-		prey.HP -= config.HuntDamage
+		prey.HP -= config.HuntDamage * animal.Power
 		prey.Model:SetAttribute("HP", math.max(0, prey.HP))
 		if prey.HP <= 0 then
 			kill(prey)
@@ -970,6 +1005,7 @@ end
 -- 새 판: 모두 치움 (다시 채우는 것은 Refill)
 function AnimalService.Clear()
 	table.clear(legendWait)
+	table.clear(legendKills)
 	for index = #animals, 1, -1 do
 		removeAnimal(animals[index])
 	end
@@ -1107,6 +1143,16 @@ function AnimalService.Remove(animal: Animal)
 	if animal.Model.Parent then
 		removeAnimal(animal)
 	end
+end
+
+-- 모델(클라이언트가 고른 것)에 해당하는, range 안의 살아 있는 동물 (추적 스킬). 아니면 nil
+function AnimalService.FindByModel(model: any, position: Vector3, range: number): Animal?
+	for _, animal in animals do
+		if animal.Model == model and not animal.Dead and (animal.Position - position).Magnitude <= range then
+			return animal
+		end
+	end
+	return nil
 end
 
 -- range 안의 살아 있는 동물 가운데 가장 가까운 것 (추적 스킬)

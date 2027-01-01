@@ -77,7 +77,7 @@ local MESSAGE = "폭설에 착륙하던 비행기가 추락했습니다.\n구조
 -- 감출 화면. 잠깐씩만 켜지는 것(메뉴, 조준경, 제작 진행 등)은 시작할 때 꺼져 있으므로 넣지 않음
 local HIDDEN = {
 	"SurvivalHUD", "FrostOverlay", "HurtFlash", "GearBar", "InventoryUI", "EquipmentUI", "SkillUI", "MarketUI", "BaitPicker",
-	"MemberUI", "SettingsUI", "RankingUI", "MapEditor", "ItemGiver", "TutorialUI", "TouchGui",
+	"MemberUI", "SettingsUI", "RankingUI", "MapEditor", "ItemGiver", "TutorialUI", "AnimalSelect", "TouchGui",
 }
 local CORE = { Enum.CoreGuiType.PlayerList, Enum.CoreGuiType.Chat, Enum.CoreGuiType.EmotesMenu, Enum.CoreGuiType.Health }
 

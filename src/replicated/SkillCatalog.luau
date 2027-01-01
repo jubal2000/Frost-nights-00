@@ -3,6 +3,8 @@
 --
 -- 스킬 12종과 레벨별 효과 (서버는 계산에, 클라이언트는 설명에 같은 식을 사용)
 --   레벨은 플레이어 속성 "Skill_스킬Id", 다음 레벨까지 쌓은 사용 횟수는 "SkillUses_스킬Id"
+--   IsUsable: 장비 칸 왼쪽의 단축 버튼(클라이언트의 SkillShortcuts)을 눌러서 할 일이 있는 스킬. 이것만 별표를 켤 수 있음 (제작과 재봉은 오른쪽 아래 메뉴에 있어서 뺌). ShortcutKey 는 다른 곳에서 처리하는 키의 표시, ShortcutName 은 버튼에 적을 짧은 이름
+--   DescribeNext: 레벨이 오르면 다음에 더해질 것 (없으면 nil)
 --   Action 이 있는 스킬은 스킬 창의 버튼이나 Key 로 직접 사용. 나머지는 관련 행동을 하면 오름
 
 local SkillCatalog = {}
@@ -90,9 +92,31 @@ SkillCatalog.TrackInfo = {
 	{ Id = "Notice", Level = 9, Name = "들킬 거리" },
 }
 
+-- 동물을 오른쪽 클릭하면 이름과 함께 나오는 정보 (AnimalSelect). Id 는 동물 모델의 속성 이름. 동물지식 레벨이 오르면 하나씩 더해지고 HP 막대는 최고 레벨에서
+SkillCatalog.AnimalInfo = {
+	{ Id = "Speed", Level = 3, Name = "속도" },
+	{ Id = "Attack", Level = 5, Name = "공격력" },
+	{ Id = "Defense", Level = 7, Name = "방어력" },
+	{ Id = "HP", Level = SkillCatalog.MaxLevel, Name = "HP" },
+}
+
+function SkillCatalog.GetAnimalInfoLevel(id: string): number
+	for _, info in SkillCatalog.AnimalInfo do
+		if info.Id == id then
+			return info.Level
+		end
+	end
+	return math.huge
+end
+
 -- 추적으로 동물을 찾을 수 있는 거리 (스터드, 1레벨 130 ~ 10레벨 400)
 function SkillCatalog.GetTrackRange(level: number): number
 	return 100 + 30 * level
+end
+
+-- 추적을 다시 쓸 수 있을 때까지의 시간 (초, 1레벨 60 ~ 10레벨 10)
+function SkillCatalog.GetTrackCooldown(level: number): number
+	return math.round(60 - 50 * (level - 1) / (SkillCatalog.MaxLevel - 1))
 end
 
 -- 추적으로 표시되는 위치가 실제와 어긋날 수 있는 거리 (스터드)
@@ -148,7 +172,7 @@ end
 
 SkillCatalog.List = {
 	{
-		Id = "Fire", Name = "불피우기", Icon = "🔥", Action = "불 피우기", Key = "Y",
+		Id = "Fire", Name = "불피우기", Icon = "🔥", Action = "불 피우기", Key = "Y", IsUsable = true,
 		Describe = function(level: number): string
 			return string.format("나무토막 2개로 바닥에 모닥불을 피움 · 성공률 %d%%", percent(SkillCatalog.GetChance(level)))
 		end,
@@ -160,7 +184,7 @@ SkillCatalog.List = {
 		end,
 	},
 	{
-		Id = "Build", Name = "건축기술", Icon = "🏗️", Action = "건축하기", Key = "X", -- 건축 모드를 켜고 끔 (클라이언트의 BuildUI)
+		Id = "Build", Name = "건축기술", Icon = "🏗️", Action = "건축하기", Key = "X", IsUsable = true, ShortcutName = "건설", -- 건축 모드를 켜고 끔 (클라이언트의 BuildUI)
 		Describe = function(level: number): string
 			return string.format("나무와 돌, 화강암으로 집을 지음 · 재료 -%d%%, 짓는 시간 -%d%%", percent(1 - SkillCatalog.GetBuildCostScale(level)), percent(1 - SkillCatalog.GetBuildTimeScale(level)))
 		end,
@@ -178,7 +202,7 @@ SkillCatalog.List = {
 		end,
 	},
 	{
-		Id = "Throw", Name = "던지기", Icon = "🪨", -- 겨누고 던지는 것은 클라이언트의 ThrowAim
+		Id = "Throw", Name = "던지기", Icon = "🪨", IsUsable = true, ShortcutKey = "H", -- 겨누고 던지는 것은 클라이언트의 ThrowAim
 		Describe = function(level: number): string
 			return string.format("돌의 명중률 %d%% (멀수록 낮아짐)", percent(SkillCatalog.GetThrowChance(level, 0)))
 		end,
@@ -188,21 +212,31 @@ SkillCatalog.List = {
 		Describe = function(level: number): string
 			return string.format("동물에게 주는 피해 +%d%%, 고기 +%d개", percent(SkillCatalog.GetDamageScale(level) - 1), SkillCatalog.GetExtraMeat(level))
 		end,
-	},
-	{
-		Id = "Track", Name = "동물추적", Icon = "🐾", Action = "추적하기", Key = "T",
-		Describe = function(level: number): string
-			local text = string.format("범위 %dm, 성공률 %d%%, 오차 %d · 조준 중 들킬 확률 %d%%", SkillCatalog.GetTrackRange(level), percent(SkillCatalog.GetChance(level)), SkillCatalog.GetTrackError(level), percent(SkillCatalog.GetNoticeChance(level)))
-			for _, info in SkillCatalog.TrackInfo do
+		DescribeNext = function(level: number): string?
+			for _, info in SkillCatalog.AnimalInfo do
 				if level < info.Level then
-					return text .. string.format(" · Lv.%d %s 표시", info.Level, info.Name) -- 다음에 더해질 정보
+					return string.format("Lv.%d: 동물을 오른쪽 클릭하면 %s 표시", info.Level, info.Name)
 				end
 			end
-			return text
+			return nil
 		end,
 	},
 	{
-		Id = "Craft", Name = "제작기술", Icon = "🛠️",
+		Id = "Track", Name = "동물추적", Icon = "🐾", Action = "추적하기", Key = "T", IsUsable = true,
+		Describe = function(level: number): string
+			return string.format("대기 %d초, 범위 %dm, 성공률 %d%%, 오차 %d · 조준 중 들킬 확률 %d%%", SkillCatalog.GetTrackCooldown(level), SkillCatalog.GetTrackRange(level), percent(SkillCatalog.GetChance(level)), SkillCatalog.GetTrackError(level), percent(SkillCatalog.GetNoticeChance(level)))
+		end,
+		DescribeNext = function(level: number): string?
+			for _, info in SkillCatalog.TrackInfo do
+				if level < info.Level then
+					return string.format("Lv.%d: 추적할 때 %s 표시", info.Level, info.Name)
+				end
+			end
+			return nil
+		end,
+	},
+	{
+		Id = "Craft", Name = "제작기술", Icon = "🛠️", Action = "제작하기", Key = "N", -- 제작 탭을 엶 (클라이언트의 SkillUI)
 		Describe = function(level: number): string
 			return string.format("도구 제작 · %d레벨 아이템 성공률 %d%%", 1, percent(SkillCatalog.GetCraftChance(level, 1)))
 		end,
@@ -228,5 +262,14 @@ SkillCatalog.List = {
 		end,
 	},
 }
+
+-- 별표를 바꾼 적이 없는 사람의 단축 버튼: 눌러서 할 일이 있는 스킬(IsUsable) 모두. 건설이 맨 앞
+local defaults = { "Build" }
+for _, skill in SkillCatalog.List do
+	if skill.IsUsable and not table.find(defaults, skill.Id) then
+		table.insert(defaults, skill.Id)
+	end
+end
+SkillCatalog.DefaultShortcuts = table.concat(defaults, ",")
 
 return SkillCatalog

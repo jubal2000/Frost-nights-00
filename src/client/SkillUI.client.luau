@@ -1,10 +1,11 @@
 -- StarterPlayer -> StarterPlayerScripts -> SkillUI (LocalScript)
 -- 로컬 파일: src/client/SkillUI.client.luau
 --
--- 스킬 창: K 키 또는 "스킬" 버튼으로 열고 닫음. "제작" 버튼은 제작 탭을 바로 열고, "건설" 버튼은 건축 모드(BuildUI)를 켜고 끔 (표시와 요청만. 판단은 서버)
+-- 스킬 창: K 키 또는 "스킬" 버튼으로 열고 닫음. "제작"과 "재봉" 버튼은 그 탭을 바로 열고, 건축 모드(BuildUI)는 장비 칸 왼쪽의 단축 버튼으로도 켬 (표시와 요청만. 판단은 서버)
 --   "만들기"를 누르면 몇 번 만들지 고르는 창(AmountPanel)이 나옴
 --   탭 네 개: 스킬(레벨·효과·사용 버튼) / 제작(제작기술) / 재봉(옷 수선과 제작) / 요리(항상 성공. 대부분 불 옆에서)
 --   다른 화면에서 속성 SkillTab 에 탭 이름을 적으면 그 탭을 엶 (불 메뉴의 요리하기)
+--   스킬의 별표를 켜면 장비 칸 왼쪽에 단축 버튼이 나옴 (SkillShortcuts)
 --   직접 쓰는 스킬은 창을 열지 않고 단축키로도 사용 (SkillCatalog 의 Key)
 
 local Players = game:GetService("Players")
@@ -23,6 +24,7 @@ local ItemIcon = require(script.Parent:WaitForChild("ItemIcon"))
 local EquipmentSlots = require(ReplicatedStorage:WaitForChild("EquipmentSlots"))
 local RecipeCatalog = require(ReplicatedStorage:WaitForChild("RecipeCatalog"))
 local SkillCatalog = require(ReplicatedStorage:WaitForChild("SkillCatalog"))
+local SkillShortcuts = require(script.Parent:WaitForChild("SkillShortcuts")) -- 장비 칸 왼쪽의 단축 버튼
 local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- 임무에서 아직 배우지 않은 것은 감춤
 
 local BACKGROUND = Color3.fromRGB(18, 24, 34)
@@ -68,17 +70,16 @@ local function addOpenButton(id: string, icon: string, name: string, key: string
 	return button
 end
 local openButton = addOpenButton("Skills", "⭐", "스킬", "K")
-local buildButton = addOpenButton("Build", "🏗️", "건설", "X")
-local craftButton = addOpenButton("Craft", "🛠️", "제작")
+local craftButton = addOpenButton("Craft", "🛠️", "제작", "N")
+local sewButton = addOpenButton("Sew", "🧵", "재봉")
 GuideTarget.Set(openButton, "OpenSkills")
-GuideTarget.Set(buildButton, "OpenBuild")
 GuideTarget.Set(craftButton, "OpenCraft")
 ButtonLock.Add(openButton, "OpenSkills") -- 임무 중에는 필요한 단계에서만 누를 수 있음
-ButtonLock.Add(buildButton, "OpenBuild")
 ButtonLock.Add(craftButton, "OpenCraft")
+ButtonLock.Add(sewButton, "Tab:Sew")
 MissionReveal.Add(openButton, "Skills", "OpenSkills")
-MissionReveal.Add(buildButton, "Build", "OpenBuild")
 MissionReveal.Add(craftButton, "Craft", "OpenCraft")
+MissionReveal.Add(sewButton, "Sew", "Tab:Sew")
 
 local panel = Instance.new("Frame")
 panel.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -165,15 +166,38 @@ local function close()
 	player:SetAttribute("OpenWindow", "")
 end
 
+local toggleTab: (string) -> () -- 아래에서 정함
 local function useSkill(id: string)
-	if id == "Build" then
+	if id == "Craft" then
+		if panel.Visible or not ButtonLock.IsLocked("OpenCraft") then
+			toggleTab("Craft") -- 제작 탭을 열고, 이미 열려 있으면 닫음
+		end
+		return
+	elseif id == "Build" then
 		if player:GetAttribute("BuildMode") ~= true and ButtonLock.IsLocked("OpenBuild") then
 			return
 		end
 		player:SetAttribute("BuildMode", player:GetAttribute("BuildMode") ~= true) -- 건축 모드 켜고 끄기 (BuildUI)
 		return
 	end
-	PlayerAction:FireServer("UseSkill", id)
+	local picked = player:FindFirstChild("SelectedAnimal") :: ObjectValue? -- 오른쪽 클릭으로 고른 동물 (AnimalSelect)
+	PlayerAction:FireServer("UseSkill", id, if id == "Track" and picked then picked.Value else nil)
+end
+
+-- 별표. 켜져 있으면 노란색
+local STAR_SPACE = 40
+local function addStar(row: Frame, id: string)
+	local isOn = SkillShortcuts.IsOn(id)
+	local star = addText("TextButton", UDim2.new(1, -124 - STAR_SPACE, 0.5, -18), UDim2.fromOffset(36, 36), 26, if isOn then "★" else "☆", row)
+	star.TextColor3 = if isOn then Color3.fromRGB(253, 224, 71) else GRAY
+	star.Activated:Connect(function()
+		SkillShortcuts.Toggle(id)
+	end)
+	for _, child in row:GetChildren() do -- 글이 별표와 겹치지 않게 줄임
+		if child:IsA("TextLabel") and child.Position.X.Offset == 58 then
+			child.Size -= UDim2.fromOffset(STAR_SPACE, 0)
+		end
+	end
 end
 
 -- 탭: 스킬
@@ -184,9 +208,12 @@ local function drawSkills()
 		local uses = player:GetAttribute("SkillUses_" .. skill.Id) or 0
 		local needed = SkillCatalog.GetUsesNeeded(level)
 		local progress = if isMax then "최고 레벨" else string.format("%d / %d번", uses, needed)
-		local row = addRow(skill.Icon, string.format("%s  Lv.%d   %s", skill.Name, level, progress), WHITE, skill.Describe(level))
+		local row = addRow(skill.Icon, string.format("%s  Lv.%d   %s", skill.Name, level, progress), WHITE, skill.Describe(level), nil, skill.DescribeNext and skill.DescribeNext(level))
+		if skill.IsUsable then
+			addStar(row, skill.Id)
+		end
 		local back = Instance.new("Frame")
-		back.Position = UDim2.new(0, 58, 1, -10)
+		back.Position = UDim2.new(0, 58, 1, -8)
 		back.Size = UDim2.new(1, -190, 0, 4)
 		back.BackgroundColor3 = BACKGROUND
 		back.BorderSizePixel = 0
@@ -200,7 +227,9 @@ local function drawSkills()
 		local isShown = (player:GetAttribute("TutorialMission") or 0) == 0 or skill.Id == "Fire" or (skill.Id == "Build" and not ButtonLock.IsLocked("OpenBuild"))
 		if skill.Action and isShown then
 			addButton(row, if isTouch then skill.Action else string.format("%s (%s)", skill.Action, skill.Key), true, function()
-				close() -- 결과가 보이게 창을 닫음
+				if skill.Id ~= "Craft" then -- 제작은 이 창의 제작 탭으로 바뀜
+					close() -- 결과가 보이게 창을 닫음
+				end
 				useSkill(skill.Id)
 			end, nil, "Skill:" .. skill.Id)
 		end
@@ -392,7 +421,7 @@ end
 -- 가방, 입은 옷, 스킬이 바뀌면 다시 그림. 한꺼번에 여러 개 바뀌어도 한 번만
 local refreshQueued = false
 player.AttributeChanged:Connect(function(attribute)
-	local isRelated = string.match(attribute, "^Slot%d") or string.match(attribute, "^Skill") or string.match(attribute, "^Recipe_") or attribute == "TutorialMission" or attribute == "TutorialStep" or string.match(attribute, "^TutorialFact_") or attribute == "CraftName" or attribute == "Bleeding" or attribute == "Fracture"
+	local isRelated = string.match(attribute, "^Slot%d") or string.match(attribute, "^Skill") or string.match(attribute, "^Recipe_") or attribute == "TutorialMission" or attribute == "TutorialStep" or string.match(attribute, "^TutorialFact_") or attribute == "CraftName" or attribute == "Shortcuts" or attribute == "Bleeding" or attribute == "Fracture"
 		or (string.match(attribute, "^Equip_") and not string.match(attribute, "^Equip_Gear")) -- 타는 횃불 때문에 매초 다시 그리지 않게
 	if not panel.Visible or refreshQueued or not isRelated then
 		return
@@ -405,7 +434,7 @@ player.AttributeChanged:Connect(function(attribute)
 end)
 
 -- 창을 그 탭으로 열기. 이미 그 탭이 열려 있으면 닫음
-local function toggleTab(tab: string)
+function toggleTab(tab: string)
 	if panel.Visible and currentTab == tab then
 		close()
 		return
@@ -446,12 +475,19 @@ openButton.Activated:Connect(toggle)
 craftButton.Activated:Connect(function()
 	toggleTab("Craft")
 end)
-buildButton.Activated:Connect(function()
-	close() -- 창이 열려 있으면 건축 모드가 바로 꺼지므로 먼저 닫음
-	useSkill("Build")
+sewButton.Activated:Connect(function()
+	toggleTab("Sew")
 end)
-player:GetAttributeChangedSignal("BuildMode"):Connect(function()
-	buildButton.BackgroundColor3 = if player:GetAttribute("BuildMode") then Color3.fromRGB(180, 120, 40) else BACKGROUND
+-- 단축 버튼을 눌렀을 때: 던지기는 겨누기(ThrowAim)를 시작하고, 나머지는 단축키와 같음
+task.spawn(SkillShortcuts.Setup, function(id: string)
+	if id == "Throw" then
+		player:SetAttribute("ThrowAim", true)
+	else
+		if id == "Build" then
+			close() -- 창이 열려 있으면 건축 모드가 바로 꺼지므로 먼저 닫음
+		end
+		useSkill(id)
+	end
 end)
 GuideTarget.Set(closeButton, "CloseCraft")
 closeButton.Activated:Connect(close)

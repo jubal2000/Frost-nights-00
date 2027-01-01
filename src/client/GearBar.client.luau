@@ -26,7 +26,7 @@ local MissionReveal = require(script.Parent:WaitForChild("MissionReveal")) -- �
 
 local SLOT, GAP = 84, 8
 local barWidth = SLOT * 3 + GAP * 2 -- 홀스터를 차면 한 칸 넓어짐
-local SIDE_SPACE = MenuButtons.Width -- 오른쪽 아래 버튼들이 차지하는 너비
+local SIDE_SPACE = math.max(MenuButtons.Width, MenuButtons.GaugeWidth + 66) -- 양옆에 비워 둘 너비: 오른쪽 아래 버튼들, 왼쪽 아래 게이지와 단축 버튼 한 줄(SkillShortcuts)
 local WHITE = Color3.new(1, 1, 1)
 local RED = Color3.fromRGB(248, 113, 113)
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled

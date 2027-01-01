@@ -3,7 +3,7 @@
 --
 -- 시간이 걸리는 일을 하는 동안의 몸동작과 효과 (표시만). 플레이어 속성 WorkPose 를 보고 모든 플레이어에게 그림
 --   Kindle·Fire: 무릎을 꿇고 돌 두 개를 "탁 탁" 부딪쳐 불꽃을 튀김. 진행될수록 연기가 짙어짐. Kindle 은 쌓아 둔 장작도 그림
---   Craft: 나무망치로 두드림 / Sew: 바느질 / Cook: 그릇을 저음 / Roast: 꼬치를 불에 돌려 구움 / Heal: 팔에 붕대를 감음
+--   Craft: 나무망치로 두드림 / Sew: 바느질 / Cook: 그릇을 저음 / Roast: 꼬치를 불에 돌려 구움 / Heal: 팔에 붕대를 감음 / Search: 무릎을 꿇고 잡은 동물을 살핌
 --   움직이거나, 총을 겨누거나, 도구를 휘두르는 동안에는 동작을 쉬었다가 멈추면 이어서 함
 --   손에 든 장비는 동작을 하는 동안 내 화면에서만 감추고, 대신 간단한 물건을 손에 쥠
 --   관절의 각도는 AimPose.GetHands 가 계산하고, 관절에 쓰는 것은 SwingMotion
@@ -136,6 +136,20 @@ local STYLES: { [string]: Style } = {
 			return {
 				Right = V(0.3 + sway * 0.06, -0.72, -1 + sway * 0.08), Left = V(-0.12 + sway * 0.06, -0.9, -0.9),
 				RightBend = -6 + 5 * sway, LeftBend = 0, Lean = 8, Nod = 18, Twist = 0, IsKneeling = false,
+			}
+		end,
+	},
+	Search = {
+		Cycle = 1.6, Taps = {},
+		Pieces = { -- 끝이 뭉툭한 손질 도구
+			piece("RightHand", V(0.5, 0.15, 0.15), CFrame.new(0, -0.3, 0) * ALONG_Z, WOOD, Wood, Rod),
+			piece("RightHand", V(0.08, 0.2, 0.5), CFrame.new(0, -0.3, -0.48), IRON, Smooth),
+		},
+		Move = function(time)
+			local sway = math.sin(time / 1.6 * math.pi * 2) -- 왼손으로 누르고 오른손을 앞뒤로 움직임
+			return {
+				Right = V(0.32 + sway * 0.1, -0.95, -0.85 - sway * 0.2), Left = V(-0.34, -1, -0.95),
+				RightBend = 0, LeftBend = 0, Lean = 22 + 2 * sway, Nod = 34, Twist = 3 * sway, IsKneeling = true,
 			}
 		end,
 	},

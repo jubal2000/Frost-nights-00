@@ -21,6 +21,7 @@ local player = Players.LocalPlayer
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local MIN_REACH = if isTouch then 32 else 16 -- 멀어서 작게 보이는 동물도 가운데에서 이만큼(픽셀) 안이면 겨눈 것으로 봄
+local CLICK_PADDING = if isTouch then 40 else 28 -- 동물을 클릭해서 고를 때(FindAnimal) 몸의 둘레에서 이만큼(픽셀) 벗어나도 됨
 local CLICK_SECONDS = 0.3 -- 오른쪽 버튼을 이보다 오래 누르면 클릭이 아니라 카메라를 돌리는 것
 local SEE_RANGE = 4 -- 닿는 거리의 이 배수까지는 멀리 있는 동물도 빨간 표시로 보여 줌
 local TURN_SPEED = 14 -- 표시를 따라 몸을 돌리는 빠르기 (클수록 빠름)
@@ -75,10 +76,73 @@ local function findTarget(eye: Vector3, pointer: Vector2, range: number): BasePa
 		if not root or model:GetAttribute("State") == "Dead" or (root.Position - eye).Magnitude > range * SEE_RANGE then
 			continue
 		end
+		local link = root:FindFirstChild("BodyLink") -- AnimalView 가 그린 이 동물의 몸은 가리는 것으로 치지 않음
+		params.FilterDescendantsInstances = { player.Character :: Model, animals, link and link.Value }
 		local point, isOnScreen = camera:WorldToViewportPoint(root.Position)
 		local offset = (Vector2.new(point.X, point.Y) - pointer).Magnitude
 		if isOnScreen and offset < bestOffset and (offset <= MIN_REACH or isOnBody(root, ray)) and not workspace:Raycast(eye, root.Position - eye, params) then
 			best, bestOffset = root, offset
+		end
+	end
+	return best
+end
+
+-- 종류마다 몸 전체를 감싸는 네모의 두 모서리 (Root 기준)
+local bodyBoxes: { [string]: { Low: Vector3, High: Vector3 } } = {}
+local function getBodyBox(kind: string): { Low: Vector3, High: Vector3 }
+	if not bodyBoxes[kind] then
+		local shape = AnimalShapes[kind]
+		local low, high = -Vector3.one, Vector3.one
+		for _, part in if shape then shape.Parts else {} do
+			low, high = low:Min(part.Offset - part.Size / 2), high:Max(part.Offset + part.Size / 2)
+		end
+		bodyBoxes[kind] = { Low = low, High = high }
+	end
+	return bodyBoxes[kind]
+end
+
+-- 화면의 point 에 보이는, range 스터드 안의 살아 있는 동물의 Root (AnimalSelect 의 클릭). 없으면 nil
+-- 겨누기와 달리 넉넉하게 고름: 화면에서 몸 전체를 감싼 네모에서 CLICK_PADDING 픽셀 벗어난 곳까지. 여러 마리면 가운데가 가장 가까운 것
+function AimMarker.FindAnimal(point: Vector2, range: number): BasePart?
+	local camera, character = workspace.CurrentCamera, player.Character
+	local animals = workspace:FindFirstChild("Animals")
+	if not camera or not character or not animals then
+		return nil
+	end
+	local eye = camera.CFrame.Position
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.RespectCanCollide = true -- 풀, 나뭇잎, 다른 동물의 몸은 지나침
+	params.FilterDescendantsInstances = { character, animals }
+	local best, bestOffset = nil, math.huge
+	for _, model in animals:GetChildren() do
+		local root = model:FindFirstChild("Root") :: BasePart?
+		if not root or model:GetAttribute("State") == "Dead" or (root.Position - eye).Magnitude > range then
+			continue
+		end
+		local center = camera:WorldToViewportPoint(root.Position)
+		local offset = (Vector2.new(center.X, center.Y) - point).Magnitude
+		if center.Z <= 0 or offset >= bestOffset then
+			continue
+		end
+		local box = getBodyBox(model.Name)
+		local low, high = Vector2.one * math.huge, Vector2.one * -math.huge
+		for corner = 0, 7 do
+			local at = Vector3.new(if corner % 2 == 0 then box.Low.X else box.High.X, if corner // 2 % 2 == 0 then box.Low.Y else box.High.Y, if corner // 4 == 0 then box.Low.Z else box.High.Z)
+			local screen = camera:WorldToViewportPoint(root.CFrame:PointToWorldSpace(at))
+			if screen.Z > 0 then
+				low, high = low:Min(Vector2.new(screen.X, screen.Y)), high:Max(Vector2.new(screen.X, screen.Y))
+			end
+		end
+		if point.X < low.X - CLICK_PADDING or point.X > high.X + CLICK_PADDING or point.Y < low.Y - CLICK_PADDING or point.Y > high.Y + CLICK_PADDING then
+			continue
+		end
+		for _, height in { 0, box.High.Y * 0.8 } do -- 몸통이나 머리 쪽 중 하나라도 보이면 됨
+			local target = root.Position + Vector3.new(0, height, 0)
+			if not workspace:Raycast(eye, target - eye, params) then
+				best, bestOffset = root, offset
+				break
+			end
 		end
 	end
 	return best

@@ -336,6 +336,7 @@ GameConfig.Animals = {
 	TrackCount = 12,           -- 한 마리가 남기는 발자국 수 (오래된 것부터 지워짐)
 	CarcassSeconds = 180,      -- 잡은 뒤 루팅할 수 있는 시간
 	CarcassSlots = 8,
+	SearchSeconds = 10,        -- 잡은 동물을 처음 확인하는 데 걸리는 시간 (초). 한 번 확인한 것은 누구나 바로 엶
 	MeleeRange = 8,            -- 손에 든 도구로 때릴 수 있는 거리
 	WearPerHit = 1,            -- 쏘거나 때릴 때 닳는 내구도
 	-- 늑대와 곰은 전투가 끝나면(상대가 기절하거나 달아나거나, 길이 막혀 포기하면) 싸우던 곳에서 Distance 만큼 떠남. 떠나는 동안은 맞지 않는 한 사람을 건드리지 않음
@@ -370,25 +371,27 @@ GameConfig.Animals = {
 			Charge = { Overrun = 14, Rest = 2.5 }, -- 돌진할 때 사람을 지나쳐 가는 거리, 돌진 뒤 쉬는 시간 (초)
 		},
 		-- 전설의 동물 (Legend): 종류마다 섬에 한 마리뿐이고 Count 에 세지 않음. 잡으면 보상 상자가 떨어짐 (아래의 GameConfig.Legends)
+		--   예티 말고는 Near 가 없어서 섬 전체의 무작위 자리에, 모든 사람과 다른 전설의 동물에게서 멀리 떨어져 생김 (Legends 의 PlayerDistance, LegendDistance)
+		--   Defense: 방어력. 1마다 사람에게 받는 피해를 1% 막음 (최대 Legends.DefenseMax). 생략하면 0
 		--   Hide: 상자에 하나 들어가는 특수 가죽, Loot: 상자에 함께 들어가는 고기
 		--   Size: 몸이 커서 때릴 때 더 닿는 거리, HitSize: 쏘거나 던질 때 가운데에서 이만큼 벗어나도 맞은 것으로 봄 (보통 동물은 3), IsFearless: 총소리에 달아나지 않음
 		--   Bathes: 온천 둘레(Home)에 살며 가끔 온천에 들어감. StartDistance: Spawn.StartDistance 대신 쓰는 거리
 		Yeti = {
-			Name = "거대 예티", Legend = true, Weight = 0, HP = 900, WalkSpeed = 6, RunSpeed = 17, Range = 38, TrackSize = 3.2, Loot = { Meat = { 5, 7 } }, Hide = "YetiHide",
+			Name = "거대 예티", Legend = true, Weight = 0, HP = 900, Defense = 20, WalkSpeed = 6, RunSpeed = 17, Range = 38, TrackSize = 3.2, Loot = { Meat = { 5, 7 } }, Hide = "YetiHide",
 			Near = "Spring", Bathes = true, IsFearless = true, StartDistance = 150, Size = 4, HitSize = 5, WarnDistance = 24, Damage = 40, Reach = 9, AttackCooldown = 2.2,
 		},
 		PolarBear = {
-			Name = "거대 백곰", Legend = true, Weight = 0, HP = 700, WalkSpeed = 5, RunSpeed = 28, Range = 42, TrackSize = 3.2, Loot = { Meat = { 6, 8 } }, Hide = "PolarBearHide",
-			Near = "Shore", IsFearless = true, Size = 5, HitSize = 5, WarnDistance = 28, HuntSpeed = 27, HuntDamage = 100, ChaseSeconds = 30, Damage = 45, Reach = 10, AttackCooldown = 1.2,
+			Name = "거대 백곰", Legend = true, Weight = 0, HP = 700, Defense = 30, WalkSpeed = 5, RunSpeed = 28, Range = 42, TrackSize = 3.2, Loot = { Meat = { 6, 8 } }, Hide = "PolarBearHide",
+			IsFearless = true, Size = 5, HitSize = 5, WarnDistance = 28, HuntSpeed = 27, HuntDamage = 100, ChaseSeconds = 30, Damage = 45, Reach = 10, AttackCooldown = 1.2,
 			Charge = { Overrun = 18, Rest = 2.5 },
 		},
 		RainbowWolf = {
-			Name = "무지개 늑대", Legend = true, Weight = 0, HP = 380, WalkSpeed = 7, RunSpeed = 20, Range = 44, TrackSize = 1.9, Loot = { Meat = { 3, 4 } }, Hide = "RainbowWolfHide",
-			Near = "Forest", IsFearless = true, Size = 2, HitSize = 3.5, WarnDistance = 20, HuntSpeed = 26, HuntDamage = 40, ChaseSeconds = 30, Damage = 18, Reach = 6.5, AttackCooldown = 1.2,
+			Name = "무지개 늑대", Legend = true, Weight = 0, HP = 380, Defense = 15, WalkSpeed = 7, RunSpeed = 20, Range = 44, TrackSize = 1.9, Loot = { Meat = { 3, 4 } }, Hide = "RainbowWolfHide",
+			IsFearless = true, Size = 2, HitSize = 3.5, WarnDistance = 20, HuntSpeed = 26, HuntDamage = 40, ChaseSeconds = 30, Damage = 18, Reach = 6.5, AttackCooldown = 1.2,
 		},
 		RedNose = { -- 사람을 보면 달아남. 늑대와 곰은 노리지 않음
-			Name = "루돌프", Legend = true, Weight = 0, MinDistance = 220, HP = 240, WalkSpeed = 18, RunSpeed = 66, FleeScale = 3, Range = 115, TrackSize = 1.8, Loot = { Meat = { 4, 6 } }, Hide = "RedNoseHide",
-			Near = "Conifer", Size = 1,
+			Name = "루돌프", Legend = true, Weight = 0, MinDistance = 220, HP = 240, Defense = 10, WalkSpeed = 18, RunSpeed = 66, FleeScale = 3, Range = 115, TrackSize = 1.8, Loot = { Meat = { 4, 6 } }, Hide = "RedNoseHide",
+			Size = 1,
 		},
 	},
 }
@@ -396,7 +399,12 @@ GameConfig.Animals = {
 -- 전설의 동물 (위의 Animals.Kinds 에서 Legend 인 것). 잡으면 보상 상자가 하나 떨어지고, 사람마다 자기 몫이 따로 들어 있어 각자 한 번씩 꺼냄
 GameConfig.Legends = {
 	RespawnDays = 7,           -- 잡힌 뒤 이만큼 아침이 지나면 다시 생김
-	Tier = 3,                  -- 상자에 하나씩 들어 있는 옷과 도구의 등급. 여기에 기본 요리 1개, 고기, 특수 가죽 1개가 더 들어 있음
+	PlayerDistance = 700,      -- 예티 말고는 모든 사람에게서 이만큼은 떨어진 무작위 자리에 생김 (스터드). 예티는 온천 둘레(Spring)
+	LegendDistance = 600,      -- 예티 말고는 다른 전설의 동물과 온천(예티가 사는 곳)에서도 이만큼은 떨어져 생김 (스터드)
+	GrowthPerKill = 0.2,       -- 잡혔다가 다시 생길 때마다 HP, 공격력, 방어력이 처음 값의 이만큼씩 더해짐 (0.2 = 20%: 1.2배, 1.4배, 1.6배...). 종류마다 따로 세고 새 판이면 처음으로
+	DefenseMax = 75,           -- 방어력은 아무리 커져도 여기까지만 (75 = 피해의 75% 를 막음). 100 에 가까우면 잡을 수 없게 됨
+	Items = 3,                 -- 상자에 들어 있는 물건의 수. 하나마다 옷, 도구, 기본 요리 가운데 무작위 (같은 물건은 한 번만). 고기와 특수 가죽 1개는 별도
+	Tiers = { [1] = 45, [2] = 45, [3] = 10 }, -- 옷과 도구의 등급 비중 (더해서 100 이면 %)
 	VanishSeconds = 600,       -- 이 시간이 지나면 물건이 남아 있어도 상자가 사라짐 (초)
 	Spring = { 25, 85 },       -- 예티가 생기는 곳: 온천 가운데에서 떨어진 거리 { 최소, 최대 }
 	HomeRadius = 110,          -- 예티가 온천 가운데에서 이만큼 벗어나면 돌아감 (스터드)
@@ -435,7 +443,9 @@ GameConfig.Camp = {
 	},
 	-- 불이 다 타 갈수록 열기가 닿는 거리가 좁아짐 (작은 모닥불, 막히지 않은 곳의 벽난로). 남은 시간이 FullSeconds 이상이면 원래 거리, 꺼지기 직전에는 MinScale 배
 	HeatShrink = { FullSeconds = 120, MinScale = 0.45 },
-	Track = { Seconds = 5, Cooldown = 8 }, -- 가장 가까운 동물을 Seconds 초 동안 화살표로 가리킴. 레벨마다의 탐색 범위와 더해지는 정보는 SkillCatalog 의 GetTrackRange·TrackInfo
+	-- 동물추적: 오른쪽 클릭으로 고른 동물(TargetRange 스터드 안)이나, 고르지 않았으면 가장 가까운 동물을 Seconds 초 동안 화살표로 가리킴
+	--   레벨마다의 대기 시간, 탐색 범위, 더해지는 정보는 SkillCatalog 의 GetTrackCooldown·GetTrackRange·TrackInfo
+	Track = { Seconds = 5, TargetRange = 850 }, -- TargetRange: AnimalSelect 에서 고른 것이 풀리는 거리(820)보다 조금 넓게
 }
 
 -- 플레이어 가방 (한 칸에 겹치는 개수는 ReplicatedStorage 의 ItemCatalog 에 있음)

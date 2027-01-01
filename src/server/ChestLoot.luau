@@ -4,7 +4,7 @@
 -- 낚시로 건진 상자와 전설의 동물이 떨어뜨린 상자에서 무엇이 나올지 정함. 설정은 GameConfig.Fishing.Chest 와 GameConfig.Legends
 --   "FishedChest"(건져 올린 상자): 첫 물건은 옷이나 도구, 나머지는 낮은 등급의 옷. 같은 물건은 한 번만 나옴. RecipeChance 의 확률로 고급요리의 조리법이 더 들어 있음
 --   "FancyChest"(화려한 상자): 언제나 2등급 이상의 옷이나 도구 1개와, 음식이나 요리 1개. FancyRecipeChance 의 확률로 조리법이 더 들어 있음
---   전설의 상자(RollLegend): 정해진 등급의 옷 1개와 도구 1개, 기본 요리 1개
+--   전설의 상자(RollLegend): 물건 3개. 하나마다 옷, 도구, 기본 요리 가운데 무작위이고 등급도 무작위 (GameConfig.Legends 의 Items, Tiers)
 -- 화려한 상자는 유료 미끼로 얻으므로, 물건마다의 확률을 구입하기 전에 보여 줘야 함.
 -- 그래서 확률표(odds)를 먼저 만들고, 뽑을 때도 보여 줄 때도 같은 표를 씀
 
@@ -150,17 +150,26 @@ function ChestLoot.Roll(kind: string): { string }
 	return result
 end
 
--- 전설의 상자: 옷, 도구, 요리 하나씩 (고기와 특수 가죽은 MainGameServer 가 더함)
-local legendClothes: Odds, legendTools: Odds, legendDishes: Odds = {}, {}, {}
-addClothes(legendClothes, { [GameConfig.Legends.Tier] = 1 }, 1)
+-- 전설의 상자: 옷, 도구, 요리가 나올 확률이 3분의 1씩 (고기와 특수 가죽은 MainGameServer 가 더함)
+local legendOdds: Odds = {}
+addClothes(legendOdds, GameConfig.Legends.Tiers, 1 / 3)
 local legendGears: { [string]: number } = {}
-for kind, weight in GameConfig.Gear.Weights do
-	legendGears[Inventory.GetGearId(kind, GameConfig.Legends.Tier)] = weight
+for tier, tierWeight in GameConfig.Legends.Tiers do
+	for kind, weight in GameConfig.Gear.Weights do
+		legendGears[Inventory.GetGearId(kind, tier)] = weight * tierWeight
+	end
 end
-addItems(legendTools, legendGears, 1)
-addItems(legendDishes, dishes, 1)
+addItems(legendOdds, legendGears, 1 / 3)
+addItems(legendOdds, dishes, 1 / 3)
 function ChestLoot.RollLegend(): { string }
-	return { pick(legendClothes), pick(legendTools), pick(legendDishes) }
+	local result: { string } = {}
+	while #result < GameConfig.Legends.Items do
+		local id = pick(legendOdds)
+		if not table.find(result, id) then -- 같은 물건은 한 번만
+			table.insert(result, id)
+		end
+	end
+	return result
 end
 
 -- 화려한 상자의 확률표 (구입 창에 보여 줌). 옷과 도구(IsFood = false)끼리, 먹을 것끼리 각각 더하면 100%. 조리법끼리 더하면 FancyRecipeChance

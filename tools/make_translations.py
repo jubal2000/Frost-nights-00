@@ -74,6 +74,9 @@ NAMES = {
     "허리 1": "Waist 1", "허리 2": "Waist 2", "양말 1": "Socks 1", "양말 2": "Socks 2", "신발": "Shoes",
     # 동물
     "꿩": "Pheasant", "토끼": "Rabbit", "사슴": "Deer", "순록": "Reindeer", "늑대": "Wolf", "곰": "Bear", "거대 예티": "Giant Yeti", "거대 백곰": "Giant Polar Bear", "무지개 늑대": "Rainbow Wolf", "루돌프": "Red-Nosed Reindeer",
+    "속도": "Speed", "공격력": "Attack", "방어력": "Defense", "선공": "Aggressive", "비선공": "Passive",
+    # 단축 버튼이 있는 스킬
+    "불피우기": "Fire Making", "건축기술": "Building", "던지기": "Throwing", "동물추적": "Tracking", "제작기술": "Crafting", "재봉기술": "Sewing",
     # 디버프
     "심각한 상처": "Severe Wound", "상처 감염": "Wound Infection", "감염": "Infection", "괴혈병": "Scurvy", "괴혈병 위험": "Scurvy Risk", "출혈": "Bleeding", "골절": "Fracture",
 }
@@ -117,8 +120,8 @@ MENUS = {
     # 사물의 오른쪽 클릭 메뉴 (TargetMenu)
     "가까이 가면 할 수 있어요": "Move closer to do this",
     # 오른쪽 아래 버튼과 창 제목
-    "🧥\n장비": "🧥\nGear", "🧥\n장비 (C)": "🧥\nGear (C)", "⭐\n스킬": "⭐\nSkills", "⭐\n스킬 (K)": "⭐\nSkills (K)",
-    "🏗️\n건설": "🏗️\nBuild", "🏗️\n건설 (X)": "🏗️\nBuild (X)", "🛠️\n제작": "🛠️\nCraft", "🎒\n가방": "🎒\nBag", "🎒\n가방 (B)": "🎒\nBag (B)",
+    "장비": "Gear", "스킬": "Skills", "재봉": "Sew",
+    "건설": "Build", "제작": "Craft", "가방": "Bag",
     "장비": "Gear", "비어 있음": "Empty", "바꾸기 (테스트용)": "Swap (test)", "⭐ 스킬": "⭐ Skills", "🛠️ 제작": "🛠️ Craft", "🧵 재봉": "🧵 Sewing", "🍲 요리": "🍲 Cooking",
     # 스킬·제작
     "🛏️ 마지막으로 잔 곳에서 깨어나는 중": "🛏️ Waking up where you last slept", "만들기": "Make", "수선": "Repair", "🔒 제작기술 레벨이 더 필요해요": "🔒 Needs a higher Crafting level", "🔒 재봉기술 레벨이 더 필요해요": "🔒 Needs a higher Sewing level",
@@ -324,7 +327,7 @@ FIRE_MENU = {
     "🍲 요리하기 · 요리법 보기": "🍲 Cook · See recipes", "💨 끄기": "💨 Put out", "🧨 불 붙이기 · 성냥": "🧨 Light · Matches",
 }
 # 직접 쓰는 스킬의 버튼. 키보드에서는 뒤에 " (키)" 가 붙음
-SKILL_BUTTONS = {"불 피우기": "Light Fire", "건축하기": "Build", "추적하기": "Track"}
+SKILL_BUTTONS = {"불 피우기": "Light Fire", "건축하기": "Build", "추적하기": "Track", "제작하기": "Craft"}
 
 # 임무 (TutorialSteps 의 문구. 화면에 나오는 그대로)
 TUTORIAL = {
@@ -653,7 +656,7 @@ for name in re.findall(r'Id = "\w+", Name = "([^"]+)", Icon = "[^"]+", Skill = "
 config = read("server/GameConfig.luau")
 for name in re.findall(r'^\t\t(?:Cabinet|Drawers|Suitcase|MySuitcase|Chest|Sled|SharedChest|DryingRack|FishedChest|FancyChest|OutdoorBox|ToolShed|WoodPile|Mailbox|TrashCan|Barrel|DogHouse) = \{.*?Name = "([^"]+)"', config, re.M):
     add(name, translate(name))
-for name in ("꿩", "토끼", "사슴", "순록", "늑대", "곰"):
+for name in ("꿩", "토끼", "사슴", "순록", "늑대", "곰", "거대 예티", "거대 백곰", "무지개 늑대", "루돌프", "속도", "공격력", "방어력", "선공", "비선공"):  # 뒤의 다섯은 동물을 클릭했을 때의 정보 (AnimalSelect)
     add(name, translate(name))
 
 # 디버프 아이콘의 이름, 치료 창의 제목과 없는 약
@@ -666,6 +669,8 @@ for name, icon, cures in re.findall(r'\{ Id = "\w+", Name = "([^"]+)", Icon = "(
         add(f"   {cure_icon} {cure_name} · 없음", f"   {cure_icon} {translate(cure_name)} · None")
 
 skills = read("replicated/SkillCatalog.luau")
+for name in re.findall(r'Id = "\w+", Name = "([^"]+)".*?IsUsable = true', skills): # 장비 칸 왼쪽의 단축 버튼 (SkillShortcuts)
+    add(name, translate(name))
 for action, name in SKILL_BUTTONS.items():
     add(action, name)
 for action, key in re.findall(r'Action = "([^"]+)".*?Key = "(\w+)"', skills):

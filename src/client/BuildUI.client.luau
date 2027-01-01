@@ -73,7 +73,7 @@ local function fitScreen()
 		scale.Scale = math.clamp(math.min((screen - 2 * TOUCH_SIDE) / width, (-MenuButtons.Top - 60 - 24) / height), 0.4, 1)
 		return
 	end
-	local fit = (screen - 2 * (MenuButtons.Width + 8)) / width
+	local fit = (screen - 2 * (math.max(MenuButtons.Width, MenuButtons.GaugeWidth) + 8)) / width
 	local isNarrow = fit < 0.75
 	panel.Position = UDim2.new(0.5, 0, 1, if isNarrow then -200 else -16) -- GearBar 와 같은 높이
 	scale.Scale = math.clamp(if isNarrow then (screen - 16) / width else fit, 0.4, 1)

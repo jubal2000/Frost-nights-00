@@ -781,7 +781,7 @@ local legendLoot: { [Instance]: number } = {}
 
 -- 진짜 수납 가구이고 가까이 있는지 (클라이언트가 보낸 값이라 모두 확인)
 local function canUseContainer(player: Player, container: any): boolean
-	if typeof(container) ~= "Instance" or not (containers[container] or carcasses[container] or legendLoot[container] == player.UserId or BuildService.IsChest(container) or SledService.IsSled(container)) or TutorialService.GetLock(player, container) then
+	if typeof(container) ~= "Instance" or not (containers[container] or (carcasses[container] and container:GetAttribute("Checked")) or legendLoot[container] == player.UserId or BuildService.IsChest(container) or SledService.IsSled(container)) or TutorialService.GetLock(player, container) then
 		return false
 	end
 	local root = getBody(player)
@@ -924,7 +924,8 @@ local function showEffect(payload: any)
 	GameEvent:FireAllClients("Effect", payload)
 end
 
--- 잡은 동물을 상자처럼 열 수 있게 함. 고기는 잡은 사람의 동물지식 스킬만큼 늘어남 (늑대나 곰이 잡았으면 player 는 nil)
+-- 잡은 동물을 상자처럼 열 수 있게 함. 처음 확인할 때는 SearchSeconds 동안 게이지가 차야 열리고, 확인한 뒤에는 누구나 바로 엶
+--   고기는 잡은 사람의 동물지식 스킬만큼 늘어남 (늑대나 곰이 잡았으면 player 는 nil)
 local function makeCarcass(player: Player?, animal: any)
 	local model = animal.Model
 	Inventory.Setup(model, GameConfig.Animals.CarcassSlots)
@@ -940,7 +941,38 @@ local function makeCarcass(player: Player?, animal: any)
 	model.Destroying:Connect(function()
 		carcasses[model] = nil
 	end)
-	ContainerBuilder.AddPrompt(model, animal.Root, AnimalService.GetName(animal), onOpenContainer, "확인")
+	local function search(opener: Player)
+		if model:GetAttribute("Checked") or phase == "Over" or opener:GetAttribute("Downed") or TutorialService.GetLock(opener, model) then
+			onOpenContainer(opener, model) -- 열 수 없는 까닭은 여기서 알려 줌
+			return
+		elseif (opener:GetAttribute("CraftName") or "") ~= "" then
+			notify(opener, "⏳ 지금 하는 일을 마친 뒤에 확인할 수 있어요.", "#CBD5E1")
+			return
+		end
+		local place = model:GetPivot().Position
+		local function getProblem(): string?
+			local root = getBody(opener)
+			return if not model.Parent then "🐾 잡은 동물이 사라졌어요."
+				elseif not root or (root.Position - place).Magnitude > GameConfig.Containers.UseDistance then "🔍 잡은 동물에게서 멀어져서 멈췄어요."
+				else nil
+		end
+		GameEvent:FireClient(opener, "Face", { Position = place })
+		local isDone = CraftService.Wait(opener, "🔍 " .. AnimalService.GetName(animal) .. " 확인", GameConfig.Animals.SearchSeconds, false, "Search", place, function()
+			return not model:GetAttribute("Checked") and getProblem() == nil -- 함께 살피던 동료가 먼저 마치면 나도 바로 엶
+		end)
+		if not opener.Parent or opener:GetAttribute("Downed") or phase == "Over" then
+			return
+		end
+		local problem = getProblem()
+		if problem then
+			GameEvent:FireClient(opener, "CraftEnd", { IsSuccess = false, Text = "중단" })
+			notify(opener, problem, "#FCA5A5")
+		elseif isDone or model:GetAttribute("Checked") then
+			GameEvent:FireClient(opener, "CraftEnd", { IsSuccess = true, Text = "확인 완료!" })
+			onOpenContainer(opener, model)
+		end
+	end
+	ContainerBuilder.AddPrompt(model, animal.Root, AnimalService.GetName(animal), search, "확인")
 	-- 다 꺼내면 잠시 뒤 사라짐
 	model.AttributeChanged:Connect(function()
 		if model:GetAttribute("Checked") and Inventory.CountAll(model) == 0 then
@@ -1094,7 +1126,8 @@ end
 
 -- weapon: 맞힌 도구의 종류 (돌이면 "Stone"). 돌려주는 값: 이번에 쓰러졌는지
 local function hitAnimal(player: Player, animal: any, attack: number, from: Vector3, weapon: string): boolean
-	local damage = math.round(attack * SkillCatalog.GetDamageScale(SkillCatalog.GetLevel(player, "Animal")))
+	local scale = SkillCatalog.GetDamageScale(SkillCatalog.GetLevel(player, "Animal")) * (1 - animal.Defense / 100) -- 동물의 방어력만큼 퍼센트로 덜 다침
+	local damage = math.max(1, math.round(attack * scale))
 	local name = AnimalService.GetName(animal)
 	local position = animal.Position + Vector3.new(0, animal.Height, 0)
 	local isKill = AnimalService.Damage(animal, damage, player, from)
@@ -1989,7 +2022,7 @@ end
 
 -- 나무토막과 성냥은 가까이 있는 불에, 치료 도구는 내 부상에, 구급상자는 내 HP 에, 피로회복제는 내 기력에 씀
 local onFeedStove: (Player, number, string) -> () -- 아래에서 정의
-local useSkill: (Player, any, any?) -> () -- 아래에서 정의
+local useSkill: (Player, any, any?, any?) -> () -- 아래에서 정의
 local stoveSeconds: { number } = {} -- 집 번호 → 난로가 더 탈 시간 (초)
 local function useItem(player: Player, slot: any, id: any)
 	local item = readMenuSlot(player, slot, id)
@@ -2403,7 +2436,8 @@ local function findCampSpot(root: BasePart, forward: number): Vector3?
 end
 
 -- burnt: 불 메뉴에서 고른 꺼진 모닥불이나 꺼진 난로(집 번호). 없으면 가까운 것을 찾고, 그것도 없으면 새로 만듦
-function useSkill(player: Player, id: any, burnt: any)
+-- target: 동물추적으로 가리킬, 클라이언트가 고른 동물의 모델. 없거나 너무 멀면 가장 가까운 동물을 찾음
+function useSkill(player: Player, id: any, burnt: any, target: any)
 	local config = if type(id) == "string" then GameConfig.Camp[id] else nil
 	local root = getBody(player)
 	if not config or not root then
@@ -2436,14 +2470,15 @@ function useSkill(player: Player, id: any, burnt: any)
 	local isLucky = TutorialService.IsSure(player, id) or math.random() < chance
 
 	if id == "Track" then
-		local animal = AnimalService.FindNearest(root.Position, SkillCatalog.GetTrackRange(level))
+		local picked = if target then AnimalService.FindByModel(target, root.Position, config.TargetRange) else nil
+		local animal = picked or AnimalService.FindNearest(root.Position, SkillCatalog.GetTrackRange(level))
 		if not animal then
 			notify(player, string.format("🐾 %dm 안에 동물이 없어요. 설원을 더 둘러보세요!", SkillCatalog.GetTrackRange(level)), "#CBD5E1")
 			return
 		end
-		if isLucky then
+		if isLucky or picked then -- 보고 고른 동물은 놓치지 않고 자리도 정확함
 			-- 레벨이 낮을수록 실제 위치에서 멀리 어긋남
-			local angle, error = math.random() * math.pi * 2, math.random() * SkillCatalog.GetTrackError(level)
+			local angle, error = math.random() * math.pi * 2, if picked then 0 else math.random() * SkillCatalog.GetTrackError(level)
 			GameEvent:FireClient(player, "Track", {
 				Animal = animal.Model, -- 화살표가 움직이는 동물을 따라가게
 				Position = animal.Position,
@@ -2530,7 +2565,10 @@ function useSkill(player: Player, id: any, burnt: any)
 			notify(player, "💨 불 피우기에 실패했어요. 나무토막 하나를 잃었어요.", "#FCA5A5")
 		end
 	end
-	readyAt[id] = os.clock() + config.Cooldown
+	readyAt[id] = os.clock() + (if id == "Track" then SkillCatalog.GetTrackCooldown(level) else config.Cooldown)
+	if id == "Track" then
+		player:SetAttribute("TrackReadyAt", workspace:GetServerTimeNow() + SkillCatalog.GetTrackCooldown(level)) -- 단축 버튼의 남은 시간 표시
+	end
 	SkillService.Use(player, id)
 end
 
@@ -2556,6 +2594,9 @@ PlayerAction.OnServerEvent:Connect(function(player: Player, action, ...)
 		return
 	elseif action == "Settings" then -- 설정 창에서 고른 값을 저장
 		require(ServerScriptService:WaitForChild("SettingsService")).Set(player, ...)
+		return
+	elseif action == "Shortcut" then -- 스킬 창의 별표
+		require(ServerScriptService:WaitForChild("SettingsService")).ToggleShortcut(player, (...))
 		return
 	elseif action == "StyleShop" then -- 꾸미기 옷의 상점과 입기 (겉모습뿐이라 쓰러져 있어도 됨)
 		StyleService.Open(player)
@@ -2660,7 +2701,8 @@ PlayerAction.OnServerEvent:Connect(function(player: Player, action, ...)
 	elseif action == "Fish" then
 		FishingService.Click(player, ...)
 	elseif action == "UseSkill" then
-		useSkill(player, (...)) -- 스킬 Id 만 받음
+		local id, target = ...
+		useSkill(player, id, nil, target) -- 스킬 Id 와 고른 동물만 받음
 	elseif action == "StopCraft" then
 		CraftService.Stop(player)
 	elseif action == "Craft" then

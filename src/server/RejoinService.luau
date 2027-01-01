@@ -16,7 +16,7 @@ local SAVED = {
 	Downed = true, DownUntil = true, SleepSpot = true,
 	Fracture = true, Bleeding = true, InfectedUntil = true, SevereWound = true, Parasite = true, FoodPoisonUntil = true,
 	Vitamin = true, ScurvyRisk = true, Scurvy = true,
-	Capacity = true, HeldSlot = true, BaitChoice = true, RawMeatWarned = true,
+	Capacity = true, HeldSlot = true, BaitChoice = true, RawMeatWarned = true, Shortcuts = true,
 }
 local SAVED_PATTERNS = { "^Slot%d+$", "^Equip_", "^Skill_", "^SkillUses_", "^Tutorial", "^Recipe_", "^Buff" } -- 가방 칸, 장착 칸, 스킬, 임무, 배운 고급요리, 요리의 효과
 

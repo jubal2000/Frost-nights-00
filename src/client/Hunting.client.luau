@@ -11,7 +11,7 @@
 --   조준 중에는 오른쪽 클릭으로 발사 (조준은 유지). 왼쪽 버튼을 떼면 쏘지 않고 조준만 풀림
 --   가운데가 사정거리 밖이면 조준점이 빨간 X 로 바뀌고, 4등급 이상 소총은 거리도 보임
 --   동물을 겨누면 조준점 아래에 이름과 명중률이 나옴 (서버와 같은 식)
--- 동물추적: 서버가 알려 준 가장 가까운 동물을 화살표(GuideArrow)로 가리키고, 레벨만큼 정보를 보여 줌
+-- 동물추적: 서버가 알려 준 동물(고른 동물이나 가장 가까운 동물)을 화살표(GuideArrow)로 가리키고, 레벨만큼 정보를 보여 줌
 
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -527,6 +527,10 @@ local function describeTrack(payload: any, animal: Model?, distance: number): st
 	if animal then
 		values.State = STATE_NAMES[animal:GetAttribute("State")]
 		values.HP = string.format("HP %d / %d", math.ceil(animal:GetAttribute("HP") or 0), animal:GetAttribute("MaxHP") or 0)
+		local defense = animal:GetAttribute("Defense") or 0
+		if defense > 0 then -- 전설의 동물
+			values.HP ..= string.format(" · 방어력 %d", defense)
+		end
 		values.Notice = string.format("조준 중 들킬 거리 %dm", math.round(animal:GetAttribute("NoticeRange") or 0))
 	end
 	local lines = { "🐾 " .. payload.Name }

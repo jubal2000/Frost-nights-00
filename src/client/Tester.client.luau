@@ -645,6 +645,13 @@ function ACTIONS.interact(choice)
 	prompt:InputHoldEnd()
 	connection:Disconnect()
 	task.wait(0.8)
+	local searchUntil = os.clock() + 15
+	while (player:GetAttribute("CraftName") or "") ~= "" and os.clock() < searchUntil and not isInterrupted() do
+		task.wait(0.2) -- 잡은 동물은 처음 확인할 때 시간이 걸림
+	end
+	if isDone and not openedContainer then
+		task.wait(0.3)
+	end
 	if not isDone then
 		return false, target.Name .. ": 끝까지 누르지 못함"
 	end

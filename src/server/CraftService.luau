@@ -75,7 +75,7 @@ local function isReady(player: Player): boolean
 	return true
 end
 
--- 다른 플레이어에게도 보이는 동작 (표시만). pose: "Kindle"(새 모닥불 피우기) / "Fire"(꺼진 불 다시 피우기) / "Craft" / "Sew" / "Cook" / "Roast" / "Heal"
+-- 다른 플레이어에게도 보이는 동작 (표시만). pose: "Kindle"(새 모닥불 피우기) / "Fire"(꺼진 불 다시 피우기) / "Craft" / "Sew" / "Cook" / "Roast" / "Heal" / "Search"(잡은 동물 살펴보기)
 function CraftService.StartPose(player: Player, pose: string, spot: Vector3?)
 	player:SetAttribute("WorkSpot", spot)
 	player:SetAttribute("WorkPose", pose)
@@ -88,7 +88,7 @@ function CraftService.StopPose(player: Player, pose: string)
 end
 
 -- 만드는 시간 동안 기다림. 실패할 것이면 도중에 끝남. 돌려주는 값: 끝까지 갔는지 (중간에 멈췄으면 false)
-local function work(player: Player, name: string, seconds: number, success: boolean, pose: string, spot: Vector3?): boolean
+local function work(player: Player, name: string, seconds: number, success: boolean, pose: string, spot: Vector3?, canContinue: (() -> boolean)?): boolean
 	local range = GameConfig.Crafting.FailAt
 	local length = if success then seconds else seconds * (range[1] + math.random() * (range[2] - range[1]))
 	busy[player] = true
@@ -100,7 +100,7 @@ local function work(player: Player, name: string, seconds: number, success: bool
 	local isDone = true
 	while os.clock() < endsAt do
 		task.wait(math.min(0.1, math.max(0, endsAt - os.clock())))
-		if not player.Parent or player:GetAttribute("Downed") or workspace:GetAttribute("Phase") == "Over" then
+		if not player.Parent or player:GetAttribute("Downed") or workspace:GetAttribute("Phase") == "Over" or (canContinue and not canContinue()) then
 			isDone = false
 			break
 		end
@@ -123,8 +123,9 @@ end
 -- 만들기가 아닌 일(구급상자, 불 피우기)을 같은 게이지로 보여 주며 기다림. 다른 것을 만드는 중이거나 도중에 멈췄으면 false
 -- pose, spot: 보여 줄 동작(StartPose)
 -- willFail: 실패할 것이면 도중에 끝나고 true 를 돌려줌. 결과(CraftEnd)는 부르는 쪽이 알림
-function CraftService.Wait(player: Player, name: string, seconds: number, willFail: boolean?, pose: string, spot: Vector3?): boolean
-	return isReady(player) and work(player, name, seconds, not willFail, pose, spot)
+-- canContinue: 기다리는 동안 계속 확인해서 false 를 돌려주면 바로 멈춤
+function CraftService.Wait(player: Player, name: string, seconds: number, willFail: boolean?, pose: string, spot: Vector3?, canContinue: (() -> boolean)?): boolean
+	return isReady(player) and work(player, name, seconds, not willFail, pose, spot, canContinue)
 end
 
 -- 불이 필요한 요리인데 불 옆이 아니면 true

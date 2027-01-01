@@ -7,7 +7,7 @@
 --   Warning: 임무의 설명보다 먼저 나오는 경고 패널 (Head 제목, Text 큰 글씨, Hint 작은 글씨). 확인을 눌러야 넘어감
 --   Ending: 임무의 보상 뒤에 나오는 마침 패널 (Warning 과 같은 모양). 마지막 임무에만 있고, 마치는 순간 열린 창과 건축 모드도 닫음
 --   Shows: 이 임무를 마치면 화면에 나타나는 게이지와 버튼 (클라이언트의 MissionReveal). 그 전에는 감춰 두고, 임무를 하는 데 눌러야 하는 버튼은 그 단계에서 미리 보임
---     Craft 제작, Warmth 체온, Equip 장비, Weather 위쪽의 시간과 날씨, Skills 스킬, Hunger 포만감, GearBar 장비 칸, Stamina 기력, Build 건설, Market 마켓, Members 멤버 관리
+--     Craft 제작, Warmth 체온, Equip 장비, Weather 위쪽의 시간과 날씨, Skills 스킬, Sew 재봉, Hunger 포만감, GearBar 장비 칸, Stamina 기력, Build 건설, Market 마켓, Members 멤버 관리
 --   Intro: 임무가 시작될 때 나오는 설명, Steps: 단계마다 할 일(Text, 왼쪽 임무 카드에 나옴)과 방법(Hint). Touch: 터치 기기에서 Hint 대신 보일 말
 --   Why: 이 일이 왜 필요한지, Terms: 처음 나오는 용어의 뜻 (방법과 함께 "설명 보기" 창에 나옴)
 --   Guide: 버튼 안내. 위에서부터 보고, 조건이 맞고 화면에 보이는 첫 번째 것을 강조하고 화살표로 가리킴
@@ -182,7 +182,7 @@ return {
 	{
 		Title = "첫 모닥불", Icon = "🔥",
 		Summary = "불을 피워 체온을 올려요.",
-		Shows = { "Skills" },
+		Shows = { "Skills", "Sew" },
 		Todo = "나무토막 2개를 모아 모닥불을 피우세요.",
 		Intro = "불 옆에서는 체온이 올라요. 나무토막 2개로 모닥불을 피워 보세요.\n바람에 꺼진 불은 성냥으로 다시 붙일 수 있어요.",
 		Steps = {

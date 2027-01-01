@@ -77,11 +77,12 @@ local function addCorner(instance: Instance, radius: number)
 	corner.Parent = instance
 end
 
--- 여는 버튼: 오른쪽 아래의 버튼 묶음에. 맨 아래에 찬 칸 수를 작게 보여 줌
+-- 여는 버튼: 오른쪽 아래의 버튼 묶음에. 오른쪽 위에 찬 칸 수를 작게 보여 줌
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local openButton = addText("TextButton", UDim2.new(), UDim2.new(), 12, "", gui)
 MenuButtons.Place(openButton, "Bag", "🎒", "가방", "B")
-local usedLabel = addText("TextLabel", UDim2.new(0, 0, 1, -14), UDim2.new(1, 0, 0, 12), 10, "", openButton)
+local usedLabel = addText("TextLabel", UDim2.fromOffset(0, 2), UDim2.new(1, -4, 0, 12), 10, "", openButton)
+usedLabel.TextXAlignment = Enum.TextXAlignment.Right
 usedLabel.TextColor3 = Color3.fromRGB(165, 180, 200)
 
 local panel = Instance.new("Frame")

@@ -158,10 +158,19 @@ end
 -- 잠기면 흐려지고 눌리지 않는 버튼으로 만듦
 function ButtonLock.Add(button: TextButton, name: string)
 	local text, back = button.TextTransparency, button.BackgroundTransparency
+	local labels: { TextLabel } = {} -- 그림과 이름이 따로 있는 버튼 (MenuButtons)
+	for _, child in button:GetChildren() do
+		if child:IsA("TextLabel") then
+			table.insert(labels, child)
+		end
+	end
 	local function refresh()
 		local isLocked = ButtonLock.IsLocked(name)
 		button.Interactable = not isLocked
 		button.TextTransparency = if isLocked then 0.65 else text
+		for _, label in labels do
+			label.TextTransparency = if isLocked then 0.65 else 0
+		end
 		button.BackgroundTransparency = if isLocked then math.max(back, 0.7) else back
 	end
 	ButtonLock.OnChange(refresh)
